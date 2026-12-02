@@ -148,8 +148,9 @@ html[data-theme-id="cue"] {
   }
 }
 
-/* Every text size is 1px larger in this theme, on top of the Appearance font
- * settings. The 2xs and 3xs sizes are inlined at build time and the few fixed
+/* Every text size is 1px larger in Cue light, and 1px larger again in Cue dark
+ * to offset dark-mode irradiance where light ink reads slightly thinner on dark
+ * surfaces. The 2xs and 3xs sizes are inlined at build time and the few fixed
  * pixel sizes are literal, so those step up by class. */
 html[data-theme-id="cue"] {
   --text-xs: calc(0.75rem + 1px);
@@ -181,6 +182,39 @@ html[data-theme-id="cue"] {
   }
   & :is(.chat-markdown, .composer-tiptap) pre code {
     font-size: calc(var(--font-size-code, 0.875rem) + 1px);
+  }
+}
+
+html[data-theme-id="cue"].dark {
+  --text-xs: calc(0.75rem + 2px);
+  --text-sm: calc(0.875rem + 2px);
+  --text-base: calc(1rem + 2px);
+  --text-lg: calc(1.125rem + 2px);
+  --text-xl: calc(1.25rem + 2px);
+
+  & .text-2xs {
+    font-size: calc(0.6875rem + 2px);
+  }
+  & .text-3xs {
+    font-size: calc(0.625rem + 2px);
+  }
+  & .text-\[10px\] {
+    font-size: 12px;
+  }
+  & .text-\[10\.5px\] {
+    font-size: 12.5px;
+  }
+  & .text-\[11px\] {
+    font-size: 13px;
+  }
+  & .text-\[11\.5px\] {
+    font-size: 13.5px;
+  }
+  & .text-\[13px\] {
+    font-size: 15px;
+  }
+  & :is(.chat-markdown, .composer-tiptap) pre code {
+    font-size: calc(var(--font-size-code, 0.875rem) + 2px);
   }
 }
 
