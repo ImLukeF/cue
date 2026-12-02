@@ -501,6 +501,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Skip GPU backdrop readback completely when glass is 100% opaque. */
+html[data-glass-solid="true"]
+  :is(
+    .surface-glass,
+    .alert-glass,
+    .dialog-glass,
+    .dropdown-glass,
+    [data-composer-card],
+    [data-chat-composer-surface]
+  ) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 @utility topbar-scroll-fade {
   -webkit-mask-image:
     linear-gradient(

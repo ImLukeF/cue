@@ -1,9 +1,11 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -32,7 +34,11 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { BOTS_RPC_METHODS, type Bot } from "@t3tools/tasks-contracts/v1";
+import {
+  BOTS_RPC_METHODS,
+  type Bot,
+  type TaskAutomationListItem,
+} from "@t3tools/tasks-contracts/v1";
 import * as Schema from "effect/Schema";
 import {
   useConnectedEnvironmentIds,
@@ -91,13 +97,14 @@ import {
 } from "../../../../apps/web/src/adaptiveSidebar/adaptiveSidebar.tsx";
 import {
   readTasksWebAccess,
+  subscribeTasksWebAccess,
   useTasksWebAccess,
   useTasksWebAccessRevision,
 } from "../environmentApi.ts";
 import { useSidebarComputerScope } from "../../../../apps/web/src/sidebarComputers/sidebarComputerSelection.ts";
 import { filterIdsToComputerScope } from "../../../../apps/web/src/sidebarComputers/sidebarComputers.logic.ts";
 import { useComputerName } from "../../../../apps/web/src/sidebarComputers/useSidebarComputers.ts";
-import { automationStoreFor, useAutomations } from "../planner/data/hooks.ts";
+import { automationStoreFor } from "../planner/data/hooks.ts";
 import {
   TaskThreadRunCounts,
   TaskThreadRunPill,
@@ -329,6 +336,112 @@ function UnavailableComputerBots({ environmentId }: { readonly environmentId: En
 // useSensor memoizes on its options' identity; fresh ones rebuild the DndContext.
 const DRAG_SENSOR_OPTIONS = { activationConstraint: { distance: 6 } };
 const DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
+const NO_UNSUBSCRIBE = () => {};
+
+function readBotScheduleCountsKey(
+  shown: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly bot: Bot }>,
+  enabled: boolean,
+): string {
+  if (!enabled || shown.length === 0) return "";
+  const automationsByEnv = new Map<EnvironmentId, ReadonlyArray<TaskAutomationListItem>>();
+  return shown
+    .map(({ environmentId, bot }) => {
+      let automations = automationsByEnv.get(environmentId);
+      if (automations === undefined) {
+        automations = readTasksWebAccess(environmentId).canReadAutomations
+          ? automationStoreFor(environmentId).getSnapshot().automations
+          : [];
+        automationsByEnv.set(environmentId, automations);
+      }
+      const counts = botAutomationCounts(automations, bot.agent);
+      return `${counts.enabled},${counts.draft}`;
+    })
+    .join("\n");
+}
+
+function parseBotScheduleCounts(entry: string | undefined): {
+  readonly enabled: number;
+  readonly draft: number;
+} {
+  if (!entry) return { enabled: 0, draft: 0 };
+  const comma = entry.indexOf(",");
+  return {
+    enabled: Number(entry.slice(0, comma)),
+    draft: Number(entry.slice(comma + 1)),
+  };
+}
+
+/**
+ * One automation subscription per environment with at least one shown bot, returning
+ * only the rendered enabled/draft counts so unrelated automation refreshes skip re-rendering.
+ */
+function useBotScheduleCounts(
+  shown: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly bot: Bot }>,
+  enabled: boolean,
+) {
+  const environmentKey = enabled
+    ? [...new Set(shown.map(({ environmentId }) => environmentId))].join("\n")
+    : "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains each shown environment's automation store while mounted
+  useEffect(() => {
+    if (!environmentKey) return;
+    const ids = environmentKey.split("\n") as Array<EnvironmentId>;
+    const releases = new Map<EnvironmentId, () => void>();
+    const sync = () => {
+      for (const environmentId of ids) {
+        const readable = readTasksWebAccess(environmentId).canReadAutomations;
+        const release = releases.get(environmentId);
+        if (readable && !release) {
+          releases.set(environmentId, automationStoreFor(environmentId).retain());
+        } else if (!readable && release) {
+          release();
+          releases.delete(environmentId);
+        }
+      }
+    };
+    sync();
+    const stopAccess = subscribeTasksWebAccess(sync);
+    return () => {
+      stopAccess();
+      for (const release of releases.values()) release();
+    };
+  }, [environmentKey]);
+
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!environmentKey) return NO_UNSUBSCRIBE;
+      const ids = environmentKey.split("\n") as Array<EnvironmentId>;
+      const stops = new Map<EnvironmentId, () => void>();
+      const follow = () => {
+        for (const environmentId of ids) {
+          const readable = readTasksWebAccess(environmentId).canReadAutomations;
+          const stop = stops.get(environmentId);
+          if (readable && !stop) {
+            stops.set(environmentId, automationStoreFor(environmentId).subscribe(listener));
+          } else if (!readable && stop) {
+            stop();
+            stops.delete(environmentId);
+          }
+        }
+      };
+      follow();
+      const stopAccess = subscribeTasksWebAccess(() => {
+        follow();
+        listener();
+      });
+      return () => {
+        stopAccess();
+        for (const stop of stops.values()) stop();
+      };
+    },
+    [environmentKey],
+  );
+
+  const read = () => readBotScheduleCountsKey(shown, enabled);
+  const snapshotKey = useSyncExternalStore(subscribe, read, () => "");
+  const rows = snapshotKey ? snapshotKey.split("\n") : [];
+  return (index: number) => parseBotScheduleCounts(rows[index]);
+}
 
 /** The one Bots section over the computers' lists, in the order the user dragged. */
 export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectionList> }) {
@@ -353,6 +466,7 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
   const navigate = useNavigate();
   const isActive = useIsBotActive();
   const [open, setOpen] = useLocalStorage(BOTS_OPEN_STORAGE_KEY, true, Schema.Boolean);
+  const scheduleCountsAt = useBotScheduleCounts(shown, open);
   // Each bot's chat belongs here, so Threads leaves it out, even while the
   // Projects filter hides its bot; a removed bot's chat returns there with the next list.
   const chatKeys = lists
@@ -393,22 +507,27 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
                 items={shown.map(({ environmentId, bot }) => botOrderKey(environmentId, bot))}
                 strategy={verticalListSortingStrategy}
               >
-                {shown.map(({ environmentId, bot }) => (
-                  <SortableBotItem
-                    key={botOrderKey(environmentId, bot)}
-                    id={botOrderKey(environmentId, bot)}
-                  >
-                    <BotRow
-                      environmentId={environmentId}
-                      bot={bot}
-                      active={isActive(environmentId, bot)}
-                      onOpen={() => openBotChat(navigate, environmentId, bot)}
-                      onSettings={() => {
-                        void navigate(botPage(environmentId, { bot: bot.agent.id }));
-                      }}
-                    />
-                  </SortableBotItem>
-                ))}
+                {shown.map(({ environmentId, bot }, index) => {
+                  const scheduleCounts = scheduleCountsAt(index);
+                  return (
+                    <SortableBotItem
+                      key={botOrderKey(environmentId, bot)}
+                      id={botOrderKey(environmentId, bot)}
+                    >
+                      <BotRow
+                        environmentId={environmentId}
+                        bot={bot}
+                        active={isActive(environmentId, bot)}
+                        draftScheduleCount={scheduleCounts.draft}
+                        enabledScheduleCount={scheduleCounts.enabled}
+                        onOpen={() => openBotChat(navigate, environmentId, bot)}
+                        onSettings={() => {
+                          void navigate(botPage(environmentId, { bot: bot.agent.id }));
+                        }}
+                      />
+                    </SortableBotItem>
+                  );
+                })}
               </SortableContext>
             </DndContext>
             {/* The section always shows; the Projects filter only picks its rows. */}
@@ -466,12 +585,16 @@ export function BotRow({
   active,
   onOpen,
   onSettings,
+  draftScheduleCount = 0,
+  enabledScheduleCount = 0,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
   readonly active: boolean;
   readonly onOpen: () => void;
   readonly onSettings: () => void;
+  readonly draftScheduleCount?: number;
+  readonly enabledScheduleCount?: number;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -485,14 +608,10 @@ export function BotRow({
   });
   const [renaming, setRenaming] = useState<string | null>(null);
   const [tasksMenuOpen, setTasksMenuOpen] = useState(false);
-  const tasksAccess = useTasksWebAccess(environmentId);
-  const automationStore = automationStoreFor(environmentId);
-  const automationsSnapshot = useAutomations(automationStore, tasksAccess.canReadAutomations);
-  const scheduleCounts = botAutomationCounts(automationsSnapshot.automations, bot.agent);
   const draftSummary =
-    scheduleCounts.draft > 0
+    draftScheduleCount > 0
       ? gt("{count, plural, one {# draft schedule} other {# draft schedules}}", {
-          count: scheduleCounts.draft,
+          count: draftScheduleCount,
         })
       : null;
   const compactDetail = detail ?? draftSummary;
@@ -626,7 +745,7 @@ export function BotRow({
                     </button>
                   }
                 >
-                  {scheduleCounts.draft > 0 ? (
+                  {draftScheduleCount > 0 ? (
                     <Tooltip disabled={dragging}>
                       <TooltipTrigger
                         render={
@@ -634,7 +753,7 @@ export function BotRow({
                             type="button"
                             aria-label={gt(
                               "{count, plural, one {# draft schedule for {name}} other {# draft schedules for {name}}}",
-                              { count: scheduleCounts.draft, name: bot.agent.name },
+                              { count: draftScheduleCount, name: bot.agent.name },
                             )}
                             className="inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-[11px] font-medium leading-none text-warning-foreground transition-colors hover:bg-warning/25 [[data-sidebar-compact=true]_&]:hidden"
                             onClick={(event) => {
@@ -643,18 +762,18 @@ export function BotRow({
                             }}
                           >
                             <CalendarClockIcon className="size-3" aria-hidden="true" />
-                            <span>{scheduleCounts.draft}</span>
+                            <span>{draftScheduleCount}</span>
                           </button>
                         }
                       />
                       <TooltipPopup side="top">
                         {gt(
                           "{count, plural, one {# draft schedule waiting to be enabled} other {# draft schedules waiting to be enabled}}",
-                          { count: scheduleCounts.draft },
+                          { count: draftScheduleCount },
                         )}
                       </TooltipPopup>
                     </Tooltip>
-                  ) : scheduleCounts.enabled > 0 ? (
+                  ) : enabledScheduleCount > 0 ? (
                     <Tooltip disabled={dragging}>
                       <TooltipTrigger
                         render={
@@ -662,7 +781,7 @@ export function BotRow({
                             type="button"
                             aria-label={gt(
                               "{count, plural, one {# active schedule for {name}} other {# active schedules for {name}}}",
-                              { count: scheduleCounts.enabled, name: bot.agent.name },
+                              { count: enabledScheduleCount, name: bot.agent.name },
                             )}
                             className="inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm px-1 text-[11px] leading-none text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground [[data-sidebar-compact=true]_&]:hidden"
                             onClick={(event) => {
@@ -671,13 +790,13 @@ export function BotRow({
                             }}
                           >
                             <CalendarClockIcon className="size-3" aria-hidden="true" />
-                            <span>{scheduleCounts.enabled}</span>
+                            <span>{enabledScheduleCount}</span>
                           </button>
                         }
                       />
                       <TooltipPopup side="top">
                         {gt("{count, plural, one {# active schedule} other {# active schedules}}", {
-                          count: scheduleCounts.enabled,
+                          count: enabledScheduleCount,
                         })}
                       </TooltipPopup>
                     </Tooltip>

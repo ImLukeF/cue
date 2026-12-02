@@ -111,12 +111,19 @@ function slugify(value: string): string {
   return clean || "app";
 }
 
-function sortJobs(entries: ReadonlyMap<string, ReleaseJob>): ReadonlyArray<ReleaseJob> {
+interface StoredReleaseJobEntry {
+  readonly job: ReleaseJob;
+  readonly isSelfApp: boolean;
+}
+
+function sortJobEntries(
+  entries: ReadonlyMap<string, StoredReleaseJobEntry>,
+): ReadonlyArray<StoredReleaseJobEntry> {
   return [...entries.values()]
     .toSorted((left, right) => {
-      if (left.status === "running" && right.status !== "running") return -1;
-      if (right.status === "running" && left.status !== "running") return 1;
-      return right.startedAt.localeCompare(left.startedAt);
+      if (left.job.status === "running" && right.job.status !== "running") return -1;
+      if (right.job.status === "running" && left.job.status !== "running") return 1;
+      return right.job.startedAt.localeCompare(left.job.startedAt);
     })
     .slice(0, MAX_RELEASES);
 }
@@ -381,6 +388,7 @@ type StoredDeployRecord = {
   readonly lastDeployedSha: string;
   readonly lastDeployedAt: string;
   readonly appPath?: string;
+  readonly isSelfApp?: boolean;
 };
 
 type StoredProjectReleasePrefs = {
@@ -431,6 +439,7 @@ function readReleaseState(): StoredReleaseState {
             lastDeployedSha: entry.lastDeployedSha,
             lastDeployedAt: entry.lastDeployedAt,
             ...(typeof entry.appPath === "string" ? { appPath: entry.appPath } : {}),
+            ...(typeof entry.isSelfApp === "boolean" ? { isSelfApp: entry.isSelfApp } : {}),
           };
         }
       }
@@ -485,13 +494,15 @@ function recordDeployment(input: {
   readonly baseHeadSha?: string;
   readonly deployedAt: string;
   readonly appPath?: string;
-}): void {
+  readonly isSelfApp?: boolean;
+}): StoredReleaseState {
+  const current = readReleaseState();
   try {
-    const current = readReleaseState();
     const record: StoredDeployRecord = {
       lastDeployedSha: input.headSha,
       lastDeployedAt: input.deployedAt,
       ...(input.appPath ? { appPath: input.appPath } : {}),
+      ...(input.isSelfApp !== undefined ? { isSelfApp: input.isSelfApp } : {}),
     };
     const baseRecord: StoredDeployRecord =
       input.baseHeadSha && input.baseHeadSha !== input.headSha
@@ -499,9 +510,10 @@ function recordDeployment(input: {
             lastDeployedSha: input.baseHeadSha,
             lastDeployedAt: input.deployedAt,
             ...(input.appPath ? { appPath: input.appPath } : {}),
+            ...(input.isSelfApp !== undefined ? { isSelfApp: input.isSelfApp } : {}),
           }
         : record;
-    writeReleaseState({
+    const nextState: StoredReleaseState = {
       deployments: {
         ...current.deployments,
         [`${input.projectId}:${input.branch}`]: record,
@@ -509,9 +521,12 @@ function recordDeployment(input: {
         [input.projectId]: baseRecord,
       },
       prefs: current.prefs,
-    });
+    };
+    writeReleaseState(nextState);
+    return nextState;
   } catch {
     // Recording deploy metadata must not fail a completed deploy job.
+    return current;
   }
 }
 
@@ -630,7 +645,7 @@ export function detectInstalledMacApp(options: {
       const recent = candidates.find(
         (candidate) => getBundleMtimeMs(candidate.appPath) >= threshold,
       );
-      if (recent) return recent;
+      return recent ?? null;
     }
     return candidates[0] ?? null;
   } catch {
@@ -764,6 +779,31 @@ function findInstalledAppForBaseline(
   return null;
 }
 
+/** Resolves the macOS app bundle and self-restart mode for a deployed release job. */
+export function resolveRestartAppTarget(options: {
+  readonly projectTitle: string;
+  readonly jobIsSelfApp?: boolean;
+  readonly record?: { readonly appPath?: string; readonly isSelfApp?: boolean } | null;
+  readonly applicationsDir?: string;
+}): { readonly appPath: string; readonly isSelfApp: boolean } | null {
+  const isSelf =
+    (options.jobIsSelfApp ??
+      options.record?.isSelfApp ??
+      isSelfCueApp({ projectTitle: options.projectTitle })) ||
+    isSelfCueApp({ appPath: options.record?.appPath ?? null });
+  const recordedAppPath =
+    options.record?.appPath &&
+    NodeFS.existsSync(options.record.appPath) &&
+    (!isSelf || isSelfCueApp({ appPath: options.record.appPath }))
+      ? options.record.appPath
+      : null;
+  const appPath =
+    recordedAppPath ??
+    findInstalledAppForBaseline(options.projectTitle, isSelf, options.applicationsDir);
+  if (!appPath) return null;
+  return { appPath, isSelfApp: isSelf };
+}
+
 async function readPlistCommitSha(infoPlistPath: string): Promise<string | null> {
   if (!NodeFS.existsSync(infoPlistPath)) return null;
   const converted = await runCommand(
@@ -827,8 +867,10 @@ export const ReleaseServiceLive = Layer.effect(
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService;
     const projects = yield* ProjectStoreV2;
-    const state = yield* Ref.make<ReadonlyMap<string, ReleaseJob>>(new Map());
+    const state = yield* Ref.make<ReadonlyMap<string, StoredReleaseJobEntry>>(new Map());
     const hub = yield* PubSub.unbounded<ReadonlyArray<ReleaseJob>>();
+    // Serialize release-state.json read-modify-write access across concurrent deploys and pref toggles.
+    const releaseStateLock = yield* Semaphore.make(1);
     // One merge or deploy at a time per project, so parallel threads land on the base in turn.
     const projectLocks = new Map<string, Semaphore.Semaphore>();
     const projectLock = (key: string) => {
@@ -840,19 +882,28 @@ export const ReleaseServiceLive = Layer.effect(
     };
     sweepStaleReleaseDirs(Date.now());
 
-    const list = Ref.get(state).pipe(Effect.map(sortJobs));
+    const list = Ref.get(state).pipe(
+      Effect.map((entries) => sortJobEntries(entries).map((entry) => entry.job)),
+    );
 
     const updateJob = Effect.fn("ReleaseService.updateJob")(function* (
       id: string,
       patch: Partial<ReleaseJob>,
+      meta?: { readonly isSelfApp?: boolean },
     ) {
       const snapshot = yield* Ref.modify(state, (current) => {
         const existing = current.get(id);
         if (!existing) return [null, current] as const;
         const next = new Map(current);
-        next.set(id, { ...existing, ...patch });
-        const ordered = sortJobs(next);
-        return [ordered, new Map(ordered.map((entry) => [entry.id, entry]))] as const;
+        next.set(id, {
+          job: { ...existing.job, ...patch },
+          isSelfApp: meta?.isSelfApp ?? existing.isSelfApp,
+        });
+        const ordered = sortJobEntries(next);
+        return [
+          ordered.map((entry) => entry.job),
+          new Map(ordered.map((entry) => [entry.job.id, entry])),
+        ] as const;
       });
       if (snapshot !== null) {
         yield* PubSub.publish(hub, snapshot);
@@ -1370,18 +1421,24 @@ export const ReleaseServiceLive = Layer.effect(
             : null;
 
         const deployedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
-        if (headSha && projectId) {
-          recordDeployment({
-            projectId,
-            branch,
-            headSha: merged?.refreshed ? merged.mergedSha : headSha,
-            ...(merged ? { baseBranch: merged.baseBranch, baseHeadSha: merged.mergedSha } : {}),
-            deployedAt,
-            ...(detected ? { appPath: detected.appPath } : {}),
-          });
-        }
+        const storedState = yield* releaseStateLock.withPermits(1)(
+          Effect.sync(() => {
+            if (headSha && projectId) {
+              return recordDeployment({
+                projectId,
+                branch,
+                headSha: merged?.refreshed ? merged.mergedSha : headSha,
+                ...(merged ? { baseBranch: merged.baseBranch, baseHeadSha: merged.mergedSha } : {}),
+                deployedAt,
+                ...(detected ? { appPath: detected.appPath } : {}),
+                isSelfApp: isSelf,
+              });
+            }
+            return readReleaseState();
+          }),
+        );
 
-        const storedPrefs = projectId ? readReleaseState().prefs[projectId] : undefined;
+        const storedPrefs = projectId ? storedState.prefs[projectId] : undefined;
         const autoRestartApp = isSelf ? false : (storedPrefs?.autoRestartApp ?? !isSelf);
 
         let summary = isAppInstall ? "Deployed. Please restart the app." : "Deployed cleanly.";
@@ -1411,14 +1468,18 @@ export const ReleaseServiceLive = Layer.effect(
         const canRestart = Boolean(isMac && isAppInstall && (isSelf || detected !== null));
         const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
         yield* notifyThread(jobId, threadId, "completed", summary, detail);
-        yield* updateJob(jobId, {
-          status: "succeeded",
-          step: TrimmedNonEmptyString.make(step),
-          summary,
-          canRestart,
-          ...(merged?.prUrl ? { prUrl: merged.prUrl } : {}),
-          finishedAt,
-        });
+        yield* updateJob(
+          jobId,
+          {
+            status: "succeeded",
+            step: TrimmedNonEmptyString.make(step),
+            summary,
+            canRestart,
+            ...(merged?.prUrl ? { prUrl: merged.prUrl } : {}),
+            finishedAt,
+          },
+          { isSelfApp: isSelf },
+        );
       });
 
       yield* run.pipe(
@@ -1499,12 +1560,12 @@ export const ReleaseServiceLive = Layer.effect(
       const existingJobs = yield* Ref.get(state);
       for (const existing of existingJobs.values()) {
         if (
-          existing.status === "running" &&
-          existing.threadId === input.threadId &&
-          existing.kind === input.kind &&
-          existing.headSha === headSha
+          existing.job.status === "running" &&
+          existing.job.threadId === input.threadId &&
+          existing.job.kind === input.kind &&
+          existing.job.headSha === headSha
         ) {
-          return existing;
+          return existing.job;
         }
       }
 
@@ -1535,11 +1596,19 @@ export const ReleaseServiceLive = Layer.effect(
         finishedAt: null,
       };
 
+      const initialIsSelfApp =
+        input.kind === "deploy" && resolvedDeploy
+          ? isSelfCueApp({ command: resolvedDeploy.command, projectTitle: job.projectTitle })
+          : false;
+
       const snapshot = yield* Ref.modify(state, (current) => {
         const next = new Map(current);
-        next.set(jobId, job);
-        const ordered = sortJobs(next);
-        return [ordered, new Map(ordered.map((entry) => [entry.id, entry]))] as const;
+        next.set(jobId, { job, isSelfApp: initialIsSelfApp });
+        const ordered = sortJobEntries(next);
+        return [
+          ordered.map((entry) => entry.job),
+          new Map(ordered.map((entry) => [entry.job.id, entry])),
+        ] as const;
       });
       yield* PubSub.publish(hub, snapshot);
 
@@ -1627,7 +1696,7 @@ export const ReleaseServiceLive = Layer.effect(
         branchResult.ok && branchResult.stdout ? branchResult.stdout : (shell.branch ?? "HEAD");
       const headSha = shaResult.ok && shaResult.stdout ? shaResult.stdout : null;
 
-      const stored = readReleaseState();
+      const stored = yield* releaseStateLock.withPermits(1)(Effect.sync(() => readReleaseState()));
       const record = selectLatestDeployRecord(stored.deployments, projectId, branch);
       const savedPrefs = projectId ? stored.prefs[projectId] : undefined;
       const autoDeploy = savedPrefs?.autoDeploy ?? false;
@@ -1705,46 +1774,47 @@ export const ReleaseServiceLive = Layer.effect(
         ? isSelfCueApp({ command: resolvedDeploy?.command ?? null, projectTitle: project.title })
         : false;
 
-      const current = readReleaseState();
-      const existing = current.prefs[input.projectId];
-      const autoDeploy = input.autoDeploy ?? existing?.autoDeploy ?? false;
-      const autoRestartApp = isSelfApp
-        ? false
-        : (input.autoRestartApp ?? existing?.autoRestartApp ?? !isSelfApp);
-
-      yield* Effect.try({
-        try: () =>
-          writeReleaseState({
-            deployments: current.deployments,
-            prefs: {
-              ...current.prefs,
-              [input.projectId]: { autoDeploy, autoRestartApp },
-            },
-          }),
-        catch: (error) =>
-          new TaskError({
-            message:
-              error instanceof Error ? error.message : "Could not save project release prefs.",
-          }),
-      });
-
-      return {
-        projectId: input.projectId,
-        autoDeploy,
-        autoRestartApp,
-      };
+      return yield* releaseStateLock.withPermits(1)(
+        Effect.try({
+          try: () => {
+            const current = readReleaseState();
+            const existing = current.prefs[input.projectId];
+            const autoDeploy = input.autoDeploy ?? existing?.autoDeploy ?? false;
+            const autoRestartApp = isSelfApp
+              ? false
+              : (input.autoRestartApp ?? existing?.autoRestartApp ?? !isSelfApp);
+            writeReleaseState({
+              deployments: current.deployments,
+              prefs: {
+                ...current.prefs,
+                [input.projectId]: { autoDeploy, autoRestartApp },
+              },
+            });
+            return {
+              projectId: input.projectId,
+              autoDeploy,
+              autoRestartApp,
+            };
+          },
+          catch: (error) =>
+            new TaskError({
+              message:
+                error instanceof Error ? error.message : "Could not save project release prefs.",
+            }),
+        }),
+      );
     });
 
     const dismiss = Effect.fn("ReleaseService.dismiss")(function* (id: string) {
       const key = id.trim();
       const result = yield* Ref.modify<
-        ReadonlyMap<string, ReleaseJob>,
+        ReadonlyMap<string, StoredReleaseJobEntry>,
         { readonly removed: boolean; readonly snapshot: ReadonlyArray<ReleaseJob> | null }
       >(state, (current) => {
         if (!current.has(key)) return [{ removed: false, snapshot: null }, current];
         const next = new Map(current);
         next.delete(key);
-        return [{ removed: true, snapshot: sortJobs(next) }, next];
+        return [{ removed: true, snapshot: sortJobEntries(next).map((entry) => entry.job) }, next];
       });
       if (result.snapshot !== null) {
         yield* PubSub.publish(hub, result.snapshot);
@@ -1755,28 +1825,30 @@ export const ReleaseServiceLive = Layer.effect(
     const restartApp = Effect.fn("ReleaseService.restartApp")(function* (id: string) {
       const key = id.trim();
       const jobs = yield* Ref.get(state);
-      const job = jobs.get(key);
-      if (!job) {
+      const entry = jobs.get(key);
+      if (!entry) {
         return yield* new TaskError({ message: "Release job not found." });
       }
+      const { job } = entry;
       if (job.kind !== "deploy") {
         return yield* new TaskError({ message: "Only deployed apps can be restarted." });
       }
-      const isSelf = isSelfCueApp({ projectTitle: job.projectTitle });
-      const stored = readReleaseState();
+      const stored = yield* releaseStateLock.withPermits(1)(Effect.sync(() => readReleaseState()));
       const record = selectLatestDeployRecord(stored.deployments, job.projectId, job.branch);
-      const recordedAppPath =
-        record?.appPath && NodeFS.existsSync(record.appPath) ? record.appPath : null;
-      const appPath = recordedAppPath ?? findInstalledAppForBaseline(job.projectTitle, isSelf);
-      if (!appPath) {
+      const target = resolveRestartAppTarget({
+        projectTitle: job.projectTitle,
+        jobIsSelfApp: entry.isSelfApp,
+        record,
+      });
+      if (!target) {
         return yield* new TaskError({
           message: `Could not find installed ${job.projectTitle} app to restart.`,
         });
       }
-      if (isSelf) {
-        return yield* Effect.promise(() => restartSelfMacApp(appPath));
+      if (target.isSelfApp) {
+        return yield* Effect.promise(() => restartSelfMacApp(target.appPath));
       }
-      const result = yield* Effect.promise(() => restartMacApp(appPath));
+      const result = yield* Effect.promise(() => restartMacApp(target.appPath));
       if (!result.restarted) {
         return yield* new TaskError({ message: result.detail });
       }

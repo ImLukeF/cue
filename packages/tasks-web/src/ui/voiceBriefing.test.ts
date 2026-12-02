@@ -12,6 +12,8 @@ import {
   parseBriefingReply,
   parseVoiceAction,
   playListeningChime,
+  readVoiceBriefingEnabled,
+  setVoiceBriefingEnabled,
   summarizeForVoiceBriefing,
 } from "./voiceBriefing.ts";
 
@@ -134,6 +136,69 @@ describe("parseVoiceAction", () => {
   it("parses ignore responses", () => {
     expect(parseBriefingReply("hey don't worry about it")).toEqual({ kind: "ignore" });
     expect(parseVoiceAction("never mind")).toEqual({ kind: "ignore" });
+  });
+});
+
+describe("readVoiceBriefingEnabled", () => {
+  it("defaults to false (opt-in) on SSR, empty storage, non-true values, and storage errors", () => {
+    const originalWindow = globalThis.window;
+    try {
+      // SSR / no window
+      Reflect.deleteProperty(globalThis, "window");
+      expect(readVoiceBriefingEnabled()).toBe(false);
+
+      // Empty localStorage -> opt-in default is false
+      const storage = new Map<string, string>();
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        writable: true,
+        value: {
+          localStorage: {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => {
+              storage.set(key, value);
+            },
+          },
+        },
+      });
+      expect(readVoiceBriefingEnabled()).toBe(false);
+
+      // Explicit opt-in enables voice briefings
+      setVoiceBriefingEnabled(true);
+      expect(readVoiceBriefingEnabled()).toBe(true);
+
+      // Explicit opt-out disables voice briefings
+      setVoiceBriefingEnabled(false);
+      expect(readVoiceBriefingEnabled()).toBe(false);
+
+      // Arbitrary non-"true" values remain disabled
+      storage.set("cue:voice-briefing-enabled", "yes");
+      expect(readVoiceBriefingEnabled()).toBe(false);
+
+      // Restricted / throwing localStorage fails closed (false)
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        writable: true,
+        value: {
+          localStorage: {
+            getItem: () => {
+              throw new Error("storage blocked");
+            },
+          },
+        },
+      });
+      expect(readVoiceBriefingEnabled()).toBe(false);
+    } finally {
+      if (originalWindow === undefined) {
+        Reflect.deleteProperty(globalThis, "window");
+      } else {
+        Object.defineProperty(globalThis, "window", {
+          configurable: true,
+          writable: true,
+          value: originalWindow,
+        });
+      }
+    }
   });
 });
 

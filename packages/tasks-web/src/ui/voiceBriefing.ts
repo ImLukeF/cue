@@ -43,11 +43,11 @@ export type ParsedBriefingReply = ParsedVoiceAction;
 const prefListeners = new Set<() => void>();
 
 export function readVoiceBriefingEnabled(): boolean {
-  if (typeof window === "undefined") return true;
+  if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(VOICE_ENABLED_KEY) !== "false";
+    return window.localStorage.getItem(VOICE_ENABLED_KEY) === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 

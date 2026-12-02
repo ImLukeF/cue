@@ -102,8 +102,12 @@ function startClientAppearance(): void {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
       if (settings.glassOpacity === 100) {
         root.style.setProperty("--glass-blur", "0px");
+        root.style.setProperty("--glass-saturation", "1");
+        root.dataset.glassSolid = "true";
       } else {
         root.style.removeProperty("--glass-blur");
+        root.style.removeProperty("--glass-saturation");
+        delete root.dataset.glassSolid;
       }
     }
     if (

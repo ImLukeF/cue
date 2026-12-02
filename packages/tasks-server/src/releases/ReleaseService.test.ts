@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -20,6 +21,7 @@ import {
   isSelfCueApp,
   resolveDeployCommand,
   resolveReleaseStatePath,
+  resolveRestartAppTarget,
 } from "./ReleaseService.ts";
 
 describe("resolveDeployCommand", () => {
@@ -198,6 +200,50 @@ describe("detectInstalledMacApp", () => {
         applicationsDir: appsDir,
       });
       expect(fallbackParley).toEqual({ appPath: parleyApp, appName: "Parley" });
+
+      const untouchedParley = detectInstalledMacApp({
+        stdout: "built cleanly with no path printed",
+        projectTitle: "Parley!",
+        command: "./scripts/mac-release.sh",
+        startedAtMs: (fixedEpochSec + 60) * 1000,
+        applicationsDir: appsDir,
+      });
+      expect(untouchedParley).toBeNull();
+    } finally {
+      NodeFS.rmSync(appsDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resolveRestartAppTarget", () => {
+  it("resolves Cue.app for a non-'Cue' project title when jobIsSelfApp or record.isSelfApp is persisted", () => {
+    const appsDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-restart-apps-"));
+    try {
+      const cueApp = NodePath.join(appsDir, "Cue.app");
+      NodeFS.mkdirSync(NodePath.join(cueApp, "Contents"), { recursive: true });
+
+      expect(
+        resolveRestartAppTarget({
+          projectTitle: "My Cue Fork",
+          applicationsDir: appsDir,
+        }),
+      ).toBeNull();
+
+      expect(
+        resolveRestartAppTarget({
+          projectTitle: "My Cue Fork",
+          jobIsSelfApp: true,
+          applicationsDir: appsDir,
+        }),
+      ).toEqual({ appPath: cueApp, isSelfApp: true });
+
+      expect(
+        resolveRestartAppTarget({
+          projectTitle: "My Cue Fork",
+          record: { isSelfApp: true },
+          applicationsDir: appsDir,
+        }),
+      ).toEqual({ appPath: cueApp, isSelfApp: true });
     } finally {
       NodeFS.rmSync(appsDir, { recursive: true, force: true });
     }
@@ -1218,6 +1264,214 @@ it.effect(
           NodeFS.rmSync(worktree, { recursive: true, force: true });
           NodeFS.rmSync(tmp, { recursive: true, force: true });
           NodeFS.rmSync(origin, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+    );
+  },
+);
+
+it.effect(
+  "persists isSelfApp=true on deploy records for a Cue fork whose project title is not 'Cue'",
+  () => {
+    const tmp = createTempGitRepo("cue-release-self-fork-");
+    NodeFS.mkdirSync(NodePath.join(tmp, "scripts"), { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(tmp, "scripts", "update-cue.sh"),
+      "#!/bin/bash\necho 'built cue fork ok'\n",
+      { mode: 0o755 },
+    );
+    NodeChildProcess.execFileSync("git", ["add", "scripts/update-cue.sh"], { cwd: tmp });
+    NodeChildProcess.execFileSync("git", ["commit", "-m", "add update-cue script"], { cwd: tmp });
+
+    const { restore: restoreCueHome } = withTempCueHome("cue-home-self-fork-");
+    const projectId = ProjectId.make("project-cue-fork");
+    const threadId = ThreadId.make("thread-cue-fork");
+
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: () =>
+              Effect.succeed({
+                id: threadId,
+                projectId,
+                title: "Cue fork deploy",
+                branch: "main",
+                worktreePath: null,
+              } as never),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: () =>
+              Effect.succeedSome({
+                projectId,
+                title: TrimmedNonEmptyString.make("My Cue Fork"),
+                workspaceRoot: TrimmedNonEmptyString.make(tmp),
+                scripts: [],
+              } as never),
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const started = yield* releases.start({ kind: "deploy", threadId });
+      const finalSnapshot = yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === started.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runHead,
+      );
+      const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+      expect(done?.status).toBe("succeeded");
+      expect(done?.canRestart).toBe(true);
+
+      const persisted = JSON.parse(NodeFS.readFileSync(resolveReleaseStatePath(), "utf8")) as {
+        deployments: Record<string, { lastDeployedSha: string; isSelfApp?: boolean }>;
+      };
+      expect(persisted.deployments[projectId]?.isSelfApp).toBe(true);
+      expect(persisted.deployments[`${projectId}:${started.branch}`]?.isSelfApp).toBe(true);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(tmp, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+      Effect.provideService(HostProcess.Platform, "darwin"),
+    );
+  },
+);
+
+it.effect(
+  "serializes concurrent deploys and release pref toggles without clobbering release-state.json",
+  () => {
+    const repoA = createTempGitRepo("cue-release-race-a-");
+    const repoB = createTempGitRepo("cue-release-race-b-");
+    const { restore: restoreCueHome } = withTempCueHome("cue-home-race-");
+
+    const projectA = ProjectId.make("project-race-a");
+    const projectB = ProjectId.make("project-race-b");
+    const projectC = ProjectId.make("project-race-c");
+    const projectD = ProjectId.make("project-race-d");
+    const threadA = ThreadId.make("thread-race-a");
+    const threadB = ThreadId.make("thread-race-b");
+
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: (requestedId) =>
+              Effect.succeed(
+                requestedId === threadA
+                  ? ({
+                      id: threadA,
+                      projectId: projectA,
+                      title: "Deploy A",
+                      branch: "main",
+                      worktreePath: null,
+                    } as never)
+                  : ({
+                      id: threadB,
+                      projectId: projectB,
+                      title: "Deploy B",
+                      branch: "main",
+                      worktreePath: null,
+                    } as never),
+              ),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: (id) => {
+              if (id === projectA) {
+                return Effect.succeedSome({
+                  projectId: projectA,
+                  title: TrimmedNonEmptyString.make("Project A"),
+                  workspaceRoot: TrimmedNonEmptyString.make(repoA),
+                  scripts: [],
+                } as never);
+              }
+              if (id === projectB) {
+                return Effect.succeedSome({
+                  projectId: projectB,
+                  title: TrimmedNonEmptyString.make("Project B"),
+                  workspaceRoot: TrimmedNonEmptyString.make(repoB),
+                  scripts: [],
+                } as never);
+              }
+              return Effect.succeedNone;
+            },
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const [jobA, jobB] = yield* Effect.all(
+        [
+          releases.start({ kind: "deploy", threadId: threadA, command: "echo deployed-a" }),
+          releases.start({ kind: "deploy", threadId: threadB, command: "echo deployed-b" }),
+          releases.setProjectReleasePrefs({
+            projectId: projectA,
+            autoDeploy: true,
+            autoRestartApp: false,
+          }),
+          releases.setProjectReleasePrefs({
+            projectId: projectB,
+            autoDeploy: true,
+            autoRestartApp: true,
+          }),
+          releases.setProjectReleasePrefs({
+            projectId: projectC,
+            autoDeploy: true,
+          }),
+          releases.setProjectReleasePrefs({
+            projectId: projectD,
+            autoDeploy: false,
+            autoRestartApp: false,
+          }),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      yield* releases.stream.pipe(
+        Stream.filter((jobs) => {
+          const doneA = jobs.find((job) => job.id === jobA.id);
+          const doneB = jobs.find((job) => job.id === jobB.id);
+          return (
+            doneA !== undefined &&
+            doneA.status !== "running" &&
+            doneB !== undefined &&
+            doneB.status !== "running"
+          );
+        }),
+        Stream.take(1),
+        Stream.runHead,
+      );
+
+      const persisted = JSON.parse(NodeFS.readFileSync(resolveReleaseStatePath(), "utf8")) as {
+        deployments: Record<string, { lastDeployedSha: string; isSelfApp?: boolean }>;
+        prefs: Record<string, { autoDeploy: boolean; autoRestartApp: boolean }>;
+      };
+      expect(persisted.deployments[projectA]?.lastDeployedSha).toBe(jobA.headSha);
+      expect(persisted.deployments[projectA]?.isSelfApp).toBe(false);
+      expect(persisted.deployments[projectB]?.lastDeployedSha).toBe(jobB.headSha);
+      expect(persisted.deployments[projectB]?.isSelfApp).toBe(false);
+      expect(persisted.prefs[projectA]).toEqual({ autoDeploy: true, autoRestartApp: false });
+      expect(persisted.prefs[projectB]).toEqual({ autoDeploy: true, autoRestartApp: true });
+      expect(persisted.prefs[projectC]).toEqual({ autoDeploy: true, autoRestartApp: true });
+      expect(persisted.prefs[projectD]).toEqual({ autoDeploy: false, autoRestartApp: false });
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(repoA, { recursive: true, force: true });
+          NodeFS.rmSync(repoB, { recursive: true, force: true });
         }),
       ),
       Effect.provide(testLayer),

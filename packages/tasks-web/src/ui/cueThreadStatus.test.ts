@@ -23,6 +23,7 @@ import {
   isReadyToShipThread,
   isSubagentThread,
   readSavedUserDisplayName,
+  resolveSidebarGreetingPeriod,
   sanitizeUserDisplayName,
   subscribeUserDisplayName,
   summarizeLiveThreadsStatus,
@@ -541,6 +542,10 @@ describe("buildSubagentStatusHints & summarizeLiveThreadsStatus", () => {
   it("formats compact greetings, infers user first name, and detects ready-to-ship & plan-ready threads", () => {
     expect(inferUserFirstName(["/Users/luke/Development/cue"])).toBe("Luke");
     expect(inferUserFirstName(["/home/ubuntu/app", "/Users/root/test"])).toBeNull();
+    expect(resolveSidebarGreetingPeriod(9, false)).toBe("morning");
+    expect(resolveSidebarGreetingPeriod(14, false)).toBe("afternoon");
+    expect(resolveSidebarGreetingPeriod(20, false)).toBe("evening");
+    expect(resolveSidebarGreetingPeriod(14, true)).toBe("welcome_back");
     expect(formatSidebarGreeting(9, "Luke", false)).toBe("Morning, Luke.");
     expect(formatSidebarGreeting(14, "Luke", false)).toBe("Afternoon, Luke.");
     expect(formatSidebarGreeting(20, "Luke", false)).toBe("Evening, Luke.");
@@ -643,36 +648,43 @@ describe("user display name persistence", () => {
       expect(readSavedUserDisplayName()).toBe("Alex Rivera");
       expect(notifications).toBe(1);
 
+      // Clearing to blank persists "" so callers can opt out of an OS-inferred fallback.
       writeSavedUserDisplayName("   ");
-      expect(storage.has(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe(false);
-      expect(readSavedUserDisplayName()).toBeNull();
+      expect(storage.get(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe("");
+      expect(readSavedUserDisplayName()).toBe("");
       expect(notifications).toBe(2);
+
+      writeSavedUserDisplayName("");
+      expect(storage.get(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe("");
+      expect(readSavedUserDisplayName()).toBe("");
+      expect(notifications).toBe(3);
 
       writeSavedUserDisplayName("Sam");
       expect(readSavedUserDisplayName()).toBe("Sam");
-      expect(notifications).toBe(3);
+      expect(notifications).toBe(4);
 
+      // Passing null removes the key and restores the unset (fallback) state.
       writeSavedUserDisplayName(null);
       expect(storage.has(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe(false);
       expect(readSavedUserDisplayName()).toBeNull();
-      expect(notifications).toBe(4);
+      expect(notifications).toBe(5);
 
       const relevantStorageEvent = Object.assign(new Event("storage"), {
         key: CUE_USER_DISPLAY_NAME_STORAGE_KEY,
       });
       target.dispatchEvent(relevantStorageEvent);
-      expect(notifications).toBe(5);
+      expect(notifications).toBe(6);
 
       const unrelatedStorageEvent = Object.assign(new Event("storage"), {
         key: "other:key",
       });
       target.dispatchEvent(unrelatedStorageEvent);
-      expect(notifications).toBe(5);
+      expect(notifications).toBe(6);
 
       unsubscribe();
       writeSavedUserDisplayName("Taylor");
       expect(readSavedUserDisplayName()).toBe("Taylor");
-      expect(notifications).toBe(5);
+      expect(notifications).toBe(6);
     });
   });
 });

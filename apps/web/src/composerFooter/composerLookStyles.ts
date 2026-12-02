@@ -78,7 +78,7 @@ export const COMPOSER_PLACEHOLDER_CLASS = "truncate text-muted-foreground/35";
  * Its `1.5rem+1px` radius aligns with the footer's concentric button inset.
  */
 export const COMPOSER_CARD_CLASS =
-  "rounded-[calc(1.5rem+1px)] bg-[color-mix(in_srgb,var(--composer-surface)_var(--glass-opacity,100%),transparent)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:bg-(--composer-surface) shadow-(--composer-shadow) not-dark:border not-dark:border-border";
+  "rounded-[calc(1.5rem+1px)] bg-[color-mix(in_srgb,var(--composer-surface)_var(--glass-opacity,100%),transparent)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) in-data-[glass-solid=true]:backdrop-filter-none not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:bg-(--composer-surface) shadow-(--composer-shadow) not-dark:border not-dark:border-border";
 
 /**
  * On upstream's composer shell: its translucent glass backdrop and the host's

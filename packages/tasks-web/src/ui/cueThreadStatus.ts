@@ -65,7 +65,8 @@ export function readSavedUserDisplayName(): string | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
-    return raw === null ? null : sanitizeUserDisplayName(raw);
+    if (raw === null) return null;
+    return sanitizeUserDisplayName(raw) ?? "";
   } catch {
     return null;
   }
@@ -73,12 +74,14 @@ export function readSavedUserDisplayName(): string | null {
 
 export function writeSavedUserDisplayName(name: string | null): void {
   if (typeof window === "undefined") return;
-  const sanitized = name === null ? null : sanitizeUserDisplayName(name);
   try {
-    if (sanitized === null) {
+    if (name === null) {
       window.localStorage.removeItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY, sanitized);
+      window.localStorage.setItem(
+        CUE_USER_DISPLAY_NAME_STORAGE_KEY,
+        sanitizeUserDisplayName(name) ?? "",
+      );
     }
   } catch {
     // Ignore storage quota or private-browsing failures.
@@ -139,22 +142,34 @@ export function inferUserFirstName(paths: ReadonlyArray<string | null | undefine
   return null;
 }
 
+export type SidebarGreetingPeriod = "welcome_back" | "morning" | "afternoon" | "evening";
+
+export function resolveSidebarGreetingPeriod(
+  hour: number,
+  returningFromIdle = false,
+): SidebarGreetingPeriod {
+  if (returningFromIdle) return "welcome_back";
+  if (hour >= 5 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 17) return "afternoon";
+  return "evening";
+}
+
 /** Compact editorial greeting for the top of the right sidebar. */
 export function formatSidebarGreeting(
   hour: number,
   firstName: string | null,
   returningFromIdle = false,
 ): string {
-  if (returningFromIdle) {
-    return firstName ? `Welcome back, ${firstName}.` : "Welcome back.";
+  switch (resolveSidebarGreetingPeriod(hour, returningFromIdle)) {
+    case "welcome_back":
+      return firstName ? `Welcome back, ${firstName}.` : "Welcome back.";
+    case "morning":
+      return firstName ? `Morning, ${firstName}.` : "Good morning.";
+    case "afternoon":
+      return firstName ? `Afternoon, ${firstName}.` : "Good afternoon.";
+    case "evening":
+      return firstName ? `Evening, ${firstName}.` : "Good evening.";
   }
-  if (hour >= 5 && hour < 12) {
-    return firstName ? `Morning, ${firstName}.` : "Good morning.";
-  }
-  if (hour >= 12 && hour < 17) {
-    return firstName ? `Afternoon, ${firstName}.` : "Good afternoon.";
-  }
-  return firstName ? `Evening, ${firstName}.` : "Good evening.";
 }
 
 /** True when a recently finished, unsettled thread sits on a branch or worktree ready to merge/deploy. */

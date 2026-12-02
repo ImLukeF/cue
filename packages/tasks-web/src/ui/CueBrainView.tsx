@@ -76,13 +76,13 @@ import {
   buildSubagentStatusHints,
   describeThreadPlainly,
   extractLatestSnippet,
-  formatSidebarGreeting,
   groupLiveThreads,
   inferUserFirstName,
   isBotThreadId,
   isReadyToShipThread,
   isSubagentThread,
   readSavedUserDisplayName,
+  resolveSidebarGreetingPeriod,
   subscribeUserDisplayName,
   type ThreadPlainState,
   writeSavedUserDisplayName,
@@ -116,6 +116,7 @@ import {
 const RECENT_FINISHED_WINDOW_MS = 20 * 60 * 1000;
 const IDLE_RETURN_THRESHOLD_MS = 15 * 60 * 1000;
 const WELCOME_BACK_WINDOW_MS = 3 * 60 * 1000;
+const EMPTY_SCHEDULED_TASKS: ReadonlyArray<ScheduledTask> = [];
 
 const MIC_METER_BARS = [
   { id: "bar-1", weight: 0.55 },
@@ -150,12 +151,56 @@ function MicLevelMeter(props: { readonly level: number; readonly live: boolean }
 
 function formatElapsedShort(iso: string | null | undefined, nowMs: number): string {
   if (!iso) return "";
-  const diffSec = Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 1000));
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
   const min = Math.floor(diffSec / 60);
   if (min < 60) return `${min}m`;
   const hr = Math.floor(min / 60);
   return `${hr}h`;
+}
+
+function ElapsedLabel(props: { readonly startedAt: string | null | undefined }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ticks leaf elapsed timer while visible without re-rendering CueBrainView
+  useEffect(() => {
+    if (!props.startedAt) return;
+    let intervalId: number | null = null;
+    const stop = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+    const start = () => {
+      if (intervalId !== null || document.visibilityState !== "visible") return;
+      intervalId = window.setInterval(() => setNowMs(Date.now()), 5_000);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        setNowMs(Date.now());
+        start();
+      } else {
+        stop();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [props.startedAt]);
+
+  const text = formatElapsedShort(props.startedAt, nowMs);
+  if (!text) return null;
+  return (
+    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+      {text}
+    </span>
+  );
 }
 
 export { describeThreadPlainly } from "./cueThreadStatus.ts";
@@ -352,14 +397,23 @@ export function CueBrainView(props: CueBrainViewProps) {
   const activeParentProjections = useActiveSubagentParentProjections();
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
+  const widgets = useSyncExternalStore(
+    subscribeSidebarWidgets,
+    readSidebarWidgets,
+    () => DEFAULT_SIDEBAR_WIDGETS,
+  );
   const scheduledTasksQuery = useEnvironmentQuery(
-    serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} }),
+    widgets.schedules
+      ? serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} })
+      : null,
     messages,
   );
   const runScheduledTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "sidebar schedule retry",
   });
-  const scheduledTasks = scheduledTasksQuery.data?.tasks ?? [];
+  const scheduledTasks = widgets.schedules
+    ? (scheduledTasksQuery.data?.tasks ?? EMPTY_SCHEDULED_TASKS)
+    : EMPTY_SCHEDULED_TASKS;
   const { releases, dismiss: dismissRelease } = useCueReleases(props.environmentId);
 
   const voicePrompt = useSyncExternalStore(
@@ -403,24 +457,41 @@ export function CueBrainView(props: CueBrainViewProps) {
     reportFailure: false,
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to document visibilitychange to briefly show "Welcome back" after returning from idle
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps greeting hour, recent expiry, and welcome-back state synced with wall clock and document visibility
   useEffect(() => {
     let clearTimer: number | null = null;
+    let clockInterval: number | null = null;
+    const stopClock = () => {
+      if (clockInterval !== null) {
+        window.clearInterval(clockInterval);
+        clockInterval = null;
+      }
+    };
+    const startClock = () => {
+      if (clockInterval !== null || document.visibilityState === "hidden") return;
+      clockInterval = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
         hiddenAtRef.current = Date.now();
+        stopClock();
         return;
       }
+      const now = Date.now();
+      setNowMs(now);
+      startClock();
       const awaySince = hiddenAtRef.current;
       hiddenAtRef.current = null;
-      if (awaySince !== null && Date.now() - awaySince >= IDLE_RETURN_THRESHOLD_MS) {
+      if (awaySince !== null && now - awaySince >= IDLE_RETURN_THRESHOLD_MS) {
         setReturningFromIdle(true);
         if (clearTimer !== null) window.clearTimeout(clearTimer);
         clearTimer = window.setTimeout(() => setReturningFromIdle(false), WELCOME_BACK_WINDOW_MS);
       }
     };
+    startClock();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      stopClock();
       document.removeEventListener("visibilitychange", onVisibility);
       if (clearTimer !== null) window.clearTimeout(clearTimer);
     };
@@ -430,11 +501,6 @@ export function CueBrainView(props: CueBrainViewProps) {
     subscribeUserDisplayName,
     readSavedUserDisplayName,
     () => null,
-  );
-  const widgets = useSyncExternalStore(
-    subscribeSidebarWidgets,
-    readSidebarWidgets,
-    () => DEFAULT_SIDEBAR_WIDGETS,
   );
   const widgetOptions: ReadonlyArray<{
     readonly id: SidebarWidgetId;
@@ -472,13 +538,35 @@ export function CueBrainView(props: CueBrainViewProps) {
     return inferUserFirstName(paths);
   }, [projects, serverConfigs]);
 
-  const effectiveFirstName = savedName ?? inferredFirstName;
+  const effectiveFirstName = savedName !== null ? savedName || null : inferredFirstName;
 
-  const greetingText = formatSidebarGreeting(
+  const greetingPeriod = resolveSidebarGreetingPeriod(
     new Date(nowMs).getHours(),
-    effectiveFirstName,
     returningFromIdle,
   );
+  let greetingText: string;
+  switch (greetingPeriod) {
+    case "welcome_back":
+      greetingText = effectiveFirstName
+        ? gt("Welcome back, {name}.", { name: effectiveFirstName })
+        : gt("Welcome back.");
+      break;
+    case "morning":
+      greetingText = effectiveFirstName
+        ? gt("Morning, {name}.", { name: effectiveFirstName })
+        : gt("Good morning.");
+      break;
+    case "afternoon":
+      greetingText = effectiveFirstName
+        ? gt("Afternoon, {name}.", { name: effectiveFirstName })
+        : gt("Good afternoon.");
+      break;
+    case "evening":
+      greetingText = effectiveFirstName
+        ? gt("Evening, {name}.", { name: effectiveFirstName })
+        : gt("Good evening.");
+      break;
+  }
 
   const startEditingName = useCallback(() => {
     nameEditHandledRef.current = false;
@@ -607,26 +695,36 @@ export function CueBrainView(props: CueBrainViewProps) {
   );
 
   const runningSchedules = useMemo(
-    () => scheduledTasks.filter((task) => task.lastRunStatus === "running"),
-    [scheduledTasks],
+    () =>
+      widgets.schedules ? scheduledTasks.filter((task) => task.lastRunStatus === "running") : [],
+    [scheduledTasks, widgets.schedules],
   );
 
   const failedSchedules = useMemo(
     () =>
-      scheduledTasks.filter((task) => {
-        const dismissKey = `${task.id}:${task.lastRunAt ?? ""}`;
-        if (dismissedScheduleKeys.has(dismissKey)) return false;
-        const boundThread = task.threadId
-          ? (shellByKey.get(`${props.environmentId}:${task.threadId}`) ?? null)
-          : null;
-        return isActionableFailedSchedule(task, boundThread, nowMs);
-      }),
-    [dismissedScheduleKeys, nowMs, props.environmentId, scheduledTasks, shellByKey],
+      widgets.schedules
+        ? scheduledTasks.filter((task) => {
+            const dismissKey = `${task.id}:${task.lastRunAt ?? ""}`;
+            if (dismissedScheduleKeys.has(dismissKey)) return false;
+            const boundThread = task.threadId
+              ? (shellByKey.get(`${props.environmentId}:${task.threadId}`) ?? null)
+              : null;
+            return isActionableFailedSchedule(task, boundThread, nowMs);
+          })
+        : [],
+    [
+      dismissedScheduleKeys,
+      nowMs,
+      props.environmentId,
+      scheduledTasks,
+      shellByKey,
+      widgets.schedules,
+    ],
   );
 
   const activeScheduleCount = useMemo(
-    () => scheduledTasks.filter((task) => task.enabled).length,
-    [scheduledTasks],
+    () => (widgets.schedules ? scheduledTasks.filter((task) => task.enabled).length : 0),
+    [scheduledTasks, widgets.schedules],
   );
 
   const deployNudgeKey =
@@ -728,19 +826,6 @@ export function CueBrainView(props: CueBrainViewProps) {
     props.environmentId,
     releases,
   ]);
-
-  const hasAnyActive =
-    groupedThreads.working.length > 0 ||
-    subagentThreads.some((item) => item.state.active) ||
-    runningReleases.length > 0 ||
-    runningSchedules.length > 0;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ticks elapsed timers only while threads, subagents, or releases are running
-  useEffect(() => {
-    if (!hasAnyActive) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 5_000);
-    return () => window.clearInterval(id);
-  }, [hasAnyActive]);
 
   const openThread = useCallback(
     (environmentId: EnvironmentId, threadId: ThreadId) => {
@@ -853,13 +938,13 @@ export function CueBrainView(props: CueBrainViewProps) {
 
   // Build crisp 1-line status briefing under the greeting.
   const briefingParts: Array<{ readonly text: string; readonly emphasis?: "amber" | "info" }> = [];
-  if (proactiveCards.length > 0) {
+  if (widgets.needsYou && proactiveCards.length > 0) {
     briefingParts.push({
       text: gt("{count} need you", { count: proactiveCards.length }),
       emphasis: "amber",
     });
   }
-  if (workingTotal > 0) {
+  if (widgets.working && workingTotal > 0) {
     briefingParts.push({
       text: gt("{count} working", { count: workingTotal }),
       emphasis: "info",
@@ -868,7 +953,7 @@ export function CueBrainView(props: CueBrainViewProps) {
   if (briefingParts.length === 0) {
     briefingParts.push({
       text:
-        activeScheduleCount > 0
+        widgets.schedules && activeScheduleCount > 0
           ? gt("All quiet · {count} scheduled", { count: activeScheduleCount })
           : gt("All quiet"),
     });
@@ -1648,9 +1733,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                             {task.title}
                           </span>
                         </div>
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                          {formatElapsedShort(task.lastRunAt, nowMs)}
-                        </span>
+                        <ElapsedLabel startedAt={task.lastRunAt} />
                       </div>
                       {projectTitle ? (
                         <span className="truncate pl-5.5 text-xs text-muted-foreground">
@@ -1680,9 +1763,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                           {job.projectTitle}
                         </span>
                       </div>
-                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                        {formatElapsedShort(job.startedAt, nowMs)}
-                      </span>
+                      <ElapsedLabel startedAt={job.startedAt} />
                     </div>
                   </button>
                 ))}
@@ -1733,12 +1814,9 @@ export function CueBrainView(props: CueBrainViewProps) {
                             {shell.title}
                           </span>
                         </div>
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                          {formatElapsedShort(
-                            shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt,
-                            nowMs,
-                          )}
-                        </span>
+                        <ElapsedLabel
+                          startedAt={shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt}
+                        />
                       </div>
                       {projectTitle || remoteTag ? (
                         <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">

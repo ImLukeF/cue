@@ -111,8 +111,9 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
     fi
     if [[ -z "${CSC_NAME:-}" ]]; then
       CSC_NAME="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application: /{sub(/^Developer ID Application: /, "", $2); print $2; exit}')"
-      export CSC_NAME
     fi
+    CSC_NAME="${CSC_NAME#Developer ID Application: }"
+    export CSC_NAME
     if [[ -z "${CSC_NAME:-}" ]]; then
       echo "No 'Developer ID Application' signing identity found in the login keychain. Set CSC_NAME or pass --unsigned." >&2
       exit 1
@@ -161,13 +162,30 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
         const size = buf.length;
         const lines = fs.readFileSync(ymlPath, "utf8").split("\n");
         let inEntry = false;
-        const updated = lines.map((line) => {
-          if (line.trim() === `- url: ${name}`) { inEntry = true; return line; }
-          if (inEntry && line.startsWith("  - url:")) { inEntry = false; }
-          if (inEntry && line.startsWith("    sha512:")) return `    sha512: ${sha512}`;
-          if (inEntry && line.startsWith("    size:")) return `    size: ${size}`;
-          return line;
-        });
+        const updated = [];
+        for (const line of lines) {
+          if (line.trim() === `- url: ${name}`) {
+            inEntry = true;
+            updated.push(line);
+            continue;
+          }
+          if (
+            inEntry &&
+            (line.startsWith("  - url:") || (!line.startsWith(" ") && line.trim().length > 0))
+          ) {
+            inEntry = false;
+          }
+          if (inEntry && line.startsWith("    blockMapSize:")) continue;
+          if (inEntry && line.startsWith("    sha512:")) {
+            updated.push(`    sha512: ${sha512}`);
+            continue;
+          }
+          if (inEntry && line.startsWith("    size:")) {
+            updated.push(`    size: ${size}`);
+            continue;
+          }
+          updated.push(line);
+        }
         fs.writeFileSync(ymlPath, updated.join("\n"));
       ' "$dmg"
     done
@@ -180,6 +198,7 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
     done
     gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
       --repo "$UPDATE_REPO" \
+      --target "$(git rev-parse HEAD)" \
       --title "Cue v$VERSION" \
       --notes "Cue v$VERSION (based on T3 Code v$BASE_VERSION)." \
       "${RELEASE_FLAGS[@]}"
