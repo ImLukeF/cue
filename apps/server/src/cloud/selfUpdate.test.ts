@@ -437,7 +437,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const targetVersion = "0.1.13-cue.202612021256";
+        const targetVersion = "0.2.0-beta.9";
         let statusCode = 404;
         const { selfUpdate, baseDir } = yield* makeHarness({
           httpClient: HttpClient.make((request) =>
@@ -454,6 +454,12 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
         expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
           `Cue ${targetVersion} is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.`,
+        );
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "0.1.13-cue.202612021256" }).pipe(Effect.flip))
+            .reason,
+        ).toBe(
+          "Cue 0.1.13-cue.202612021256 is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.",
         );
 
         yield* fs.makeDirectory(path.dirname(statusPath), { recursive: true });
@@ -499,13 +505,13 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         yield* fs.writeFileString(
           statusPath,
           JSON.stringify({
-            version: "0.1.13-cue.202612021305",
+            version: "0.2.0-beta.10",
             status: "building",
             pid: process.pid,
           }),
         );
         expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
-          `Cue ${targetVersion} is not installed on this machine (currently building 0.1.13-cue.202612021305).`,
+          `Cue ${targetVersion} is not installed on this machine (currently building 0.2.0-beta.10).`,
         );
 
         statusCode = 403;

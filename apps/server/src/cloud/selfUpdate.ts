@@ -304,10 +304,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
                 error,
               );
             }
-            // Local Cue builds (-cue.<timestamp>) are not published; check whether this host is
-            // actually building targetVersion rather than assuming a 404 means a build is running.
+            // Unpublished Cue beta builds (and legacy -cue.<timestamp> builds) are built on this
+            // host; check real build status rather than assuming a 404 means a build is running.
             if (
-              /-cue\.\d+$/.test(targetVersion) &&
+              /-(?:beta|cue)\.\d+$/.test(targetVersion) &&
               (error.httpStatus === 404 || isUnpublishedRelease(error))
             ) {
               const reason = yield* cueLocalBuildUnavailableReason({

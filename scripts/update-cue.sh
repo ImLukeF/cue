@@ -6,9 +6,9 @@ set -euo pipefail
 #
 # Usage:
 #   ./scripts/update-cue.sh                           # sync latest T3 stable + rebuild /Applications/Cue.app
-#   ./scripts/update-cue.sh --no-sync                 # rebuild /Applications/Cue.app from current HEAD
-#   ./scripts/update-cue.sh --no-sync --release       # build DMG/ZIP + latest-mac.yml and publish GitHub Release
-#   ./scripts/update-cue.sh --no-sync --release --version 0.1.14  # publish explicit clean SemVer release
+#   ./scripts/update-cue.sh --no-sync                 # rebuild /Applications/Cue.app as <base>-beta.<N>
+#   ./scripts/update-cue.sh --no-sync --release       # build DMG/ZIP + latest-mac.yml and publish stable GitHub Release
+#   ./scripts/update-cue.sh --no-sync --release --version 0.2.0  # publish explicit SemVer release
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
@@ -53,23 +53,10 @@ if [[ "$DO_SYNC" -eq 1 ]]; then
     echo "==> Merging $LATEST_TAG into $(git branch --show-current)..."
     git merge "$LATEST_TAG" -m "chore(sync): merge upstream t3code $LATEST_TAG into Cue"
   fi
-
-  VERSION="${LATEST_TAG#v}"
-  node -e '
-    const fs = require("fs");
-    const v = process.argv[1];
-    for (const p of ["apps/desktop/package.json", "apps/server/package.json"]) {
-      const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
-      if (pkg.version !== v) {
-        pkg.version = v;
-        fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
-        console.log(`Updated ${p} -> ${v}`);
-      }
-    }
-  ' "$VERSION"
 fi
 
 BASE_VERSION="$(node -p 'require("./apps/desktop/package.json").version')"
+BASE_CORE="${BASE_VERSION%%-*}"
 UPDATE_REPO="${CUE_UPDATE_REPO:-ImLukeF/cue}"
 
 if [[ "$DO_RELEASE" -eq 1 ]]; then
@@ -108,11 +95,22 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
   gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
     --repo "$UPDATE_REPO" \
     --title "Cue v$VERSION" \
-    --notes "Cue v$VERSION (based on T3 Code v$BASE_VERSION)." \
+    --notes "Cue v$VERSION." \
     "${RELEASE_FLAGS[@]}"
 else
-  # Local installs get a UTC build stamp so Cue can tell when a server runs an older local build.
-  VERSION="${EXPLICIT_VERSION:-${BASE_VERSION}-cue.$(TZ=UTC date +%Y%m%d%H%M)}"
+  # Beta builds count first-parent commits since the last Cue release tag (or fork base),
+  # staying monotonic across upstream merges and graduating cleanly to <base> on --release.
+  BASE_TAG="$(git tag -l 'core-v*' --merged HEAD --sort=-v:refname | head -n 1 || true)"
+  if [[ -z "$BASE_TAG" ]] && git rev-parse -q --verify refs/tags/v0.1.13 >/dev/null 2>&1; then
+    BASE_TAG="v0.1.13"
+  fi
+  if [[ -n "$BASE_TAG" ]]; then
+    BETA_NUM="$(git rev-list --first-parent --count "${BASE_TAG}..HEAD")"
+  else
+    BETA_NUM="$(git rev-list --first-parent --count HEAD)"
+  fi
+  [[ "$BETA_NUM" -lt 1 ]] && BETA_NUM=1
+  VERSION="${EXPLICIT_VERSION:-${BASE_CORE}-beta.${BETA_NUM}}"
   echo "==> Building Cue v$VERSION..."
   T3CODE_DESKTOP_UPDATE_REPOSITORY="$UPDATE_REPO" \
     node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --output-dir release --build-version "$VERSION" --verbose
