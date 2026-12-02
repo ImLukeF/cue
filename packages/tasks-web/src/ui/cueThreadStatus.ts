@@ -49,6 +49,62 @@ export interface GroupedLiveThreads {
   readonly recent: ReadonlyArray<LiveThreadEntry>;
 }
 
+export const CUE_USER_DISPLAY_NAME_STORAGE_KEY = "cue:user-display-name";
+
+const CUE_USER_DISPLAY_NAME_EVENT = "cue:user-display-name-change";
+const MAX_USER_DISPLAY_NAME_LENGTH = 32;
+
+export function sanitizeUserDisplayName(raw: string): string | null {
+  const collapsed = raw.trim().replaceAll(/\s+/g, " ");
+  if (!collapsed) return null;
+  const capped = collapsed.slice(0, MAX_USER_DISPLAY_NAME_LENGTH).trim();
+  return capped.length > 0 ? capped : null;
+}
+
+export function readSavedUserDisplayName(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
+    return raw === null ? null : sanitizeUserDisplayName(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function writeSavedUserDisplayName(name: string | null): void {
+  if (typeof window === "undefined") return;
+  const sanitized = name === null ? null : sanitizeUserDisplayName(name);
+  try {
+    if (sanitized === null) {
+      window.localStorage.removeItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY, sanitized);
+    }
+  } catch {
+    // Ignore storage quota or private-browsing failures.
+  }
+  try {
+    window.dispatchEvent(new Event(CUE_USER_DISPLAY_NAME_EVENT));
+  } catch {
+    // Ignore environments without Event dispatch support.
+  }
+}
+
+export function subscribeUserDisplayName(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === CUE_USER_DISPLAY_NAME_STORAGE_KEY) {
+      listener();
+    }
+  };
+  window.addEventListener(CUE_USER_DISPLAY_NAME_EVENT, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(CUE_USER_DISPLAY_NAME_EVENT, listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 const GENERIC_USERNAMES = new Set([
   "root",
   "admin",

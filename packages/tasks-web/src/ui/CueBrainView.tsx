@@ -77,7 +77,10 @@ import {
   isBotThreadId,
   isReadyToShipThread,
   isSubagentThread,
+  readSavedUserDisplayName,
+  subscribeUserDisplayName,
   type ThreadPlainState,
+  writeSavedUserDisplayName,
 } from "./cueThreadStatus.ts";
 import { isActionableFailedSchedule } from "./sidebarSchedules.logic.ts";
 import { SidebarSchedulesSection } from "./SidebarSchedulesSection.tsx";
@@ -375,9 +378,12 @@ export function CueBrainView(props: CueBrainViewProps) {
   );
   const [subagentsExpanded, setSubagentsExpanded] = useState(false);
   const [returningFromIdle, setReturningFromIdle] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const hiddenAtRef = useRef<number | null>(null);
+  const nameEditHandledRef = useRef(false);
 
   const settleThread = useOrchestrationCommand(
     threadEnvironment.settle,
@@ -411,18 +417,43 @@ export function CueBrainView(props: CueBrainViewProps) {
     };
   }, []);
 
-  const firstName = useMemo(() => {
+  const savedName = useSyncExternalStore(
+    subscribeUserDisplayName,
+    readSavedUserDisplayName,
+    () => null,
+  );
+
+  const inferredFirstName = useMemo(() => {
     const paths: Array<string | null | undefined> = [];
     for (const config of serverConfigs.values()) paths.push(config.cwd);
     for (const project of projects) paths.push(project.workspaceRoot);
     return inferUserFirstName(paths);
   }, [projects, serverConfigs]);
 
+  const effectiveFirstName = savedName ?? inferredFirstName;
+
   const greetingText = formatSidebarGreeting(
     new Date(nowMs).getHours(),
-    firstName,
+    effectiveFirstName,
     returningFromIdle,
   );
+
+  const startEditingName = useCallback(() => {
+    nameEditHandledRef.current = false;
+    setNameDraft(savedName ?? effectiveFirstName ?? "");
+    setEditingName(true);
+  }, [effectiveFirstName, savedName]);
+
+  const commitNameEdit = useCallback(() => {
+    nameEditHandledRef.current = true;
+    writeSavedUserDisplayName(nameDraft);
+    setEditingName(false);
+  }, [nameDraft]);
+
+  const cancelNameEdit = useCallback(() => {
+    nameEditHandledRef.current = true;
+    setEditingName(false);
+  }, []);
 
   const projectNameByKey = useMemo(() => {
     const map = new Map<string, string>();
@@ -810,9 +841,65 @@ export function CueBrainView(props: CueBrainViewProps) {
       {/* 1. Compact Editorial Greeting Header (no tabs, quiet voice icons) */}
       <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border/75 px-3 py-2.5">
         <div className="min-w-0 flex-1">
-          <div className="truncate font-serif text-[15px] leading-tight font-medium tracking-[-0.01em] text-foreground">
-            {greetingText}
-          </div>
+          {editingName ? (
+            <div className="flex min-w-0 items-center">
+              <input
+                type="text"
+                autoFocus
+                maxLength={32}
+                value={nameDraft}
+                placeholder={gt("Your name")}
+                aria-label={gt("Display name")}
+                onChange={(event) => setNameDraft(event.target.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitNameEdit();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    cancelNameEdit();
+                  }
+                }}
+                onBlur={() => {
+                  if (!nameEditHandledRef.current) {
+                    commitNameEdit();
+                  }
+                }}
+                className="w-full max-w-[160px] rounded-sm border border-border/80 bg-background px-1.5 py-0 font-serif text-[14px] leading-[18px] font-medium text-foreground outline-none focus:border-ring"
+              />
+            </div>
+          ) : (
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={startEditingName}
+                      className="min-w-0 cursor-pointer truncate rounded-sm text-left font-serif text-[15px] leading-tight font-medium tracking-[-0.01em] text-foreground transition-colors hover:text-foreground/80 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+                    />
+                  }
+                >
+                  {greetingText}
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">
+                  {effectiveFirstName
+                    ? gt("Click to change your name")
+                    : gt("Click to set your name")}
+                </TooltipPopup>
+              </Tooltip>
+              {effectiveFirstName === null ? (
+                <button
+                  type="button"
+                  onClick={startEditingName}
+                  className="shrink-0 cursor-pointer rounded px-1 py-0 text-[10.5px] font-normal text-muted-foreground/75 transition-colors hover:bg-accent/60 hover:text-foreground"
+                >
+                  {gt("Set name")}
+                </button>
+              ) : null}
+            </div>
+          )}
           <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
             {briefingParts.map((part, idx) => (
               <span key={part.text} className="inline-flex items-center gap-1">

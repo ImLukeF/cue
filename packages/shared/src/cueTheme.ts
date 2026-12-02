@@ -6,11 +6,9 @@ export const CUE_LIGHT_THEME_ID = "cue-light";
 export const CUE_DARK_THEME_ID = "cue-dark";
 
 /**
- * The Cue look as a built-in palette: Dimmed Cream & Forest in light (all
- * three panes in matte stone), and its night match in dark: warm charcoal,
- * oat text and the same forest accent, with one shared tone for every sidebar
- * row state. Web and desktop only: it is not part of BUILT_IN_THEME_IDS,
- * which the mobile app renders.
+ * Cue's built-in palette: Warm Cream & Forest in light and Anti-halation Soft
+ * Slate in dark (one shared tone for sidebar row states). Web and desktop only;
+ * omitted from BUILT_IN_THEME_IDS, which mobile renders.
  */
 export const CUE_THEME: ThemeDefinition = {
   id: CUE_THEME_ID,
