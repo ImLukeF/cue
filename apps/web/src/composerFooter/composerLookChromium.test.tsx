@@ -75,6 +75,7 @@ const {
   getThemeColorVariable,
   getThemeColorsForMode,
   getThemeModes,
+  themeColorToHex,
 } = await import("../themePalette");
 
 const WEB_ROOT = NodeURL.fileURLToPath(new URL("../..", import.meta.url));
@@ -236,13 +237,18 @@ function documentHtml(input: {
   theme: ThemeDefinition;
   appearance: ThemeAppearance;
   width: number;
+  glassOpacity?: number;
 }): string {
   const colors = getThemeColorsForMode(input.theme, input.appearance)!;
   const variables = Object.entries(colors)
     .map(([role, value]) => `${getThemeColorVariable(role as keyof typeof colors)}:${value}`)
     .join(";");
+  const glassVariables =
+    input.glassOpacity === undefined
+      ? ""
+      : `;--glass-opacity:${input.glassOpacity}%${input.glassOpacity === 100 ? ";--glass-blur:0px" : ""}`;
   const dark = input.appearance === "dark" ? "dark" : "";
-  return `<!doctype html><html data-theme-id="${input.theme.id}" class="${dark}" style="${variables}"><head><style>${input.css}</style></head><body class="bg-background"><div style="width:${input.width}px">${input.markup}</div></body></html>`;
+  return `<!doctype html><html data-theme-id="${input.theme.id}" class="${dark}" style="${variables}${glassVariables}"><head><style>${input.css}</style></head><body class="bg-background"><div style="width:${input.width}px">${input.markup}</div></body></html>`;
 }
 
 interface SeparatorGap {
@@ -324,6 +330,7 @@ function measureComposerColors() {
   return {
     background: paint(getComputedStyle(document.body).backgroundColor),
     card: paint(style("[data-composer-card]").backgroundColor),
+    cardBackdropFilter: style("[data-composer-card]").backdropFilter,
     cardShadow: style("[data-composer-card]").boxShadow,
     muted: paint(style("[data-composer-footer-access]").color),
     rowIcon: paint(style("[data-context-row-icon]").color),
@@ -425,42 +432,90 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
     await page?.close();
   });
 
-  async function colorsIn(theme: ThemeDefinition, appearance: ThemeAppearance) {
+  const rgbaOf = (value: string, alpha = 255): number[] => {
+    const hex = themeColorToHex(value)!;
+    return [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+      alpha,
+    ];
+  };
+
+  /** Within one 8-bit channel step for OKLCH-to-sRGB / alpha rounding. */
+  const expectRgbaClose = (actual: ReadonlyArray<number>, expected: ReadonlyArray<number>) => {
+    expect(actual).toHaveLength(expected.length);
+    for (let index = 0; index < expected.length; index++) {
+      expect(Math.abs(actual[index]! - expected[index]!)).toBeLessThanOrEqual(1);
+    }
+  };
+
+  async function colorsIn(
+    theme: ThemeDefinition,
+    appearance: ThemeAppearance,
+    glassOpacity?: number,
+  ) {
     const markup = await renderMarkup({ attach: true });
-    await page.setContent(documentHtml({ css, markup, theme, appearance, width: 900 }));
+    await page.setContent(
+      documentHtml({
+        css,
+        markup,
+        theme,
+        appearance,
+        width: 900,
+        ...(glassOpacity === undefined ? {} : { glassOpacity }),
+      }),
+    );
     return page.evaluate(measureComposerColors);
   }
 
-  it("keeps V1's exact composer in the Cue theme", async () => {
+  it("keeps Cue's palette colors in the composer", async () => {
+    const cueDark = getThemeColorsForMode(CUE_THEME, "dark")!;
     const dark = await colorsIn(CUE_THEME, "dark");
-    expect(dark.card).toEqual([30, 30, 30, 255]);
-    expect(dark.cardShadow).toContain("rgba(255, 255, 255, 0.06) -1px -1px 1px 0px inset");
-    expect(dark.cardShadow).toContain("rgba(255, 255, 255, 0.12) 1px 1px 1px 0px inset");
+    expectRgbaClose(dark.card, rgbaOf(cueDark.surface, Math.round(0.8 * 255)));
+    expect(dark.cardBackdropFilter).toContain("blur(16px)");
+    expect(dark.cardBackdropFilter).toContain("saturate(1.08)");
     expect(dark.cardShadow).toContain("rgba(9, 9, 9, 0.08) 0px 4px 14.4px 0px");
-    expect(dark.muted).toEqual([255, 255, 255, 128]);
-    expect(dark.rowIcon).toEqual([255, 255, 255, 128]);
-    expect(dark.separator).toEqual([255, 255, 255, 15]);
-    expect(dark.send).toEqual([212, 212, 212, 255]);
-    expect(dark.sendIdle).toEqual([212, 212, 212, 255]);
-    expect(dark.sendForeground).toEqual([23, 23, 23, 255]);
-    expect(dark.sendShadow).toContain("rgba(0, 0, 0, 0.17) 0px -1px 1px 0px inset");
+    expect(dark.cardShadow).toContain("inset");
+    expectRgbaClose(dark.muted, rgbaOf(cueDark.mutedForeground));
+    expectRgbaClose(dark.rowIcon, rgbaOf(cueDark.mutedForeground));
+    expectRgbaClose(dark.send, rgbaOf(cueDark.messageAction));
+    expectRgbaClose(dark.sendIdle, rgbaOf(cueDark.placeholder));
+    expectRgbaClose(dark.sendForeground, rgbaOf(cueDark.messageActionForeground));
+    expect(dark.sendShadow).toBe("none");
 
+    const cueLight = getThemeColorsForMode(CUE_THEME, "light")!;
     const light = await colorsIn(CUE_THEME, "light");
-    expect(light.card).toEqual([255, 255, 255, 255]);
-    expect(light.cardShadow).toContain("rgba(9, 9, 9, 0.035) 0px 4px 14.4px 0px");
-    expect(light.send).toEqual([34, 34, 34, 255]);
-    expect(light.sendIdle).toEqual([196, 196, 196, 255]);
-    expect(light.sendForeground).toEqual([255, 255, 255, 255]);
+    expectRgbaClose(light.card, rgbaOf(cueLight.surface, Math.round(0.8 * 255)));
+    expect(light.cardBackdropFilter).toContain("blur(12px)");
+    expect(light.cardBackdropFilter).toContain("saturate(1.14)");
+    expect(light.cardShadow).toContain("rgba(31, 42, 36, 0.04) 0px 4px 14.4px 0px");
+    expectRgbaClose(light.send, rgbaOf(cueLight.messageAction));
+    expectRgbaClose(light.sendIdle, rgbaOf(cueLight.placeholder));
+    expectRgbaClose(light.sendForeground, rgbaOf(cueLight.messageActionForeground));
+    expect(light.sendShadow).toBe("none");
   });
 
-  const themes = [
-    CUE_THEME,
-    T3_CHAT_THEME,
-    GROVE_THEME,
-    OCEAN_THEME,
-    EMBER_THEME,
-    IRIS_THEME,
-  ];
+  it("follows --glass-opacity and disables blur at 100%", async () => {
+    for (const appearance of ["light", "dark"] as const) {
+      const surface = getThemeColorsForMode(CUE_THEME, appearance)!.surface;
+      const glassy = await colorsIn(CUE_THEME, appearance, 40);
+      expectRgbaClose(glassy.card, rgbaOf(surface, Math.round(0.4 * 255)));
+      expect(glassy.cardBackdropFilter).toContain(
+        appearance === "dark" ? "blur(16px)" : "blur(12px)",
+      );
+
+      const defaultGlass = await colorsIn(CUE_THEME, appearance, 80);
+      expectRgbaClose(defaultGlass.card, rgbaOf(surface, Math.round(0.8 * 255)));
+
+      const solid = await colorsIn(CUE_THEME, appearance, 100);
+      expectRgbaClose(solid.card, rgbaOf(surface, 255));
+      expect(solid.card[3]).toBe(255);
+      expect(solid.cardBackdropFilter).toContain("blur(0px)");
+    }
+  });
+
+  const themes = [CUE_THEME, T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME];
   const cases = themes.flatMap((theme) =>
     getThemeModes(theme).map((appearance) => ({ theme, appearance })),
   );
@@ -469,8 +524,8 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
     "reads well in %s",
     async (_, { theme, appearance }) => {
       const colors = await colorsIn(theme, appearance);
-      const card = colors.card.slice(0, 3);
-      expect(colors.card[3]).toBe(255);
+      expect(Math.abs(colors.card[3]! - Math.round(0.8 * 255))).toBeLessThanOrEqual(1);
+      const card = over(colors.card, colors.background);
       // The card stands out from the chat in dark; in light its border does.
       if (appearance === "dark") {
         expect(contrast(card, colors.background.slice(0, 3))).toBeGreaterThan(1.05);

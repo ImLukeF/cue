@@ -649,8 +649,9 @@ describe("environment theme", () => {
       Effect.gen(function* () {
         const themes = yield* EnvironmentTheme.EnvironmentThemeService;
         yield* themes.apply({ themeId: "agent-look", theme: NIGHTFALL_THEME });
+        yield* themes.apply({ themeId: "cue" });
         yield* themes.apply({ themeId: "t3-code" });
-        assert.deepEqual(selected, [{ theme: "agent-look" }, { theme: "" }]);
+        assert.deepEqual(selected, [{ theme: "agent-look" }, { theme: "cue" }, { theme: "" }]);
       }),
       { selected },
     );

@@ -14,6 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildSubagentStatusHints,
+  CUE_USER_DISPLAY_NAME_STORAGE_KEY,
   describeThreadPlainly,
   extractLatestSnippet,
   formatSidebarGreeting,
@@ -21,7 +22,11 @@ import {
   inferUserFirstName,
   isReadyToShipThread,
   isSubagentThread,
+  readSavedUserDisplayName,
+  sanitizeUserDisplayName,
+  subscribeUserDisplayName,
   summarizeLiveThreadsStatus,
+  writeSavedUserDisplayName,
 } from "./cueThreadStatus.ts";
 
 const ENV = EnvironmentId.make("env-1");
@@ -572,5 +577,102 @@ describe("buildSubagentStatusHints & summarizeLiveThreadsStatus", () => {
       false,
     );
     expect(extractLatestSnippet(branchDone)).toBe("Finished updating the sidebar layout.");
+  });
+});
+
+function withMockBrowserWindow(
+  run: (ctx: { readonly storage: Map<string, string>; readonly target: EventTarget }) => void,
+): void {
+  const storage = new Map<string, string>();
+  const target = new EventTarget();
+  const mockWindow = {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+    },
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+  };
+
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    value: mockWindow,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    run({ storage, target });
+  } finally {
+    if (previous) {
+      Object.defineProperty(globalThis, "window", previous);
+    } else {
+      Reflect.deleteProperty(globalThis, "window");
+    }
+  }
+}
+
+describe("user display name persistence", () => {
+  it("sanitizes display names by trimming, collapsing whitespace, and capping length at 32 chars", () => {
+    expect(sanitizeUserDisplayName("")).toBeNull();
+    expect(sanitizeUserDisplayName("   \t\n  ")).toBeNull();
+    expect(sanitizeUserDisplayName("  Alex  ")).toBe("Alex");
+    expect(sanitizeUserDisplayName("  Mary\t\n  Jane   Watson ")).toBe("Mary Jane Watson");
+    expect(sanitizeUserDisplayName("a".repeat(40))).toBe("a".repeat(32));
+    expect(sanitizeUserDisplayName(`${"a".repeat(31)} bcdef`)).toBe("a".repeat(31));
+  });
+
+  it("reads, writes, clears, and notifies subscribers for saved display names", () => {
+    expect(readSavedUserDisplayName()).toBeNull();
+
+    withMockBrowserWindow(({ storage, target }) => {
+      let notifications = 0;
+      const unsubscribe = subscribeUserDisplayName(() => {
+        notifications += 1;
+      });
+
+      expect(readSavedUserDisplayName()).toBeNull();
+
+      writeSavedUserDisplayName("  Alex   Rivera ");
+      expect(storage.get(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe("Alex Rivera");
+      expect(readSavedUserDisplayName()).toBe("Alex Rivera");
+      expect(notifications).toBe(1);
+
+      writeSavedUserDisplayName("   ");
+      expect(storage.has(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe(false);
+      expect(readSavedUserDisplayName()).toBeNull();
+      expect(notifications).toBe(2);
+
+      writeSavedUserDisplayName("Sam");
+      expect(readSavedUserDisplayName()).toBe("Sam");
+      expect(notifications).toBe(3);
+
+      writeSavedUserDisplayName(null);
+      expect(storage.has(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe(false);
+      expect(readSavedUserDisplayName()).toBeNull();
+      expect(notifications).toBe(4);
+
+      const relevantStorageEvent = Object.assign(new Event("storage"), {
+        key: CUE_USER_DISPLAY_NAME_STORAGE_KEY,
+      });
+      target.dispatchEvent(relevantStorageEvent);
+      expect(notifications).toBe(5);
+
+      const unrelatedStorageEvent = Object.assign(new Event("storage"), {
+        key: "other:key",
+      });
+      target.dispatchEvent(unrelatedStorageEvent);
+      expect(notifications).toBe(5);
+
+      unsubscribe();
+      writeSavedUserDisplayName("Taylor");
+      expect(readSavedUserDisplayName()).toBe("Taylor");
+      expect(notifications).toBe(5);
+    });
   });
 });

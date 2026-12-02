@@ -120,6 +120,7 @@ interface Document {
   readonly mode: "light" | "dark";
   readonly electron?: boolean;
   readonly vibrancy?: boolean;
+  readonly glassOpacity?: number;
 }
 
 /** The page as the desktop app has it: the palette and the chrome color inline, as the boot script and useTheme set them. */
@@ -128,10 +129,12 @@ function documentHtml(css: string, input: Document): string {
   const variables = Object.entries(colors)
     .map(([role, value]) => `${getThemeColorVariable(role as keyof typeof colors)}:${value}`)
     .join(";");
+  const glassVariable =
+    input.glassOpacity === undefined ? "" : `;--glass-opacity:${input.glassOpacity}%`;
   const chrome = `background-color:${colors.chrome}`;
   const classes = [input.mode, input.electron === false ? null : "electron"].filter(Boolean);
   const vibrancy = input.vibrancy === false ? "" : SIDEBAR_VIBRANCY_ATTRIBUTE;
-  return `<!doctype html><html data-theme-id="${input.theme.id}" class="${classes.join(" ")}" ${vibrancy} style="${variables};${chrome}"><head><style>${css}</style></head><body style="${chrome}"><div id="root">${LAYOUT}</div></body></html>`;
+  return `<!doctype html><html data-theme-id="${input.theme.id}" class="${classes.join(" ")}" ${vibrancy} style="${variables}${glassVariable};${chrome}"><head><style>${css}</style></head><body style="${chrome}"><div id="root">${LAYOUT}</div></body></html>`;
 }
 
 /** A computed color as 0-255 channels and alpha. */
@@ -211,29 +214,39 @@ function expectColor(actual: Rgba, expected: Rgba): void {
   });
 }
 
-/** V1's sidebar (`cue` checkout, theme.cue.css) in each mode. */
-const V1_SIDEBAR = {
-  light: { sidebar: [255, 255, 255, 0.25], ink: [0, 0, 0] },
+const LIGHT_COLORS = getThemeColorsForMode(CUE_THEME, "light")!;
+const DARK_COLORS = getThemeColorsForMode(CUE_THEME, "dark")!;
+
+/** Cue's macOS desktop sidebar in each mode at default `--glass-opacity` (80%). */
+const CUE_SIDEBAR = {
+  light: {
+    sidebar: rgbaOf(LIGHT_COLORS.sidebar, 1),
+    row: rgbaOf(LIGHT_COLORS.sidebarRowSelected, 1),
+    edge: rgbaOf(LIGHT_COLORS.sidebarBorder, 1),
+    border: rgbaOf(LIGHT_COLORS.sidebarBorder, 1),
+    text: rgbaOf(LIGHT_COLORS.sidebarForeground, 1),
+  },
   dark: {
-    sidebar: rgbaOf(getThemeColorsForMode(CUE_THEME, "dark")!.canvas, 0.34),
-    ink: [255, 255, 255],
+    sidebar: rgbaOf(DARK_COLORS.canvas, 0.34),
+    row: [214, 216, 222, 0.07] as Rgba,
+    edge: [214, 216, 222, 0.04] as Rgba,
+    border: [214, 216, 222, 0.08] as Rgba,
+    text: [214, 216, 222, 0.94] as Rgba,
   },
 } as const;
 
-function expectV1Sidebar(painted: Painted, mode: "light" | "dark"): void {
-  const v1 = V1_SIDEBAR[mode];
-  const [r, g, b] = v1.ink;
+function expectCueSidebar(painted: Painted, mode: "light" | "dark"): void {
+  const expected = CUE_SIDEBAR[mode];
   expect(painted.htmlAlpha).toBe(0);
   expect(painted.bodyAlpha).toBe(0);
   expect(painted.insetAlpha).toBe(1);
-  expectColor(painted.sidebar, v1.sidebar);
+  expectColor(painted.sidebar, expected.sidebar);
   // The native material does the blur; a backdrop filter there changed no pixel.
   expect(painted.sidebarFilter).toBe("none");
-  expectColor(painted.row, [r, g, b, mode === "light" ? 0.05 : 0.07]);
-  expectColor(painted.edge, [r, g, b, mode === "light" ? 0.04 : 0.03]);
-  expectColor(painted.border, [r, g, b, 0.1]);
-  // Row text is the sidebar ink (theme.cue.css), not the theme foreground.
-  expectColor(painted.text, [r, g, b, mode === "light" ? 0.88 : 0.95]);
+  expectColor(painted.row, expected.row);
+  expectColor(painted.edge, expected.edge);
+  expectColor(painted.border, expected.border);
+  expectColor(painted.text, expected.text);
   expect(painted.pulseAnimation).toBe("none");
 }
 
@@ -282,20 +295,35 @@ describe.skipIf(browser === null)("sidebar vibrancy CSS (real styles in Chromium
   }
 
   it.each(["light", "dark"] as const)(
-    "paints the %s Cue sidebar with V1's values, and only the sidebar shows the window",
+    "paints the %s Cue sidebar with its theme values, and only the dark sidebar shows the window",
     async (mode) => {
       const painted = await paint({ theme: CUE_THEME, mode });
-      expectV1Sidebar(painted, mode);
+      expectCueSidebar(painted, mode);
       expect(await windowAlphaAt(page, 100, 400)).toBeCloseTo(painted.sidebar[3], 1);
       expect(await windowAlphaAt(page, 800, 400)).toBe(1);
     },
   );
 
+  it("scales the dark vibrant sidebar with --glass-opacity while keeping light opaque", async () => {
+    for (const [glassOpacity, expectedAlpha] of [
+      [40, 0.17],
+      [80, 0.34],
+      [100, 1],
+    ] as const) {
+      const dark = await paint({ theme: CUE_THEME, mode: "dark", glassOpacity });
+      expectColor(dark.sidebar, rgbaOf(DARK_COLORS.canvas, expectedAlpha));
+      expect(await windowAlphaAt(page, 100, 400)).toBeCloseTo(expectedAlpha, 1);
+    }
+    const light = await paint({ theme: CUE_THEME, mode: "light", glassOpacity: 40 });
+    expectColor(light.sidebar, CUE_SIDEBAR.light.sidebar);
+    expect(await windowAlphaAt(page, 100, 400)).toBe(1);
+  });
+
   it.each([
     ["light", "dark"],
     ["dark", "light"],
   ] as const)(
-    "paints opaque on another theme and restores V1's values on the way back (%s, then %s)",
+    "paints opaque on another theme and restores Cue's sidebar on the way back (%s, then %s)",
     async (first, second) => {
       await paint({ theme: CUE_THEME, mode: first });
       const other = await switchTheme(T3_CHAT_THEME, first);
@@ -305,8 +333,8 @@ describe.skipIf(browser === null)("sidebar vibrancy CSS (real styles in Chromium
       expect(await windowAlphaAt(page, 100, 400)).toBe(1);
 
       for (const mode of [first, second]) {
-        expectV1Sidebar(await switchTheme(CUE_THEME, mode), mode);
-        expect(await windowAlphaAt(page, 100, 400)).toBeCloseTo(V1_SIDEBAR[mode].sidebar[3], 1);
+        expectCueSidebar(await switchTheme(CUE_THEME, mode), mode);
+        expect(await windowAlphaAt(page, 100, 400)).toBeCloseTo(CUE_SIDEBAR[mode].sidebar[3], 1);
       }
     },
   );

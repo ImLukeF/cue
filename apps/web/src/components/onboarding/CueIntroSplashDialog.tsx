@@ -12,11 +12,12 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
 import { openUseInAnotherApp } from "../mcp/UseInAnotherAppDialog";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import {
   Dialog,
   DialogAction,
@@ -35,6 +36,46 @@ import {
 
 const CUE_OPEN_SOURCE_URL = "https://heyparley.app/open-source/cue";
 const TOTAL_STEPS = 3;
+// Shared with packages/tasks-web/src/ui/cueThreadStatus.ts without crossing package boundaries.
+const CUE_USER_DISPLAY_NAME_STORAGE_KEY = "cue:user-display-name";
+const CUE_USER_DISPLAY_NAME_EVENT = "cue:user-display-name-change";
+const MAX_USER_DISPLAY_NAME_LENGTH = 32;
+
+function sanitizeUserDisplayName(raw: string): string | null {
+  const collapsed = raw.trim().replaceAll(/\s+/g, " ");
+  if (!collapsed) return null;
+  const capped = collapsed.slice(0, MAX_USER_DISPLAY_NAME_LENGTH).trim();
+  return capped.length > 0 ? capped : null;
+}
+
+function readSavedUserDisplayName(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
+    return raw === null ? null : sanitizeUserDisplayName(raw);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedUserDisplayName(name: string | null): void {
+  if (typeof window === "undefined") return;
+  const sanitized = name === null ? null : sanitizeUserDisplayName(name);
+  try {
+    if (sanitized === null) {
+      window.localStorage.removeItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY, sanitized);
+    }
+  } catch {
+    // Ignore storage quota or private-browsing failures.
+  }
+  try {
+    window.dispatchEvent(new Event(CUE_USER_DISPLAY_NAME_EVENT));
+  } catch {
+    // Ignore environments without Event dispatch support.
+  }
+}
 
 export type CueIntroSplashStep = 0 | 1 | 2;
 
@@ -61,7 +102,9 @@ export function CueIntroSplashDialog({
   readonly initialStep?: CueIntroSplashStep;
 }) {
   const gt = useGT();
+  const nameInputId = useId();
   const [step, setStep] = useState<CueIntroSplashStep>(initialStep);
+  const [displayName, setDisplayName] = useState(() => readSavedUserDisplayName() ?? "");
 
   const stepHeading =
     step === 0
@@ -170,6 +213,39 @@ export function CueIntroSplashDialog({
                   </p>
                 </li>
               </ol>
+
+              <div className="rounded-xl border border-border/70 bg-background/80 px-3.5 py-2.5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={nameInputId}
+                      className="block text-xs font-semibold text-foreground"
+                    >
+                      <T>What should Cue call you?</T>
+                    </label>
+                    {displayName.trim().length === 0 ? (
+                      <p className="mt-0.5 text-2xs text-muted-foreground">
+                        <T>Optional. Used for your local sidebar greeting.</T>
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="sm:w-52 sm:shrink-0">
+                    <Input
+                      id={nameInputId}
+                      size="compact"
+                      maxLength={32}
+                      value={displayName}
+                      placeholder={gt("First name (optional)")}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        setDisplayName(next);
+                        writeSavedUserDisplayName(next);
+                      }}
+                      onBlur={() => writeSavedUserDisplayName(displayName)}
+                    />
+                  </div>
+                </div>
+              </div>
 
               <div className="rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs leading-relaxed text-muted-foreground">
                 <span className="font-semibold text-foreground">
@@ -356,9 +432,12 @@ export function CueIntroSplashDialog({
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() =>
-                    setStep((current) => (current < 2 ? ((current + 1) as CueIntroSplashStep) : 2))
-                  }
+                  onClick={() => {
+                    if (step === 0) {
+                      writeSavedUserDisplayName(displayName);
+                    }
+                    setStep((current) => (current < 2 ? ((current + 1) as CueIntroSplashStep) : 2));
+                  }}
                 >
                   <T>Next</T>
                   <ChevronRightIcon className="size-3.5" aria-hidden="true" />
