@@ -1,7 +1,10 @@
 import { it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { CueIntroSplashDialog } from "../components/onboarding/CueIntroSplashDialog";
+import {
+  CueIntroSplashDialog,
+  type CueIntroSplashStep,
+} from "../components/onboarding/CueIntroSplashDialog";
 import { captureUiStateSheet, type UiState } from "./uiStateSheet";
 
 async function copyPopup(popup: HTMLElement, cell: HTMLElement): Promise<void> {
@@ -17,13 +20,13 @@ async function copyPopup(popup: HTMLElement, cell: HTMLElement): Promise<void> {
   cell.querySelector("[data-popup-copy]")!.append(copy);
 }
 
-const states: ReadonlyArray<UiState> = [
-  {
-    name: "first-launch-intro",
+function makeStepState(name: string, initialStep: CueIntroSplashStep): UiState {
+  return {
+    name,
     render: () => (
       <div className="w-[720px] p-4">
         <div data-popup-copy="" />
-        <CueIntroSplashDialog open onDismiss={() => undefined} />
+        <CueIntroSplashDialog open initialStep={initialStep} onDismiss={() => undefined} />
       </div>
     ),
     setup: () => () => undefined,
@@ -37,12 +40,18 @@ const states: ReadonlyArray<UiState> = [
       });
       await copyPopup(popup, cell);
     },
-  },
+  };
+}
+
+const states: ReadonlyArray<UiState> = [
+  makeStepState("step-1-welcome", 0),
+  makeStepState("step-2-bots-grok-deploy", 1),
+  makeStepState("step-3-before-you-start", 2),
 ];
 
 it("cue-intro-splash", async () => {
-  await page.viewport(1080, 960);
-  await captureUiStateSheet("cue-intro-splash", [{ title: "Cue intro splash", states }], {
+  await page.viewport(1080, 2000);
+  await captureUiStateSheet("cue-intro-splash", [{ title: "Cue onboarding", states }], {
     cellWidth: 740,
   });
 });

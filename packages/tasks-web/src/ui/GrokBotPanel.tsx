@@ -46,12 +46,19 @@ function GrokBotMcpBanner(props: { readonly environmentId: EnvironmentId }) {
   if (dismissed) return null;
 
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2 text-xs">
-      <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
-        <PlugIcon className="size-3.5 shrink-0 text-foreground/70" />
-        <span className="truncate">
-          {gt("Connect Grok Bot to Cue over MCP so it can read threads and run tasks.")}
-        </span>
+    <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2 text-xs">
+      <div className="flex min-w-0 items-start gap-2 text-muted-foreground">
+        <PlugIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/70" />
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-foreground/90">
+            {gt("Connect Grok Bot to Cue over MCP so it can read threads and run tasks.")}
+          </p>
+          <p className="text-2xs leading-snug text-muted-foreground">
+            {gt(
+              "Optional third-party integration (not affiliated with xAI). Only accesses what you approve in MCP permissions.",
+            )}
+          </p>
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button

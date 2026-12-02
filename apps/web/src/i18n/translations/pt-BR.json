@@ -1684,6 +1684,7 @@
   "f93b8cbddd55bc63": "Restart Grok Bot",
   "fe8ed6127f1d8a28": "Tentar novamente",
   "e9c3ca7e1a814a8f": "Connect Grok Bot to Cue over MCP so it can read threads and run tasks.",
+  "2787b0a44486af71": "Optional third-party integration (not affiliated with xAI). Only accesses what you approve in MCP permissions.",
   "c1d58297ba2ea2d1": "Connect via MCP",
   "5bbf199afe39d5e1": "Dispensar",
   "6a97fd3aaafa6dce": "Filter by project",
@@ -7553,45 +7554,60 @@
   "dbd798f9304e4743": "Esta imagem é grande demais ou não tem dimensões utilizáveis. Tente salvá-la.",
   "9c50c483b1d97631": "Não é possível copiar imagens neste navegador.",
   "a2a3fa5baf64305c": "Não foi possível converter a imagem para PNG.",
+  "e5d2246b43bc9bfd": "Welcome to {app}",
+  "710acf3e618b1c76": "Bots, Grok Bot, and Deploy",
+  "c70aa0e36398f786": "Before you start",
+  "d6704e2c597c7b7d": "Mission control for coding agents, background bots, tasks, and local deploys.",
+  "821a054a96e09e6d": "How Cue's automation, optional MCP integrations, and deploy workflow work.",
+  "ded16a6582aa84fb": "A quick heads-up on permissions, beta software, and third-party connections.",
   "4eb0f475738d79e2": "Get started with Cue",
-  "ee8d164144fc4b9d": [
-    "Welcome to ",
+  "c05afbd731b87eb1": [
+    "Step ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
     }
   ],
-  "efa4825eb5686b23": "Mission control for coding agents, background bots, tasks, and local deploys.",
-  "0cec07430a396fe0": "What it does",
-  "a53d409c49da5ba2": "Run Claude Code, Codex, Cursor, OpenCode, Antigravity, Grok, and ACP agents side by side across your local repos and linked SSH or VPS machines, using the subscriptions you already pay for, with zero token markup.",
-  "c7ea9f2de09ae99b": "How it works",
-  "3f56a8aee8e3a5ba": "1. Connect your CLIs",
-  "9189feba76895830": "A local Node server drives the agents already signed in on your Mac, Linux box, or remote server.",
-  "35b1f2418eb22af9": "2. Isolate every job",
-  "3827b8a86b2aa7fc": "Interactive threads and background bots work in separate git worktrees so parallel tasks never collide.",
-  "cae525f5714a7da6": "3. Review & ship",
-  "e7e9ca9bc7bdc343": "Check diffs, preview web apps or mobile simulators, then merge and deploy straight from the thread.",
-  "9f174588905c30ae": "How Cue is different",
-  "35811b20b97cee5c": "Cue is an unofficial open-source fork based on T3 Code, adding a persistent automation layer on top of upstream:",
-  "e1f6841967670c71": "Live Multi-Thread Queue & Bots",
-  "369d15f31e6263cc": "Sorts threads across machines into Needs you, Working, and Recent, plus scheduled Bots and Tasks.",
-  "a4e00ae13eb5c3e2": "Serialized Merge & Deploy",
-  "cb99d43e7c0f17c0": "Ask any thread to deploy: merges to main, builds in a clean temp worktree, restarts apps safely, and tracks undeployed commits.",
-  "f9d3cdf6d83d8a5a": "Live Voice Briefings",
-  "a267769c2ec14bbb": "Hear quick updates when threads finish and reply, merge, or deploy hands-free.",
-  "8e800879cd7e1dcf": "Side-by-side & Phone Ready",
-  "56d3ef63ecc8f07b": [
-    "Uses isolated ",
+  "48f1887258280057": "Bring your own CLIs",
+  "77c1dfece848c4d0": "Drives Claude Code, Codex, Cursor, OpenCode, Antigravity, Grok, and ACP agents using the subscriptions you already pay for, with zero token markup.",
+  "a353ef390c2f6924": "Parallel worktrees",
+  "074663bdf4c305e8": "Run multiple threads across local repos and linked SSH or VPS machines in isolated git worktrees, sorted into Needs you, Working, and Recent.",
+  "b291c8d93e05f8b6": "Isolated state",
+  "5a20af6e7bee77d1": [
+    "Keeps all data in ",
     {
       "t": "code",
       "i": 1,
       "c": "~/.cue"
     },
-    " state and works with the official T3 Code mobile app while Cue's own phone app is built."
+    " so Cue runs alongside T3 Code and works with the official T3 Code mobile app."
   ],
+  "2eafbbf487ae158e": "Unofficial open-source fork:",
+  "9fefa082cf81849c": "Cue is an independent MIT-licensed fork based on T3 Code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
+  "5bd486641deb631d": "Background Bots, Tasks, and Schedules",
+  "6c14ef2db84e5981": "Create persistent bots with durable memory that wake on cron schedules or task triggers, run work in background threads, and ping you when they need a decision.",
+  "414a614fd0490900": "Connect Grok Bot over MCP (optional)",
+  "8d5c0f4697567445": "Open Grok Bot from the right panel + menu and connect it to Cue over MCP so it can read threads and kick off tasks.",
+  "3ea12c667d7e97ea": "Third-party disclaimer:",
+  "b38a104d9a8af357": "Experimental integration not affiliated with or endorsed by xAI. Requires your own Grok Bot install or account and only accesses what you approve in MCP permissions.",
+  "f28701d35a404dd0": "Safe, opt-in Local Deploy",
+  "703c118e5a8d8ece": "Only enabled for projects with an explicit Deploy or Install script (never plain npm run build). Merges locally in one temp worktree and builds before pushing; protected-branch repos use normal pull requests.",
+  "7f87f0af4be39536": "You control agent permissions",
+  "03e802e9a3c7a9c5": "Coding agents and background bots can run terminal commands, edit files, and push git changes when granted full access. Start in supervised approval mode on important repositories and review diffs before merging or deploying.",
+  "5806a8d7565a168d": "Beta software, provided as-is",
+  "e61f16b75f235e13": "Cue is open-source beta software provided without warranty under the MIT License. Keep important work committed or backed up, and verify project deploy scripts before enabling auto-deploy.",
+  "5ade44c3c50d11ed": "Local first, opt-in cloud and external services",
+  "9dd3f6320c410580": "Cue runs locally on your machine by default. Turning on Cue Connect routes remote sessions through Cloudflare tunnels; optional voice briefings and external MCP apps (including Grok Bot) send data to whichever provider you connect.",
   "ed64307e744f77ca": "Read overview",
-  "db5182b21c81f098": "Get started",
+  "025538a612b475ea": "Skip",
+  "7c6571cd342d03e0": "I understand, get started",
   "f64ff92142625ed8": "Setup wasn't saved",
   "3ede604752ad7128": "Cue couldn't save that setup is finished, so you might see it again. Your projects are not affected.",
   "a2aee8002e15983c": "Couldn't read your settings",
@@ -7649,6 +7665,14 @@
   "a506c135c2183ac3": "{count, plural, one {{count} pasta} other {{count} pastas}}",
   "efc48b9736a534bc": "agora",
   "1c01acae99b8adc4": "← Back",
+  "ee8d164144fc4b9d": [
+    "Welcome to ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "3cc77f9daa7eeafd": [
     "Configurando",
     " ",

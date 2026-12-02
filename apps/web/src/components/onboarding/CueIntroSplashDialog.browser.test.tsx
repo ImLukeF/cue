@@ -22,20 +22,41 @@ function resetSplashState(): Disposable {
 }
 
 describe("CueIntroSplashHost", () => {
-  it("opens on first launch, persists dismissal, and stays closed on reload", async () => {
+  it("walks through all 3 onboarding steps, persists dismissal, and reopens at step 1", async () => {
     using _reset = resetSplashState();
     await page.viewport(1280, 900);
     await using first = await render(<CueIntroSplashHost />);
 
+    // Step 1: Welcome + unofficial fork disclaimer
     await expect.element(page.getByText("Welcome to Cue")).toBeVisible();
-    await expect.element(page.getByText("What it does")).toBeVisible();
-    await expect.element(page.getByText("How it works")).toBeVisible();
-    await expect.element(page.getByText("How Cue is different")).toBeVisible();
+    await expect.element(page.getByText("Step 1 of 3")).toBeVisible();
+    await expect.element(page.getByText("Unofficial open-source fork:")).toBeVisible();
 
-    const button = page.getByRole("button", { name: "Get started with Cue" });
-    await expect.element(button).toBeVisible();
-    await button.click();
-    await expect.element(page.getByText("Welcome to Cue")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Next" }).click();
+
+    // Step 2: Bots, Grok Bot MCP + third-party disclaimer, Deploy
+    await expect.element(page.getByText("Bots, Grok Bot, and Deploy")).toBeVisible();
+    await expect.element(page.getByText("Step 2 of 3")).toBeVisible();
+    await expect.element(page.getByText("Connect Grok Bot over MCP (optional)")).toBeVisible();
+    await expect.element(page.getByText("Third-party disclaimer:")).toBeVisible();
+
+    await page.getByRole("button", { name: "Next" }).click();
+
+    // Step 3: Permissions, beta as-is, and third-party data disclaimers
+    await expect.element(page.getByText("Before you start")).toBeVisible();
+    await expect.element(page.getByText("Step 3 of 3")).toBeVisible();
+    await expect.element(page.getByText("You control agent permissions")).toBeVisible();
+    await expect.element(page.getByText("Beta software, provided as-is")).toBeVisible();
+
+    // Verify Back navigation works
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect.element(page.getByText("Step 2 of 3")).toBeVisible();
+    await page.getByRole("button", { name: "Next" }).click();
+
+    const finishButton = page.getByRole("button", { name: "Get started with Cue" });
+    await expect.element(finishButton).toBeVisible();
+    await finishButton.click();
+    await expect.element(page.getByText("Before you start")).not.toBeInTheDocument();
     expect(window.localStorage.getItem(CUE_INTRO_SPLASH_STORAGE_KEY)).not.toBeNull();
     await first.unmount();
 
@@ -44,9 +65,10 @@ describe("CueIntroSplashHost", () => {
     await using second = await render(<CueIntroSplashHost />);
     await expect.element(page.getByText("Welcome to Cue")).not.toBeInTheDocument();
 
-    // Can still be reopened explicitly from Settings or the Command Palette.
+    // Reopening from Settings or Command Palette starts cleanly at Step 1.
     openCueIntroSplash();
     await expect.element(page.getByText("Welcome to Cue")).toBeVisible();
+    await expect.element(page.getByText("Step 1 of 3")).toBeVisible();
     void second;
   });
 });

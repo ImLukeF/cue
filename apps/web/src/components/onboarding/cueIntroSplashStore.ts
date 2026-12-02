@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export const CUE_INTRO_SPLASH_STORAGE_KEY = "cue:intro-splash:v1";
+export const CUE_INTRO_SPLASH_STORAGE_KEY = "cue:intro-splash:v2";
 
 function readCueIntroSplashDismissed(): boolean {
   try {

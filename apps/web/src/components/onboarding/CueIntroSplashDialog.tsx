@@ -1,15 +1,18 @@
 import {
+  AlertTriangleIcon,
   BotIcon,
-  CompassIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   ExternalLinkIcon,
   GitBranchIcon,
-  LayersIcon,
-  MicIcon,
+  GlobeIcon,
+  PlugIcon,
   RocketIcon,
+  ShieldCheckIcon,
   TerminalIcon,
 } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
 import { Button } from "../ui/button";
@@ -30,6 +33,9 @@ import {
 } from "./cueIntroSplashStore";
 
 const CUE_OPEN_SOURCE_URL = "https://heyparley.app/open-source/cue";
+const TOTAL_STEPS = 3;
+
+export type CueIntroSplashStep = 0 | 1 | 2;
 
 export function CueIntroSplashHost({ autoOpen = true }: { readonly autoOpen?: boolean }) {
   const open = useCueIntroSplashStore((state) => state.open);
@@ -40,17 +46,35 @@ export function CueIntroSplashHost({ autoOpen = true }: { readonly autoOpen?: bo
     maybeAutoOpenCueIntroSplash();
   }, [autoOpen]);
 
-  return <CueIntroSplashDialog open={open} onDismiss={dismissCueIntroSplash} />;
+  if (!open) return null;
+  return <CueIntroSplashDialog open onDismiss={dismissCueIntroSplash} />;
 }
 
 export function CueIntroSplashDialog({
   open,
   onDismiss,
+  initialStep = 0,
 }: {
   readonly open: boolean;
   readonly onDismiss: () => void;
+  readonly initialStep?: CueIntroSplashStep;
 }) {
   const gt = useGT();
+  const [step, setStep] = useState<CueIntroSplashStep>(initialStep);
+
+  const stepHeading =
+    step === 0
+      ? gt("Welcome to {app}", { app: APP_BASE_NAME })
+      : step === 1
+        ? gt("Bots, Grok Bot, and Deploy")
+        : gt("Before you start");
+
+  const stepSubtitle =
+    step === 0
+      ? gt("Mission control for coding agents, background bots, tasks, and local deploys.")
+      : step === 1
+        ? gt("How Cue's automation, optional MCP integrations, and deploy workflow work.")
+        : gt("A quick heads-up on permissions, beta software, and third-party connections.");
 
   return (
     <Dialog
@@ -61,7 +85,7 @@ export function CueIntroSplashDialog({
     >
       <DialogPopup className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-hidden">
         <DialogHeader>
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-3.5 pr-8">
             <img
               src="/apple-touch-icon.png"
               alt={APP_BASE_NAME}
@@ -70,172 +94,269 @@ export function CueIntroSplashDialog({
               className="size-11 shrink-0 rounded-xl border border-border/60 shadow-xs"
             />
             <div className="min-w-0">
-              <DialogTitle>
-                <T>
-                  Welcome to <Var>{APP_BASE_NAME}</Var>
-                </T>
-              </DialogTitle>
-              <DialogDescription>
-                <T>Mission control for coding agents, background bots, tasks, and local deploys.</T>
-              </DialogDescription>
+              <DialogTitle>{stepHeading}</DialogTitle>
+              <DialogDescription>{stepSubtitle}</DialogDescription>
             </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2.5">
+            <div className="flex flex-1 items-center gap-1.5" aria-hidden="true">
+              {([0, 1, 2] as const).map((index) => (
+                <div
+                  key={index}
+                  className={
+                    index <= step
+                      ? "h-1 flex-1 rounded-full bg-foreground/80 transition-colors"
+                      : "h-1 flex-1 rounded-full bg-border/80 transition-colors"
+                  }
+                />
+              ))}
+            </div>
+            <span className="shrink-0 text-2xs font-medium text-muted-foreground">
+              <T>
+                Step <Var>{step + 1}</Var> of <Var>{TOTAL_STEPS}</Var>
+              </T>
+            </span>
           </div>
         </DialogHeader>
 
         <DialogPanel>
-          <section className="rounded-xl border border-border/70 bg-muted/35 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <LayersIcon className="size-3.5" aria-hidden="true" />
-              <T>What it does</T>
-            </div>
-            <p className="mt-1.5 text-sm leading-relaxed text-foreground">
-              <T>
-                Run Claude Code, Codex, Cursor, OpenCode, Antigravity, Grok, and ACP agents side by
-                side across your local repos and linked SSH or VPS machines, using the subscriptions
-                you already pay for, with zero token markup.
-              </T>
-            </p>
-          </section>
+          {step === 0 ? (
+            <div className="flex flex-col gap-3">
+              <ol className="grid gap-2.5 sm:grid-cols-3">
+                <li className="rounded-xl border border-border/70 bg-background/80 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <TerminalIcon
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <T>Bring your own CLIs</T>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      Drives Claude Code, Codex, Cursor, OpenCode, Antigravity, Grok, and ACP agents
+                      using the subscriptions you already pay for, with zero token markup.
+                    </T>
+                  </p>
+                </li>
+                <li className="rounded-xl border border-border/70 bg-background/80 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <GitBranchIcon
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <T>Parallel worktrees</T>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      Run multiple threads across local repos and linked SSH or VPS machines in
+                      isolated git worktrees, sorted into Needs you, Working, and Recent.
+                    </T>
+                  </p>
+                </li>
+                <li className="rounded-xl border border-border/70 bg-background/80 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <ShieldCheckIcon
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <T>Isolated state</T>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      Keeps all data in <code className="font-mono">~/.cue</code> so Cue runs
+                      alongside T3 Code and works with the official T3 Code mobile app.
+                    </T>
+                  </p>
+                </li>
+              </ol>
 
-          <section>
-            <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <TerminalIcon className="size-3.5" aria-hidden="true" />
-              <T>How it works</T>
+              <div className="rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                <span className="font-semibold text-foreground">
+                  <T>Unofficial open-source fork:</T>
+                </span>{" "}
+                <T>
+                  Cue is an independent MIT-licensed fork based on T3 Code. It is not affiliated
+                  with, endorsed by, or maintained by T3 Tools, Inc.
+                </T>
+              </div>
             </div>
-            <ol className="grid gap-2.5 sm:grid-cols-3">
-              <li className="rounded-xl border border-border/70 bg-background/80 p-3.5">
-                <p className="text-xs font-semibold text-foreground">
-                  <T>1. Connect your CLIs</T>
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  <T>
-                    A local Node server drives the agents already signed in on your Mac, Linux box,
-                    or remote server.
-                  </T>
-                </p>
-              </li>
-              <li className="rounded-xl border border-border/70 bg-background/80 p-3.5">
-                <p className="text-xs font-semibold text-foreground">
-                  <T>2. Isolate every job</T>
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  <T>
-                    Interactive threads and background bots work in separate git worktrees so
-                    parallel tasks never collide.
-                  </T>
-                </p>
-              </li>
-              <li className="rounded-xl border border-border/70 bg-background/80 p-3.5">
-                <p className="text-xs font-semibold text-foreground">
-                  <T>3. Review &amp; ship</T>
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  <T>
-                    Check diffs, preview web apps or mobile simulators, then merge and deploy
-                    straight from the thread.
-                  </T>
-                </p>
-              </li>
-            </ol>
-          </section>
-
-          <section>
-            <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <CompassIcon className="size-3.5" aria-hidden="true" />
-              <T>How Cue is different</T>
-            </div>
-            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-              <T>
-                Cue is an unofficial open-source fork based on T3 Code, adding a persistent
-                automation layer on top of upstream:
-              </T>
-            </p>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              <li className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3">
+          ) : step === 1 ? (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5">
                 <BotIcon
                   className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground">
-                    <T>Live Multi-Thread Queue &amp; Bots</T>
+                    <T>Background Bots, Tasks, and Schedules</T>
                   </p>
-                  <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     <T>
-                      Sorts threads across machines into Needs you, Working, and Recent, plus
-                      scheduled Bots and Tasks.
+                      Create persistent bots with durable memory that wake on cron schedules or task
+                      triggers, run work in background threads, and ping you when they need a
+                      decision.
                     </T>
                   </p>
                 </div>
-              </li>
-              <li className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3">
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5">
+                <PlugIcon
+                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground">
+                    <T>Connect Grok Bot over MCP (optional)</T>
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      Open Grok Bot from the right panel + menu and connect it to Cue over MCP so it
+                      can read threads and kick off tasks.
+                    </T>
+                  </p>
+                  <p className="mt-1.5 rounded-lg border border-border/60 bg-muted/35 px-2.5 py-1.5 text-2xs leading-relaxed text-muted-foreground">
+                    <span className="font-semibold text-foreground">
+                      <T>Third-party disclaimer:</T>
+                    </span>{" "}
+                    <T>
+                      Experimental integration not affiliated with or endorsed by xAI. Requires your
+                      own Grok Bot install or account and only accesses what you approve in MCP
+                      permissions.
+                    </T>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5">
                 <RocketIcon
                   className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground">
-                    <T>Serialized Merge &amp; Deploy</T>
+                    <T>Safe, opt-in Local Deploy</T>
                   </p>
-                  <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     <T>
-                      Ask any thread to deploy: merges to main, builds in a clean temp worktree,
-                      restarts apps safely, and tracks undeployed commits.
+                      Only enabled for projects with an explicit Deploy or Install script (never
+                      plain npm run build). Merges locally in one temp worktree and builds before
+                      pushing; protected-branch repos use normal pull requests.
                     </T>
                   </p>
                 </div>
-              </li>
-              <li className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3">
-                <MicIcon
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5">
+                <ShieldCheckIcon
                   className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground">
-                    <T>Live Voice Briefings</T>
+                    <T>You control agent permissions</T>
                   </p>
-                  <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     <T>
-                      Hear quick updates when threads finish and reply, merge, or deploy hands-free.
+                      Coding agents and background bots can run terminal commands, edit files, and
+                      push git changes when granted full access. Start in supervised approval mode
+                      on important repositories and review diffs before merging or deploying.
                     </T>
                   </p>
                 </div>
-              </li>
-              <li className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3">
-                <GitBranchIcon
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5">
+                <AlertTriangleIcon
                   className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground">
-                    <T>Side-by-side &amp; Phone Ready</T>
+                    <T>Beta software, provided as-is</T>
                   </p>
-                  <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     <T>
-                      Uses isolated <code className="font-mono">~/.cue</code> state and works with
-                      the official T3 Code mobile app while Cue&apos;s own phone app is built.
+                      Cue is open-source beta software provided without warranty under the MIT
+                      License. Keep important work committed or backed up, and verify project deploy
+                      scripts before enabling auto-deploy.
                     </T>
                   </p>
                 </div>
-              </li>
-            </ul>
-          </section>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5">
+                <GlobeIcon
+                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground">
+                    <T>Local first, opt-in cloud and external services</T>
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      Cue runs locally on your machine by default. Turning on Cue Connect routes
+                      remote sessions through Cloudflare tunnels; optional voice briefings and
+                      external MCP apps (including Grok Bot) send data to whichever provider you
+                      connect.
+                    </T>
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </DialogPanel>
 
         <DialogFooter className="sm:items-center sm:justify-between">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Button
-              size="sm"
-              variant="ghost"
-              render={<a href={CUE_OPEN_SOURCE_URL} target="_blank" rel="noreferrer noopener" />}
-            >
-              <T>Read overview</T>
-              <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
-            </Button>
+            {step === 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                render={<a href={CUE_OPEN_SOURCE_URL} target="_blank" rel="noreferrer noopener" />}
+              >
+                <T>Read overview</T>
+                <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setStep((current) => (current > 0 ? ((current - 1) as CueIntroSplashStep) : 0))
+                }
+              >
+                <ChevronLeftIcon className="size-3.5" aria-hidden="true" />
+                <T>Back</T>
+              </Button>
+            )}
           </div>
-          <DialogAction onClick={onDismiss} aria-label={gt("Get started with Cue")}>
-            <T>Get started</T>
-          </DialogAction>
+          <div className="flex items-center gap-2">
+            {step < 2 ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={onDismiss}>
+                  <T>Skip</T>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setStep((current) => (current < 2 ? ((current + 1) as CueIntroSplashStep) : 2))
+                  }
+                >
+                  <T>Next</T>
+                  <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+                </Button>
+              </>
+            ) : (
+              <DialogAction onClick={onDismiss} aria-label={gt("Get started with Cue")}>
+                <T>I understand, get started</T>
+              </DialogAction>
+            )}
+          </div>
         </DialogFooter>
       </DialogPopup>
     </Dialog>
