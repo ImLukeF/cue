@@ -19,6 +19,7 @@ import {
   PlayIcon,
   RocketIcon,
   RotateCwIcon,
+  SlidersHorizontalIcon,
   Volume2Icon,
   VolumeXIcon,
   XIcon,
@@ -35,6 +36,12 @@ import {
 
 import { PullRequestGlyph } from "../../../../apps/web/src/components/pullRequest/pullRequestIcons.tsx";
 import { Button } from "../../../../apps/web/src/components/ui/button.tsx";
+import {
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+} from "../../../../apps/web/src/components/ui/popover.tsx";
+import { Switch } from "../../../../apps/web/src/components/ui/switch.tsx";
 import {
   Tooltip,
   TooltipPopup,
@@ -82,6 +89,15 @@ import {
 } from "./cueThreadStatus.ts";
 import { isActionableFailedSchedule } from "./sidebarSchedules.logic.ts";
 import { SidebarSchedulesSection } from "./SidebarSchedulesSection.tsx";
+import {
+  DEFAULT_SIDEBAR_WIDGETS,
+  isDefaultSidebarWidgets,
+  readSidebarWidgets,
+  resetSidebarWidgets,
+  type SidebarWidgetId,
+  subscribeSidebarWidgets,
+  toggleSidebarWidget,
+} from "./sidebarWidgets.ts";
 import { startThreadRelease, useCueReleases } from "./useCueReleases.ts";
 import {
   cancelVoiceCommandListen,
@@ -415,6 +431,39 @@ export function CueBrainView(props: CueBrainViewProps) {
     readSavedUserDisplayName,
     () => null,
   );
+  const widgets = useSyncExternalStore(
+    subscribeSidebarWidgets,
+    readSidebarWidgets,
+    () => DEFAULT_SIDEBAR_WIDGETS,
+  );
+  const widgetOptions: ReadonlyArray<{
+    readonly id: SidebarWidgetId;
+    readonly label: string;
+    readonly description: string;
+  }> = [
+    {
+      id: "needsYou",
+      label: gt("Needs you"),
+      description: gt("Approvals, questions, and deploy prompts"),
+    },
+    {
+      id: "working",
+      label: gt("Working"),
+      description: gt("Active threads and background runs"),
+    },
+    {
+      id: "recent",
+      label: gt("Recent"),
+      description: gt("Finished threads ready to ship or settle"),
+    },
+    {
+      id: "schedules",
+      label: gt("Schedules"),
+      description: gt("Recurring prompts and cron runs"),
+    },
+  ];
+  const anyActivityWidgetEnabled = widgets.needsYou || widgets.working || widgets.recent;
+  const anyWidgetEnabled = anyActivityWidgetEnabled || widgets.schedules;
 
   const inferredFirstName = useMemo(() => {
     const paths: Array<string | null | undefined> = [];
@@ -797,6 +846,10 @@ export function CueBrainView(props: CueBrainViewProps) {
   const activeSubagentCount = subagentThreads.filter((item) => item.state.active).length;
   const workingTotal =
     groupedThreads.working.length + runningReleases.length + runningSchedules.length;
+  const hasVisibleActivity =
+    (widgets.needsYou && proactiveCards.length > 0) ||
+    (widgets.working && workingTotal > 0) ||
+    (widgets.recent && quietRecent.length > 0);
 
   // Build crisp 1-line status briefing under the greeting.
   const briefingParts: Array<{ readonly text: string; readonly emphasis?: "amber" | "info" }> = [];
@@ -937,6 +990,57 @@ export function CueBrainView(props: CueBrainViewProps) {
               </TooltipPopup>
             </Tooltip>
           ) : null}
+          <Popover>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <PopoverTrigger
+                    aria-label={gt("Customize sidebar widgets")}
+                    className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  />
+                }
+              >
+                <SlidersHorizontalIcon className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">{gt("Customize widgets")}</TooltipPopup>
+            </Tooltip>
+            <PopoverPopup align="end" width="sm" padding="compact">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-foreground">{gt("Widgets")}</span>
+                  {!isDefaultSidebarWidgets(widgets) ? (
+                    <button
+                      type="button"
+                      onClick={() => resetSidebarWidgets()}
+                      className="text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {gt("Reset")}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex flex-col gap-2">
+                  {widgetOptions.map((option) => (
+                    <label
+                      key={option.id}
+                      className="flex cursor-pointer items-center justify-between gap-3 rounded-md py-0.5"
+                    >
+                      <span className="flex min-w-0 flex-col">
+                        <span className="text-xs font-medium text-foreground">{option.label}</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={widgets[option.id]}
+                        onCheckedChange={() => toggleSidebarWidget(option.id)}
+                        aria-label={option.label}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </PopoverPopup>
+          </Popover>
           <VoiceToggleButton environmentId={props.environmentId} />
         </div>
       </div>
@@ -1050,608 +1154,574 @@ export function CueBrainView(props: CueBrainViewProps) {
         </div>
       ) : null}
 
-      {/* 2. Top 50%: Live Activity (Needs you, Working, Recent) */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
-        {proactiveCards.length === 0 && workingTotal === 0 && quietRecent.length === 0 ? (
-          <div className="px-1 py-4 text-xs text-muted-foreground">
-            {gt("All quiet. Threads needing you and active work show here.")}
-          </div>
-        ) : null}
+      {/* 2. Live Activity widgets (Needs you, Working, Recent) */}
+      {anyActivityWidgetEnabled || !anyWidgetEnabled ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
+          {!anyWidgetEnabled ? (
+            <div className="flex flex-col items-start gap-2 px-1 py-4">
+              <p className="text-xs text-muted-foreground">
+                {gt("All sidebar widgets are hidden.")}
+              </p>
+              <Button size="xs" variant="outline" onClick={() => resetSidebarWidgets()}>
+                {gt("Restore defaults")}
+              </Button>
+            </div>
+          ) : !hasVisibleActivity ? (
+            <div className="px-1 py-4 text-xs text-muted-foreground">
+              {gt("All quiet. Threads needing you and active work show here.")}
+            </div>
+          ) : null}
 
-        {/* Needs You vertical list (auto-hides when 0) */}
-        {proactiveCards.length > 0 ? (
-          <section aria-label={gt("Needs you")} className="flex shrink-0 flex-col gap-1.5">
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-1.5">
-                <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
-                <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                  {gt("Needs you")}
+          {/* Needs You vertical list (auto-hides when 0) */}
+          {widgets.needsYou && proactiveCards.length > 0 ? (
+            <section aria-label={gt("Needs you")} className="flex shrink-0 flex-col gap-1.5">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
+                  <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                    {gt("Needs you")}
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {proactiveCards.length}
                 </span>
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                {proactiveCards.length}
-              </span>
-            </div>
 
-            <div className="flex flex-col gap-1.5">
-              {proactiveCards.map((card) => {
-                if (card.kind === "approval") {
-                  const busy = respondingKey === card.key;
-                  return (
-                    <div
-                      key={card.key}
-                      className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
-                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                              {card.shell.title}
-                            </span>
-                          </div>
-                          {card.projectTitle ? (
-                            <span className="truncate pl-3.5 text-xs text-muted-foreground">
-                              {card.projectTitle}
-                            </span>
-                          ) : null}
-                        </button>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {card.requestId ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void handleApprovalDecision(
-                                    card.key,
-                                    card.shell,
-                                    card.requestId!,
-                                    "accept",
-                                  )
-                                }
-                                className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                              >
-                                {gt("Approve")}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void handleApprovalDecision(
-                                    card.key,
-                                    card.shell,
-                                    card.requestId!,
-                                    "decline",
-                                  )
-                                }
-                                className="rounded-md border border-border bg-muted/60 px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                              >
-                                {gt("Deny")}
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                              className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                            >
-                              {gt("Open")}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {card.snippet ? (
-                        <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
-                          {card.snippet}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                }
-
-                if (card.kind === "waiting") {
-                  return (
-                    <div
-                      key={card.key}
-                      className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
-                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                              {card.shell.title}
-                            </span>
-                          </div>
-                          {card.projectTitle ? (
-                            <span className="truncate pl-3.5 text-xs text-muted-foreground">
-                              {card.projectTitle}
-                            </span>
-                          ) : null}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                        >
-                          {card.label === "Plan ready" ? gt("Review") : gt("Reply")}
-                        </button>
-                      </div>
-                      {card.snippet ? (
-                        <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
-                          {card.snippet}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                }
-
-                if (card.kind === "error") {
-                  return (
-                    <div
-                      key={card.key}
-                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
-                            <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
-                              {card.shell.title}
-                            </span>
-                          </div>
-                          {card.projectTitle ? (
-                            <span className="truncate pl-5.5 text-xs text-error-foreground/75">
-                              {card.projectTitle}
-                            </span>
-                          ) : null}
-                        </button>
-                        <div className="flex shrink-0 items-center gap-1">
+              <div className="flex flex-col gap-1.5">
+                {proactiveCards.map((card) => {
+                  if (card.kind === "approval") {
+                    const busy = respondingKey === card.key;
+                    return (
+                      <div
+                        key={card.key}
+                        className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                            className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
+                            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                           >
-                            {gt("Inspect")}
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
+                              <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                                {card.shell.title}
+                              </span>
+                            </div>
+                            {card.projectTitle ? (
+                              <span className="truncate pl-3.5 text-xs text-muted-foreground">
+                                {card.projectTitle}
+                              </span>
+                            ) : null}
+                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {card.requestId ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleApprovalDecision(
+                                      card.key,
+                                      card.shell,
+                                      card.requestId!,
+                                      "accept",
+                                    )
+                                  }
+                                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {gt("Approve")}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleApprovalDecision(
+                                      card.key,
+                                      card.shell,
+                                      card.requestId!,
+                                      "decline",
+                                    )
+                                  }
+                                  className="rounded-md border border-border bg-muted/60 px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                                >
+                                  {gt("Deny")}
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openThread(card.shell.environmentId, card.shell.id)}
+                                className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                              >
+                                {gt("Open")}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {card.snippet ? (
+                          <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
+                            {card.snippet}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  }
+
+                  if (card.kind === "waiting") {
+                    return (
+                      <div
+                        key={card.key}
+                        className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openThread(card.shell.environmentId, card.shell.id)}
+                            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
+                              <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                                {card.shell.title}
+                              </span>
+                            </div>
+                            {card.projectTitle ? (
+                              <span className="truncate pl-3.5 text-xs text-muted-foreground">
+                                {card.projectTitle}
+                              </span>
+                            ) : null}
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void settleThread({
-                                environmentId: card.shell.environmentId,
-                                input: { threadId: card.shell.id },
-                              })
-                            }
-                            aria-label={gt("Settle {title}", { title: card.shell.title })}
-                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                            onClick={() => openThread(card.shell.environmentId, card.shell.id)}
+                            className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                           >
-                            <CheckIcon className="size-3.5" />
+                            {card.label === "Plan ready" ? gt("Review") : gt("Reply")}
                           </button>
                         </div>
+                        {card.snippet ? (
+                          <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
+                            {card.snippet}
+                          </p>
+                        ) : null}
                       </div>
-                      {card.snippet ? (
-                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
-                          {card.snippet}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                if (card.kind === "release_failed") {
-                  return (
-                    <div
-                      key={card.key}
-                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openThread(props.environmentId, card.threadId)}
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                        >
-                          <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
-                          <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
-                            {gt("Deploy failed")} · {card.projectTitle}
-                          </span>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-1">
+                  if (card.kind === "error") {
+                    return (
+                      <div
+                        key={card.key}
+                        className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openThread(card.shell.environmentId, card.shell.id)}
+                            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+                              <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
+                                {card.shell.title}
+                              </span>
+                            </div>
+                            {card.projectTitle ? (
+                              <span className="truncate pl-5.5 text-xs text-error-foreground/75">
+                                {card.projectTitle}
+                              </span>
+                            ) : null}
+                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openThread(card.shell.environmentId, card.shell.id)}
+                              className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
+                            >
+                              {gt("Inspect")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void settleThread({
+                                  environmentId: card.shell.environmentId,
+                                  input: { threadId: card.shell.id },
+                                })
+                              }
+                              aria-label={gt("Settle {title}", { title: card.shell.title })}
+                              className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                            >
+                              <CheckIcon className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {card.snippet ? (
+                          <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
+                            {card.snippet}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  }
+
+                  if (card.kind === "release_failed") {
+                    return (
+                      <div
+                        key={card.key}
+                        className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => openThread(props.environmentId, card.threadId)}
-                            className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
                           >
-                            {gt("Open")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void dismissRelease(card.jobId)}
-                            aria-label={gt("Dismiss release")}
-                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
-                          >
-                            <XIcon className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
-                        {card.error}
-                      </p>
-                    </div>
-                  );
-                }
-
-                if (card.kind === "release_restart") {
-                  const isRestarting = restartingJobId === card.jobId;
-                  return (
-                    <div
-                      key={card.key}
-                      className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="size-1.5 shrink-0 rounded-full bg-success" />
-                          <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                            {gt("Restart {project}", { project: card.projectTitle })}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={isRestarting}
-                            onClick={() => {
-                              if (isRestarting) return;
-                              setRestartingJobId(card.jobId);
-                              void readTasksWebClient(props.environmentId)
-                                .bots.restartReleaseApp({ id: card.jobId })
-                                .then((res) => {
-                                  void dismissRelease(card.jobId);
-                                  toastManager.add(
-                                    stackedThreadToast({
-                                      type: "success",
-                                      title: gt("Restarting {project}", {
-                                        project: card.projectTitle,
-                                      }),
-                                      description: res.detail,
-                                    }),
-                                  );
-                                })
-                                .catch((error) => {
-                                  toastManager.add(
-                                    stackedThreadToast({
-                                      type: "error",
-                                      title: gt("Couldn't restart {project}", {
-                                        project: card.projectTitle,
-                                      }),
-                                      description:
-                                        error instanceof Error ? error.message : gt("Try again."),
-                                    }),
-                                  );
-                                })
-                                .finally(() => {
-                                  setRestartingJobId((cur) => (cur === card.jobId ? null : cur));
-                                });
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                          >
-                            <RotateCwIcon className="size-3" />
-                            <span>{isRestarting ? gt("Restarting…") : gt("Restart")}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void dismissRelease(card.jobId)}
-                            aria-label={gt("Dismiss release")}
-                            className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                          >
-                            <XIcon className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
-                        {card.summary}
-                      </p>
-                    </div>
-                  );
-                }
-
-                if (card.kind === "schedule_failed") {
-                  return (
-                    <div
-                      key={card.key}
-                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (card.task.threadId)
-                              openThread(props.environmentId, card.task.threadId);
-                          }}
-                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
                             <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
                             <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
-                              {card.task.title}
+                              {gt("Deploy failed")} · {card.projectTitle}
+                            </span>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openThread(props.environmentId, card.threadId)}
+                              className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
+                            >
+                              {gt("Open")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void dismissRelease(card.jobId)}
+                              aria-label={gt("Dismiss release")}
+                              className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                            >
+                              <XIcon className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
+                          {card.error}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  if (card.kind === "release_restart") {
+                    const isRestarting = restartingJobId === card.jobId;
+                    return (
+                      <div
+                        key={card.key}
+                        className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span className="size-1.5 shrink-0 rounded-full bg-success" />
+                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                              {gt("Restart {project}", { project: card.projectTitle })}
                             </span>
                           </div>
-                          {card.projectTitle ? (
-                            <span className="truncate pl-5.5 text-xs text-error-foreground/75">
-                              {card.projectTitle}
-                            </span>
-                          ) : null}
-                        </button>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void runScheduledTaskNow({
-                                environmentId: props.environmentId,
-                                input: { id: card.task.id },
-                              }).then((result) => {
-                                const nextThreadId =
-                                  result._tag === "Success" ? result.value?.task.threadId : null;
-                                if (nextThreadId) {
-                                  openThread(props.environmentId, nextThreadId);
-                                }
-                              })
-                            }
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
-                          >
-                            <PlayIcon className="size-2.5" />
-                            <span>{gt("Retry")}</span>
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isRestarting}
+                              onClick={() => {
+                                if (isRestarting) return;
+                                setRestartingJobId(card.jobId);
+                                void readTasksWebClient(props.environmentId)
+                                  .bots.restartReleaseApp({ id: card.jobId })
+                                  .then((res) => {
+                                    void dismissRelease(card.jobId);
+                                    toastManager.add(
+                                      stackedThreadToast({
+                                        type: "success",
+                                        title: gt("Restarting {project}", {
+                                          project: card.projectTitle,
+                                        }),
+                                        description: res.detail,
+                                      }),
+                                    );
+                                  })
+                                  .catch((error) => {
+                                    toastManager.add(
+                                      stackedThreadToast({
+                                        type: "error",
+                                        title: gt("Couldn't restart {project}", {
+                                          project: card.projectTitle,
+                                        }),
+                                        description:
+                                          error instanceof Error ? error.message : gt("Try again."),
+                                      }),
+                                    );
+                                  })
+                                  .finally(() => {
+                                    setRestartingJobId((cur) => (cur === card.jobId ? null : cur));
+                                  });
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                            >
+                              <RotateCwIcon className="size-3" />
+                              <span>{isRestarting ? gt("Restarting…") : gt("Restart")}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void dismissRelease(card.jobId)}
+                              aria-label={gt("Dismiss release")}
+                              className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                              <XIcon className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
+                          {card.summary}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  if (card.kind === "schedule_failed") {
+                    return (
+                      <div
+                        key={card.key}
+                        className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => {
-                              const dismissKey = `${card.task.id}:${card.task.lastRunAt ?? ""}`;
-                              setDismissedScheduleKeys((current) => {
-                                const next = new Set(current);
-                                next.add(dismissKey);
-                                return next;
-                              });
+                              if (card.task.threadId)
+                                openThread(props.environmentId, card.task.threadId);
                             }}
-                            aria-label={gt("Dismiss failed schedule")}
-                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                           >
-                            <XIcon className="size-3.5" />
+                            <div className="flex min-w-0 items-center gap-2">
+                              <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+                              <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
+                                {card.task.title}
+                              </span>
+                            </div>
+                            {card.projectTitle ? (
+                              <span className="truncate pl-5.5 text-xs text-error-foreground/75">
+                                {card.projectTitle}
+                              </span>
+                            ) : null}
                           </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runScheduledTaskNow({
+                                  environmentId: props.environmentId,
+                                  input: { id: card.task.id },
+                                }).then((result) => {
+                                  const nextThreadId =
+                                    result._tag === "Success" ? result.value?.task.threadId : null;
+                                  if (nextThreadId) {
+                                    openThread(props.environmentId, nextThreadId);
+                                  }
+                                })
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
+                            >
+                              <PlayIcon className="size-2.5" />
+                              <span>{gt("Retry")}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const dismissKey = `${card.task.id}:${card.task.lastRunAt ?? ""}`;
+                                setDismissedScheduleKeys((current) => {
+                                  const next = new Set(current);
+                                  next.add(dismissKey);
+                                  return next;
+                                });
+                              }}
+                              aria-label={gt("Dismiss failed schedule")}
+                              className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                            >
+                              <XIcon className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {card.task.lastRunError ? (
+                          <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
+                            {card.task.lastRunError}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  }
+
+                  // Undeployed commits nudge
+                  return (
+                    <div
+                      key={card.key}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <RocketIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                        <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-snug">
+                          <span className="truncate font-medium text-foreground">
+                            {card.projectTitle}
+                          </span>
+                          <span aria-hidden="true" className="shrink-0 text-muted-foreground/60">
+                            ·
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {gt("{count} undeployed", { count: card.undeployedCommits })}
+                          </span>
                         </div>
                       </div>
-                      {card.task.lastRunError ? (
-                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
-                          {card.task.lastRunError}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                }
-
-                // Undeployed commits nudge
-                return (
-                  <div
-                    key={card.key}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <RocketIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                      <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-snug">
-                        <span className="truncate font-medium text-foreground">
-                          {card.projectTitle}
-                        </span>
-                        <span aria-hidden="true" className="shrink-0 text-muted-foreground/60">
-                          ·
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {gt("{count} undeployed", { count: card.undeployedCommits })}
-                        </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void runRelease(props.environmentId, props.threadId, "deploy")
+                          }
+                          className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                        >
+                          {gt("Deploy")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDismissedDeployKey(deployNudgeKey)}
+                          aria-label={gt("Dismiss deploy notice")}
+                          className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <XIcon className="size-3.5" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runRelease(props.environmentId, props.threadId, "deploy")
-                        }
-                        className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                      >
-                        {gt("Deploy")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDismissedDeployKey(deployNudgeKey)}
-                        aria-label={gt("Dismiss deploy notice")}
-                        className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                      >
-                        <XIcon className="size-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Working section (auto-hides when 0) */}
-        {workingTotal > 0 ? (
-          <section aria-label={gt("Working")} className="flex shrink-0 flex-col gap-1.5">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                {gt("Working")}
-              </span>
-              <div className="flex items-center gap-2">
-                {activeSubagentCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setSubagentsExpanded((current) => !current)}
-                    className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    <span>{gt("{count} subagents", { count: activeSubagentCount })}</span>
-                    {subagentsExpanded ? (
-                      <ChevronDownIcon className="size-2.5" />
-                    ) : (
-                      <ChevronRightIcon className="size-2.5" />
-                    )}
-                  </button>
-                ) : null}
-                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {workingTotal}
-                </span>
+                  );
+                })}
               </div>
-            </div>
+            </section>
+          ) : null}
 
-            <div className="flex flex-col gap-1">
-              {runningSchedules.map((task) => {
-                const projectTitle = projectNameByKey.get(
-                  `${props.environmentId}:${task.projectId}`,
-                );
-                return (
+          {/* Working section (auto-hides when 0) */}
+          {widgets.working && workingTotal > 0 ? (
+            <section aria-label={gt("Working")} className="flex shrink-0 flex-col gap-1.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                  {gt("Working")}
+                </span>
+                <div className="flex items-center gap-2">
+                  {activeSubagentCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSubagentsExpanded((current) => !current)}
+                      className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <span>{gt("{count} subagents", { count: activeSubagentCount })}</span>
+                      {subagentsExpanded ? (
+                        <ChevronDownIcon className="size-2.5" />
+                      ) : (
+                        <ChevronRightIcon className="size-2.5" />
+                      )}
+                    </button>
+                  ) : null}
+                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {workingTotal}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                {runningSchedules.map((task) => {
+                  const projectTitle = projectNameByKey.get(
+                    `${props.environmentId}:${task.projectId}`,
+                  );
+                  return (
+                    <button
+                      key={`run-sched:${task.id}`}
+                      type="button"
+                      onClick={() => {
+                        if (task.threadId) openThread(props.environmentId, task.threadId);
+                      }}
+                      className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
+                    >
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <CalendarClockIcon className="size-3.5 shrink-0 text-info-foreground" />
+                          <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                            {task.title}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {formatElapsedShort(task.lastRunAt, nowMs)}
+                        </span>
+                      </div>
+                      {projectTitle ? (
+                        <span className="truncate pl-5.5 text-xs text-muted-foreground">
+                          {projectTitle}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+
+                {runningReleases.map((job) => (
                   <button
-                    key={`run-sched:${task.id}`}
+                    key={`run-rel:${job.id}`}
                     type="button"
-                    onClick={() => {
-                      if (task.threadId) openThread(props.environmentId, task.threadId);
-                    }}
+                    onClick={() => openThread(props.environmentId, job.threadId)}
                     className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
                       <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <CalendarClockIcon className="size-3.5 shrink-0 text-info-foreground" />
-                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                          {task.title}
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                        {formatElapsedShort(task.lastRunAt, nowMs)}
-                      </span>
-                    </div>
-                    {projectTitle ? (
-                      <span className="truncate pl-5.5 text-xs text-muted-foreground">
-                        {projectTitle}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-
-              {runningReleases.map((job) => (
-                <button
-                  key={`run-rel:${job.id}`}
-                  type="button"
-                  onClick={() => openThread(props.environmentId, job.threadId)}
-                  className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
-                >
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      {job.kind === "merge" ? (
-                        <PullRequestGlyph.merged className="size-3.5 shrink-0 text-info-foreground" />
-                      ) : (
-                        <RocketIcon className="size-3.5 shrink-0 text-info-foreground" />
-                      )}
-                      <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                        {job.kind === "merge" ? gt("Merging") : gt("Deploying")} {job.projectTitle}
-                      </span>
-                    </div>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {formatElapsedShort(job.startedAt, nowMs)}
-                    </span>
-                  </div>
-                </button>
-              ))}
-
-              {groupedThreads.working.map(({ shell, state }) => {
-                const threadKey = `${shell.environmentId}:${shell.id}`;
-                const projectTitle = projectNameByKey.get(
-                  `${shell.environmentId}:${shell.projectId}`,
-                );
-                const remoteTag = remoteMachineTag(shell.environmentId);
-                const isCurrent =
-                  shell.environmentId === props.environmentId && shell.id === props.threadId;
-                const activeChildren = activeSubagentsByParent.get(threadKey) ?? [];
-                const firstChild = activeChildren[0];
-                const childSummary =
-                  activeChildren.length > 0
-                    ? activeChildren.length === 1
-                      ? firstChild?.detail
-                        ? `${firstChild.title} · ${firstChild.detail}`
-                        : firstChild?.title
-                      : gt("{count} subagents · {detail}", {
-                          count: activeChildren.length,
-                          detail: firstChild?.detail ?? firstChild?.title ?? "",
-                        })
-                    : null;
-
-                return (
-                  <button
-                    key={threadKey}
-                    type="button"
-                    onClick={() => openThread(shell.environmentId, shell.id)}
-                    className={cn(
-                      "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left transition-colors",
-                      isCurrent
-                        ? "bg-card text-foreground ring-1 ring-border/70"
-                        : "text-foreground/90 hover:bg-accent/55",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <span
-                          className={cn(
-                            "size-1.5 shrink-0 rounded-full",
-                            dotClassForTone(state.tone),
-                          )}
-                        />
-                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                          {shell.title}
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                        {formatElapsedShort(
-                          shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt,
-                          nowMs,
+                        {job.kind === "merge" ? (
+                          <PullRequestGlyph.merged className="size-3.5 shrink-0 text-info-foreground" />
+                        ) : (
+                          <RocketIcon className="size-3.5 shrink-0 text-info-foreground" />
                         )}
+                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                          {job.kind === "merge" ? gt("Merging") : gt("Deploying")}{" "}
+                          {job.projectTitle}
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {formatElapsedShort(job.startedAt, nowMs)}
                       </span>
                     </div>
-                    {projectTitle || remoteTag ? (
-                      <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
-                        {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
-                        {remoteTag}
-                      </div>
-                    ) : null}
-                    {childSummary ? (
-                      <span className="truncate pl-3.5 text-[11px] text-muted-foreground/85">
-                        {childSummary}
-                      </span>
-                    ) : null}
                   </button>
-                );
-              })}
+                ))}
 
-              {/* Optional expandable subagent list only when clicked */}
-              {subagentsExpanded && subagentThreads.length > 0 ? (
-                <div className="mt-1 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-card/60 p-1.5">
-                  {subagentThreads.map(({ shell, state }) => {
-                    const displayTitle = formatSubagentDisplayTitle(shell.title);
-                    return (
-                      <button
-                        key={`sub:${shell.environmentId}:${shell.id}`}
-                        type="button"
-                        onClick={() => openThread(shell.environmentId, shell.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
-                      >
+                {groupedThreads.working.map(({ shell, state }) => {
+                  const threadKey = `${shell.environmentId}:${shell.id}`;
+                  const projectTitle = projectNameByKey.get(
+                    `${shell.environmentId}:${shell.projectId}`,
+                  );
+                  const remoteTag = remoteMachineTag(shell.environmentId);
+                  const isCurrent =
+                    shell.environmentId === props.environmentId && shell.id === props.threadId;
+                  const activeChildren = activeSubagentsByParent.get(threadKey) ?? [];
+                  const firstChild = activeChildren[0];
+                  const childSummary =
+                    activeChildren.length > 0
+                      ? activeChildren.length === 1
+                        ? firstChild?.detail
+                          ? `${firstChild.title} · ${firstChild.detail}`
+                          : firstChild?.title
+                        : gt("{count} subagents · {detail}", {
+                            count: activeChildren.length,
+                            detail: firstChild?.detail ?? firstChild?.title ?? "",
+                          })
+                      : null;
+
+                  return (
+                    <button
+                      key={threadKey}
+                      type="button"
+                      onClick={() => openThread(shell.environmentId, shell.id)}
+                      className={cn(
+                        "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left transition-colors",
+                        isCurrent
+                          ? "bg-card text-foreground ring-1 ring-border/70"
+                          : "text-foreground/90 hover:bg-accent/55",
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span
                             className={cn(
@@ -1659,70 +1729,15 @@ export function CueBrainView(props: CueBrainViewProps) {
                               dotClassForTone(state.tone),
                             )}
                           />
-                          <span className="truncate font-medium text-foreground">
-                            {displayTitle}
+                          <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                            {shell.title}
                           </span>
-                          {state.activityDetail ? (
-                            <span className="truncate text-[11px] text-muted-foreground">
-                              · {state.activityDetail}
-                            </span>
-                          ) : null}
                         </div>
-                        <ArrowUpRightIcon className="size-3 shrink-0 text-muted-foreground" />
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Recent threads list with subtle hover Deploy / Settle */}
-        {quietRecent.length > 0 ? (
-          <section aria-label={gt("Recent")} className="flex shrink-0 flex-col gap-1.5">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                {gt("Recent")}
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                {quietRecent.length}
-              </span>
-            </div>
-            <div className="flex flex-col gap-1">
-              {quietRecent.map((entry) => {
-                const { shell, state } = entry;
-                const projectTitle = projectNameByKey.get(
-                  `${shell.environmentId}:${shell.projectId}`,
-                );
-                const remoteTag = remoteMachineTag(shell.environmentId);
-                const isCurrent =
-                  shell.environmentId === props.environmentId && shell.id === props.threadId;
-                const canShip = isReadyToShipThread(entry);
-                return (
-                  <div
-                    key={`rec:${shell.environmentId}:${shell.id}`}
-                    className={cn(
-                      "group flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors",
-                      isCurrent
-                        ? "bg-card text-foreground ring-1 ring-border/70"
-                        : "text-foreground/90 hover:bg-accent/55",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openThread(shell.environmentId, shell.id)}
-                      className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={cn(
-                            "size-1.5 shrink-0 rounded-full",
-                            dotClassForTone(state.tone),
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {formatElapsedShort(
+                            shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt,
+                            nowMs,
                           )}
-                        />
-                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                          {shell.title}
                         </span>
                       </div>
                       {projectTitle || remoteTag ? (
@@ -1731,68 +1746,176 @@ export function CueBrainView(props: CueBrainViewProps) {
                           {remoteTag}
                         </div>
                       ) : null}
+                      {childSummary ? (
+                        <span className="truncate pl-3.5 text-[11px] text-muted-foreground/85">
+                          {childSummary}
+                        </span>
+                      ) : null}
                     </button>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      {canShip ? (
+                  );
+                })}
+
+                {/* Optional expandable subagent list only when clicked */}
+                {subagentsExpanded && subagentThreads.length > 0 ? (
+                  <div className="mt-1 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-card/60 p-1.5">
+                    {subagentThreads.map(({ shell, state }) => {
+                      const displayTitle = formatSubagentDisplayTitle(shell.title);
+                      return (
+                        <button
+                          key={`sub:${shell.environmentId}:${shell.id}`}
+                          type="button"
+                          onClick={() => openThread(shell.environmentId, shell.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span
+                              className={cn(
+                                "size-1.5 shrink-0 rounded-full",
+                                dotClassForTone(state.tone),
+                              )}
+                            />
+                            <span className="truncate font-medium text-foreground">
+                              {displayTitle}
+                            </span>
+                            {state.activityDetail ? (
+                              <span className="truncate text-[11px] text-muted-foreground">
+                                · {state.activityDetail}
+                              </span>
+                            ) : null}
+                          </div>
+                          <ArrowUpRightIcon className="size-3 shrink-0 text-muted-foreground" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Recent threads list with subtle hover Deploy / Settle */}
+          {widgets.recent && quietRecent.length > 0 ? (
+            <section aria-label={gt("Recent")} className="flex shrink-0 flex-col gap-1.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                  {gt("Recent")}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {quietRecent.length}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                {quietRecent.map((entry) => {
+                  const { shell, state } = entry;
+                  const projectTitle = projectNameByKey.get(
+                    `${shell.environmentId}:${shell.projectId}`,
+                  );
+                  const remoteTag = remoteMachineTag(shell.environmentId);
+                  const isCurrent =
+                    shell.environmentId === props.environmentId && shell.id === props.threadId;
+                  const canShip = isReadyToShipThread(entry);
+                  return (
+                    <div
+                      key={`rec:${shell.environmentId}:${shell.id}`}
+                      className={cn(
+                        "group flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors",
+                        isCurrent
+                          ? "bg-card text-foreground ring-1 ring-border/70"
+                          : "text-foreground/90 hover:bg-accent/55",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openThread(shell.environmentId, shell.id)}
+                        className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={cn(
+                              "size-1.5 shrink-0 rounded-full",
+                              dotClassForTone(state.tone),
+                            )}
+                          />
+                          <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                            {shell.title}
+                          </span>
+                        </div>
+                        {projectTitle || remoteTag ? (
+                          <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
+                            {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
+                            {remoteTag}
+                          </div>
+                        ) : null}
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {canShip ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void runRelease(shell.environmentId, shell.id, "deploy")
+                                  }
+                                  aria-label={gt("Deploy {title}", { title: shell.title })}
+                                  className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
+                                />
+                              }
+                            >
+                              <RocketIcon className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">{gt("Merge & deploy")}</TooltipPopup>
+                          </Tooltip>
+                        ) : null}
                         <Tooltip>
                           <TooltipTrigger
                             render={
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void runRelease(shell.environmentId, shell.id, "deploy")
+                                  void settleThread({
+                                    environmentId: shell.environmentId,
+                                    input: { threadId: shell.id },
+                                  })
                                 }
-                                aria-label={gt("Deploy {title}", { title: shell.title })}
+                                aria-label={gt("Settle {title}", { title: shell.title })}
                                 className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
                               />
                             }
                           >
-                            <RocketIcon className="size-3" />
+                            <CheckIcon className="size-3" />
                           </TooltipTrigger>
-                          <TooltipPopup side="top">{gt("Merge & deploy")}</TooltipPopup>
+                          <TooltipPopup side="top">{gt("Settle")}</TooltipPopup>
                         </Tooltip>
-                      ) : null}
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void settleThread({
-                                  environmentId: shell.environmentId,
-                                  input: { threadId: shell.id },
-                                })
-                              }
-                              aria-label={gt("Settle {title}", { title: shell.title })}
-                              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
-                            />
-                          }
-                        >
-                          <CheckIcon className="size-3" />
-                        </TooltipTrigger>
-                        <TooltipPopup side="top">{gt("Settle")}</TooltipPopup>
-                      </Tooltip>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
-      </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
 
-      {/* 3. Bottom 50%: Dedicated Live Schedules Pane */}
-      <div className="flex min-h-0 flex-1 flex-col border-t border-border/80 bg-card/20 px-3 py-2.5">
-        <SidebarSchedulesSection
-          environmentId={props.environmentId}
-          projectId={props.projectId}
-          tasks={scheduledTasks}
-          timeZone={scheduledTasksQuery.data?.timeZone}
-          loading={scheduledTasksQuery.isPending}
-          errorMessage={scheduledTasksQuery.error}
-          className="min-h-0 flex-1"
-        />
-      </div>
+      {/* 3. Optional Schedules widget (off by default; toggle in Widgets menu) */}
+      {widgets.schedules ? (
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col bg-card/20 px-3 py-2.5",
+            anyActivityWidgetEnabled ? "border-t border-border/80" : "",
+          )}
+        >
+          <SidebarSchedulesSection
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            tasks={scheduledTasks}
+            timeZone={scheduledTasksQuery.data?.timeZone}
+            loading={scheduledTasksQuery.isPending}
+            errorMessage={scheduledTasksQuery.error}
+            className="min-h-0 flex-1"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
