@@ -131,6 +131,20 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
     ditto release/mac-arm64/Cue.app /Applications/Cue.app
     xattr -cr /Applications/Cue.app
     rm -rf release/mac-arm64/Cue.app
+  else
+    for dmg in release/*.dmg; do
+      [[ -f "$dmg" ]] || continue
+      MOUNT_DIR="$(mktemp -d /tmp/cue-release-install.XXXXXX)"
+      hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT_DIR" "$dmg" >/dev/null
+      if [[ -d "$MOUNT_DIR/Cue.app" ]]; then
+        rm -rf /Applications/Cue.app
+        ditto "$MOUNT_DIR/Cue.app" /Applications/Cue.app
+        xattr -cr /Applications/Cue.app
+      fi
+      hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || true
+      rmdir "$MOUNT_DIR" 2>/dev/null || true
+      break
+    done
   fi
   if [[ ! -f release/latest-mac.yml ]]; then
     echo "Expected release/latest-mac.yml for auto-updater metadata, but it was not generated." >&2
