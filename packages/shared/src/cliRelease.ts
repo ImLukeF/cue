@@ -4,8 +4,7 @@ import * as Schema from "effect/Schema";
 import { compareSemverVersions } from "./semver.ts";
 import { CUE_UPDATE_REPOSITORY } from "./cueIdentity.ts";
 
-// Cue releases. CLI archives are not published there yet, so SSH
-// remotes and self-updates fail closed instead of running upstream builds.
+// Cue publishes stable releases under `core-vX.Y.Z` and beta prereleases under `vX.Y.Z-beta.N`.
 const CLI_RELEASE_REPOSITORY = CUE_UPDATE_REPOSITORY;
 /** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
@@ -48,11 +47,21 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
 
 const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
 
+export function cliReleaseTag(
+  version: string,
+  baseUrl: string | undefined = CLI_RELEASE_DEFAULT_BASE_URL,
+): string {
+  const normalizedBase = (baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  return normalizedBase === CLI_RELEASE_DEFAULT_BASE_URL && /^\d+\.\d+\.\d+$/.test(version)
+    ? `core-v${version}`
+    : `v${version}`;
+}
+
 export function cliReleaseDownloadBaseUrl(
   version: string,
   baseUrl: string | undefined = CLI_RELEASE_DEFAULT_BASE_URL,
 ): string {
-  return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "")}/v${version}`;
+  return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "")}/${cliReleaseTag(version, baseUrl)}`;
 }
 
 /** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
@@ -68,7 +77,11 @@ export function cliReleaseAssetUrl(
   fileName: string,
   baseUrl: string | undefined = CLI_RELEASE_DEFAULT_BASE_URL,
 ): string {
-  return releaseAssetUrl(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL, `v${version}`, fileName);
+  return releaseAssetUrl(
+    baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL,
+    cliReleaseTag(version, baseUrl),
+    fileName,
+  );
 }
 
 export function parseChecksums(text: string): ReadonlyMap<string, string> {
@@ -150,7 +163,7 @@ export function newestCliReleaseVersion(
 ): string | undefined {
   for (const release of releases) {
     if (release.draft) continue;
-    const version = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
+    const version = /^(?:core-)?v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
     if (version === undefined) continue;
     if (cliReleaseChannelOf(version) === channel) return version;
   }

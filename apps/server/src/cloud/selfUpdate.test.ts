@@ -453,13 +453,13 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         );
 
         expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
-          `Cue ${targetVersion} is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.`,
+          `Cue ${targetVersion} is not published yet and is not building on this machine. If you just deployed, wait a few minutes for the GitHub server release workflow to finish, then try again.`,
         );
         expect(
           (yield* selfUpdate.update({ targetVersion: "0.1.13-cue.202612021256" }).pipe(Effect.flip))
             .reason,
         ).toBe(
-          "Cue 0.1.13-cue.202612021256 is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.",
+          "Cue 0.1.13-cue.202612021256 is not published yet and is not building on this machine. If you just deployed, wait a few minutes for the GitHub server release workflow to finish, then try again.",
         );
 
         yield* fs.makeDirectory(path.dirname(statusPath), { recursive: true });

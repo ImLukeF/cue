@@ -101,7 +101,7 @@ export const cueLocalBuildUnavailableReason = Effect.fn(
     }
   }
 
-  return `Cue ${input.targetVersion} is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.`;
+  return `Cue ${input.targetVersion} is not published yet and is not building on this machine. If you just deployed, wait a few minutes for the GitHub server release workflow to finish, then try again.`;
 });
 
 export function resolveServerSelfUpdateCapability(input: {

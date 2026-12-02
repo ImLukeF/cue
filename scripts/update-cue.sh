@@ -123,6 +123,24 @@ fi
 echo "==> Verifying signature..."
 codesign -dv -r- /Applications/Cue.app 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|designated =>" || true
 
+# Push the matching beta tag so GitHub Actions builds and publishes Linux server
+# archives (SHA256SUMS + t3-<version>-linux-{x64,arm64}.tar.gz) for remote servers.
+if [[ "$DO_RELEASE" -eq 0 && "${CUE_SKIP_RELEASE_TAG:-0}" != "1" && "$VERSION" == *-beta.* ]]; then
+  COMMIT="$(git rev-parse HEAD)"
+  SERVER_TAG="v$VERSION"
+  if git branch -r --contains "$COMMIT" 2>/dev/null | grep -q 'origin/'; then
+    if git ls-remote --exit-code --tags origin "refs/tags/$SERVER_TAG" >/dev/null 2>&1; then
+      echo "==> Server release tag $SERVER_TAG already exists on origin."
+    elif git tag -f "$SERVER_TAG" "$COMMIT" && git push origin "refs/tags/$SERVER_TAG" >/dev/null 2>&1; then
+      echo "==> Pushed $SERVER_TAG — GitHub Actions is building Linux server archives."
+    else
+      echo "==> Skipped pushing server release tag $SERVER_TAG (offline or push rejected)."
+    fi
+  else
+    echo "==> Skipped server release tag $SERVER_TAG: commit $COMMIT is not pushed to origin."
+  fi
+fi
+
 # Optional remote Linux server rebuilds: configure SSH host aliases via CUE_VPS_HOSTS
 # (space- or comma-separated), CUE_VPS_HOST, or one host per line in ~/.cue/vps-hosts.
 VPS_HOSTS=()
