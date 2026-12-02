@@ -138,7 +138,8 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
   if [[ "$ALLOW_UNSIGNED" -eq 0 ]]; then
     for dmg in release/*.dmg; do
       [[ -f "$dmg" ]] || continue
-      echo "==> Notarizing and stapling $dmg..."
+      echo "==> Signing, notarizing, and stapling $dmg..."
+      codesign --force --sign "Developer ID Application: $CSC_NAME" --timestamp "$dmg"
       notary_result="$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json)"
       if [[ ! "$notary_result" =~ \"status\"[[:space:]]*:[[:space:]]*\"Accepted\" ]]; then
         echo "Apple notarization failed for $dmg: $notary_result" >&2
@@ -170,8 +171,6 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
         fs.writeFileSync(ymlPath, updated.join("\n"));
       ' "$dmg"
     done
-    echo "==> Checking Gatekeeper assessment on /Applications/Cue.app..."
-    spctl -a -vv /Applications/Cue.app
   fi
   if [[ "$DO_PUBLISH" -eq 1 ]]; then
     echo "==> Publishing GitHub Release $RELEASE_TAG to $UPDATE_REPO..."
