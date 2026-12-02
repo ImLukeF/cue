@@ -41,7 +41,7 @@ literals against it and against the electron-builder config.
 | Signing                 | V1's Apple and Azure Trusted Signing secrets; passkey profile optional                             | `.github/workflows/release.yml`, `scripts/build-desktop-artifact.ts`                                                                                                                              |
 | Telemetry               | V1's Cue PostHog project key                                                               | `apps/server/src/telemetry/AnalyticsService.ts` (the check pins its hash)                                                                                                                         |
 | Hosted app URL          | `https://heyparley.app`                                                                              | `packages/shared/src/connectAuth.ts`                                                                                                                                                              |
-| Prompt links            | `cue://new`, `https://app.heyparley.app/new`                                                  | `packages/shared/src/promptLinks.ts`, `apps/web/src/components/promptLinks/`                                                                                                                      |
+| Prompt links            | `cue://new`, `https://cue.heyparley.app/new`                                                  | `packages/shared/src/promptLinks.ts`, `apps/web/src/components/promptLinks/`                                                                                                                      |
 | Worktree branch prefix  | `cue/`                                                                                      | `packages/shared/src/git.ts`, `packages/contracts/src/settings.ts`                                                                                                                                |
 | Release links           | `ImLukeF/cue` releases, `core-v` tags                                                        | `apps/web/src/components/desktopUpdate.logic.ts`                                                                                                                                                  |
 | CLI archives            | `ImLukeF/cue` (not published yet, fails closed)                                              | `packages/shared/src/cliRelease.ts`                                                                                                                                                               |
@@ -54,7 +54,7 @@ literals against it and against the electron-builder config.
   the relay's push text. Rules, scope and the protocol lines it keeps are in
   `scripts/lib/branding.ts`. Comments are left as upstream wrote them.
 - **User docs:** the same pass rewrites `docs/user`, plus `~/.t3` to `~/.cue`, app.t3.codes
-  to app.heyparley.app and the `t3` command to `cue`. Upstream's install scripts, package managers
+  to cue.heyparley.app and the `t3` command to `cue`. Upstream's install scripts, package managers
   and release links are edited by hand after a sync; check-branding does not catch them.
 - **CLI command:** the desktop app installs the CLI as `cue`, so the CLI says `cue` too. The
   root command name (`apps/server/src/binCli.ts`) and the PATH lookup behind printed commands
@@ -74,7 +74,7 @@ literals against it and against the electron-builder config.
   page's issue and reinstall links (`apps/web/src/lib/bootError.ts`), the Cue Connect
   troubleshooting link (`packages/contracts/src/environmentHttp.ts`) and that guide's "Report a
   problem" link point at ImLukeF/cue or heyparley.app and are pinned by check-branding, as are
-  the hosted-app name in the policy and triage client text (app.heyparley.app). Upstream's copies point at pingdotgg/t3code, so a sync that takes their side
+  the hosted-app name in the policy and triage client text (cue.heyparley.app). Upstream's copies point at pingdotgg/t3code, so a sync that takes their side
   would have our users star and file issues on T3 Code. Triage (`cue triage` and Triage an
   issue) clones ImLukeF/cue at our release tag
   (`core-v<version>`, or `v<version>` for nightlies and older releases, in

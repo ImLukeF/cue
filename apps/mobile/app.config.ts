@@ -122,7 +122,7 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 const variant = VARIANT_CONFIG[APP_VARIANT];
 // Copied thread links open the app. The hosted app's .well-known lists every variant's identifiers.
 // Expo loads this file without workspace exports; app.config.test.ts keeps it equal to DEFAULT_HOSTED_APP_URL.
-const HOSTED_APP_HOST = "heyparley.app";
+const HOSTED_APP_HOST = "cue.heyparley.app";
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;

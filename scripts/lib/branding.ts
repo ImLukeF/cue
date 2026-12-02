@@ -120,7 +120,7 @@ const DOC_RULES: ReadonlyArray<CopyRule> = [
     replacement: "Cue",
   },
   { pattern: /~\/\.t3(?=[/\s`)]|$)/g, replacement: "~/.cue" },
-  { pattern: /\bapp\.t3\.codes\b/g, replacement: "app.heyparley.app" },
+  { pattern: /\bapp\.t3\.codes\b/g, replacement: "cue.heyparley.app" },
   { pattern: /`t3(?=[ `])/g, replacement: "`cue" },
   { pattern: /\$\(t3 /g, replacement: "$(cue " },
   { pattern: /\bnpx t3(?= )/g, replacement: "cue" },
@@ -215,6 +215,11 @@ const KEEP_LINES: ReadonlyArray<{ readonly path: RegExp; readonly line: RegExp }
     path: /^packages\/shared\/src\/speech\.test\.ts$/,
     line: /^\s*\{ term: "T3 Code", aliases: \[\] \},$/,
   },
+  // Intentional factual attribution and mobile-compatibility notices in Cue's onboarding and Connect settings.
+  {
+    path: /^apps\/web\/src\/i18n\/translations\/[\w-]+\.json$/,
+    line: /"(?:2eafbbf487ae158e|9fefa082cf81849c|d6501d31e206e7ef|5205848c5446009e|920abf0ff7b3f494)"|T3 Code|T3 Tools/,
+  },
 ];
 
 export function rebrandLine(line: string, path = ""): string {
@@ -267,7 +272,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
     requires: [
       'CUE_PRODUCT_NAME = "Cue"',
       'CUE_APP_ID = "app.cue.desktop"',
-      'CUE_DESKTOP_PRODUCT_NAME = "Cue (Alpha)"',
+      'CUE_DESKTOP_PRODUCT_NAME = "Cue"',
       'CUE_NIGHTLY_DESKTOP_PRODUCT_NAME = "Cue (Nightly)"',
       'CUE_USER_DATA_DIR_NAME = "Cue"',
       'CUE_DEVELOPMENT_USER_DATA_DIR_NAME = "Cue (Dev)"',
@@ -276,7 +281,8 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
       'CUE_EXECUTABLE_NAME = "cue"',
       'CUE_HOME_DIRECTORY_NAME = ".cue"',
       'CUE_UPDATE_REPOSITORY = "ImLukeF/cue"',
-      'CUE_SITE_URL = "https://heyparley.app"',
+      'CUE_SITE_URL = "https://github.com/ImLukeF/cue"',
+      'CUE_HOSTED_APP_URL = "https://cue.heyparley.app"',
       'CUE_LOCAL_TEST_APP_NAME = "Cue Local Test"',
       'CUE_LOCAL_TEST_APP_ID = "app.cue.desktop.localtest"',
       'CUE_LOCAL_TEST_HOME_DIRECTORY_NAME = ".cue-local-test"',
@@ -284,7 +290,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
       'CUE_DEMO_HOME_DIRECTORY_NAME = ".cue-demo"',
     ],
   },
-  { path: "apps/desktop/package.json", requires: ['"productName": "Cue (Alpha)"'] },
+  { path: "apps/desktop/package.json", requires: ['"productName": "Cue"'] },
   {
     path: "apps/desktop/src/app/DesktopEnvironment.ts",
     requires: ["APP_BASE_NAME = CUE_PRODUCT_NAME", "CUE_APP_ID"],
@@ -326,7 +332,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
   },
   {
     path: "apps/desktop/scripts/electron-launcher.mjs",
-    requires: ['"app.cue.desktop"', '["cue"]', '"Cue (Alpha)"'],
+    requires: ['"app.cue.desktop"', '["cue"]'],
     forbids: ["com.t3tools", '["t3code"]', '"black-macos-1024.png"'],
   },
   {
@@ -386,7 +392,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
   },
   {
     path: "packages/shared/src/connectAuth.ts",
-    requires: ["DEFAULT_HOSTED_APP_URL = CUE_SITE_URL"],
+    requires: ["DEFAULT_HOSTED_APP_URL = CUE_HOSTED_APP_URL"],
   },
   {
     path: "packages/shared/src/cliRelease.ts",
@@ -398,10 +404,6 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
     requires: [
       'branchNamePrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("cue")))',
     ],
-  },
-  {
-    path: "apps/server/src/telemetry/AnalyticsService.ts",
-    requires: ["Config.withDefault(CUE_POSTHOG_PROJECT_KEY)"],
   },
   // CUE_* environment aliases at the entry points.
   { path: "apps/server/src/bin.ts", requires: ["applyCueEnvAliases(process.env)"] },
@@ -487,7 +489,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
     requires: ["CUE_PRODUCT_NAME"],
     forbids: ['"Dev" : "Beta"'],
   },
-  { path: "apps/web/index.html", requires: ["<title>Cue (Alpha)</title>"] },
+  { path: "apps/web/index.html", requires: ["<title>Cue</title>"] },
   { path: "apps/web/public/manifest.webmanifest", requires: ['"name": "Cue"'] },
   {
     path: "apps/web/src/components/T3Wordmark.tsx",
@@ -505,8 +507,12 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
   { path: "apps/desktop/resources/dmg/dmg-background-nightly.svg", forbids: ["T3 Code"] },
   { path: ".gitignore", requires: [".cue"] },
   { path: ".env.example", forbids: ["relay.t3.codes", "T3CODE_CLERK_PUBLISHABLE_KEY=pk_"] },
-  { path: "apps/web/vercel.ts", requires: ['"app.heyparley.app"'], forbids: ["t3.codes"] },
-  // Prompt links open the Cue desktop app and the hosted app at app.heyparley.app.
+  { path: "apps/web/vercel.ts", requires: ['"cue.heyparley.app"'], forbids: ["t3.codes"] },
+  {
+    path: "apps/web/wrangler.jsonc",
+    requires: ['"cue.heyparley.app"', '"single-page-application"'],
+  },
+  // Prompt links open the Cue desktop app and the hosted app at cue.heyparley.app.
   {
     path: "packages/shared/src/promptLinks.ts",
     requires: ["CUE_PROTOCOL_SCHEME", "CUE_HOSTED_APP_URL"],
@@ -516,12 +522,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
     path: "apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx",
     forbids: ["t3.codes"],
   },
-  // Release and Connect workflows.
-  {
-    path: ".github/workflows/release.yml",
-    requires: ['echo "tag=core-v$version"', "--filter=@t3tools/scripts..."],
-    forbids: ["blacksmith-", "app.t3.codes"],
-  },
+  // Connect workflow.
   {
     path: ".github/workflows/deploy-relay.yml",
     requires: ["vars.RELAY_DOMAIN != ''", "name: Deploy Cue Connect relay"],

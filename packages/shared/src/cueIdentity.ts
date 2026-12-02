@@ -35,8 +35,8 @@ export const CUE_HOME_DIRECTORY_NAME = ".cue";
 /** GitHub repository whose releases carry the desktop update feed. */
 export const CUE_UPDATE_REPOSITORY = "ImLukeF/cue";
 export const CUE_SITE_URL = "https://github.com/ImLukeF/cue";
-/** The hosted web app; prompt links point here so any browser can open them. */
-export const CUE_HOSTED_APP_URL = "https://heyparley.app";
+/** The hosted web app; prompt links and Cue Connect web sessions point here. */
+export const CUE_HOSTED_APP_URL = "https://cue.heyparley.app";
 export const CUE_SUPPORT_EMAIL = "support@heyparley.app";
 
 /**
@@ -77,9 +77,7 @@ export interface CueLocalBuildIdentity {
   readonly homeDirectoryName: string;
 }
 
-export function resolveCueLocalBuildIdentity(
-  version: string,
-): CueLocalBuildIdentity | undefined {
+export function resolveCueLocalBuildIdentity(version: string): CueLocalBuildIdentity | undefined {
   if (isCueLocalTestVersion(version)) {
     return {
       appName: CUE_LOCAL_TEST_APP_NAME,

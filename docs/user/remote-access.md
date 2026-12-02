@@ -1,6 +1,6 @@
 # Remote access
 
-Drive Cue from your phone, browser (`app.heyparley.app`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
+Drive Cue from your phone, browser (`cue.heyparley.app`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
 
 ## Cue Connect (recommended)
 
@@ -22,7 +22,7 @@ Free Cue Connect accounts can link up to **3 host machines** (phones and browser
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop) and create a one-time pairing link.
 - **CLI host**: Run `cue remote --lan` (background service) or `cue serve --lan` (foreground), then run `cue pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
-- **Hosted web app (`app.heyparley.app`)**: Requires an HTTPS endpoint (Cue Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
+- **Hosted web app (`cue.heyparley.app`)**: Requires an HTTPS endpoint (Cue Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
 ### Reach one machine several ways

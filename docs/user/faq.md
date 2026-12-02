@@ -35,7 +35,7 @@ Since v0.1.7, Claude in Cue drains your 5-hour limit at the same rate as Claude 
 
 ## How do I use Cue remotely?
 
-Your agents run wherever the Cue server runs (desktop, server, or VPS). Run `cue remote` on that machine and connect via Cue Connect, LAN, Tailscale, or [app.heyparley.app](https://app.heyparley.app). See [Remote access](./remote-access.md).
+Your agents run wherever the Cue server runs (desktop, server, or VPS). Run `cue remote` on that machine and connect via Cue Connect, LAN, Tailscale, or [cue.heyparley.app](https://cue.heyparley.app). See [Remote access](./remote-access.md).
 
 ## How do I use Cue on my phone?
 

@@ -9,7 +9,7 @@ const provideEnv = (env: Readonly<Record<string, string>>) =>
 
 it.effect("thread links for outside MCP clients open the hosted app, not the site", () =>
   Effect.gen(function* () {
-    assert.equal(yield* threadLinkAppUrlConfig.pipe(provideEnv({})), "https://app.heyparley.app");
+    assert.equal(yield* threadLinkAppUrlConfig.pipe(provideEnv({})), "https://cue.heyparley.app");
     assert.equal(
       yield* threadLinkAppUrlConfig.pipe(
         provideEnv({ T3CODE_HOSTED_APP_URL: "https://hosted.example.test" }),

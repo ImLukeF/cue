@@ -100,7 +100,7 @@ describe("link round trips", () => {
       provider: "claudeAgent",
       model: "opus",
     });
-    expect(new URL(link).origin).toBe("https://app.heyparley.app");
+    expect(new URL(link).origin).toBe("https://cue.heyparley.app");
     const path = promptLinkAppPath(link);
     expect(path).toBe(new URL(link).pathname + new URL(link).search);
     const parsed = parseNewThreadLink(new URL(link).search);
@@ -124,18 +124,18 @@ describe("link round trips", () => {
   it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
     expect(promptLinkAppPath("cue://new?prompt=hi")).toBe("/new?prompt=hi");
     expect(promptLinkAppPath("cue-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
-    expect(promptLinkAppPath("https://app.heyparley.app/env-1/thread-1?prompt=go")).toBe(
+    expect(promptLinkAppPath("https://cue.heyparley.app/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );
-    expect(promptLinkAppPath("https://app.heyparley.app/threads/env-1/thread-1")).toBe(
+    expect(promptLinkAppPath("https://cue.heyparley.app/threads/env-1/thread-1")).toBe(
       "/env-1/thread-1",
     );
-    expect(promptLinkAppPath("https://app.heyparley.app/threads/env-1/thread-1?prompt=go")).toBe(
+    expect(promptLinkAppPath("https://cue.heyparley.app/threads/env-1/thread-1?prompt=go")).toBe(
       "/env-1/thread-1?prompt=go",
     );
     // The web app's own thread route, reloaded, is no link.
     expect(promptLinkAppPath("https://app.t3.codes/env-1/thread-1")).toBeNull();
-    expect(promptLinkAppPath("https://app.heyparley.app/threads/env-1")).toBeNull();
+    expect(promptLinkAppPath("https://cue.heyparley.app/threads/env-1")).toBeNull();
     expect(promptLinkAppPath("https://app.t3.codes/settings/general")).toBeNull();
     expect(promptLinkAppPath("https://evil.test/new?prompt=hi")).toBeNull();
     expect(promptLinkAppPath("cue://app/index.html")).toBeNull();
@@ -147,8 +147,8 @@ describe("link round trips", () => {
     const canParse = URL.canParse;
     Reflect.deleteProperty(URL, "canParse");
     try {
-      expect(promptLinkAppPath("https://app.heyparley.app/new?prompt=hi")).toBe("/new?prompt=hi");
-      expect(promptLinkAppPath("https://app.heyparley.app/")).toBeNull();
+      expect(promptLinkAppPath("https://cue.heyparley.app/new?prompt=hi")).toBe("/new?prompt=hi");
+      expect(promptLinkAppPath("https://cue.heyparley.app/")).toBeNull();
       expect(promptLinkAppPath("not a url")).toBeNull();
     } finally {
       URL.canParse = canParse;

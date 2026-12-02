@@ -1,0 +1,11 @@
+// Publishes the hosted Cue web app (apps/web) to https://cue.heyparley.app as static SPA assets.
+{
+  "name": "cue-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [{ "pattern": "cue.heyparley.app", "custom_domain": true }],
+  "workers_dev": false
+}

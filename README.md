@@ -75,7 +75,7 @@ Cue stays close to upstream T3 Code's architecture and periodically merges upstr
 
 ## Build and run from source
 
-Cue is currently built and distributed from source (and via [GitHub Releases](https://github.com/ImLukeF/cue/releases) when published).
+Cue is currently in **macOS (Apple Silicon) Beta** — prebuilt signed DMGs are published to [GitHub Releases](https://github.com/ImLukeF/cue/releases), and the hosted web client lives at [cue.heyparley.app](https://cue.heyparley.app). Intel Mac, Linux, and Windows users can run from source below.
 
 ### Prerequisites
 

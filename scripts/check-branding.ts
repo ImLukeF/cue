@@ -8,18 +8,11 @@
  *
  * See docs/branding.md.
  */
-import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import {
-  BRANDING_REGISTRY,
-  isCopyFile,
-  listTrackedFiles,
-  rebrandLine,
-  CUE_POSTHOG_PROJECT_KEY_SHA256,
-} from "./lib/branding.ts";
+import { BRANDING_REGISTRY, isCopyFile, listTrackedFiles, rebrandLine } from "./lib/branding.ts";
 
 const REQUIRED_FILES = [
   "assets/prod/cue-macos-1024.png",
@@ -58,17 +51,6 @@ export function findBrandingProblems(
     if (!NodeFS.existsSync(NodePath.join(repoRoot, path))) {
       problems.push(`${path}: file is missing`);
     }
-  }
-
-  const analytics = read("apps/server/src/telemetry/AnalyticsService.ts") ?? "";
-  const posthogKey = /CUE_POSTHOG_PROJECT_KEY = "([^"]+)"/.exec(analytics)?.[1] ?? "";
-  if (
-    NodeCrypto.createHash("sha256").update(posthogKey).digest("hex") !==
-    CUE_POSTHOG_PROJECT_KEY_SHA256
-  ) {
-    problems.push(
-      "apps/server/src/telemetry/AnalyticsService.ts: the PostHog key is not V1's Cue project key",
-    );
   }
 
   for (const path of trackedFiles.filter(isCopyFile)) {

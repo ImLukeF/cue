@@ -5,7 +5,7 @@ import { createAppErrorReporter, installGlobalErrorTelemetry } from "./errorTele
 
 type AppErrorEvent = Extract<ClientTelemetryEvent, { event: "app.error" }>;
 
-const ORIGIN = "https://app.heyparley.app";
+const ORIGIN = "https://cue.heyparley.app";
 
 function errorFrom(fn: string, message = "secret thread title") {
   const error = new TypeError(message);

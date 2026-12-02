@@ -3,7 +3,7 @@
 The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
-- Hosted `app.heyparley.app` skips this page and prompts you to sign in to Cue Connect and run `cue connect` on your computer instead.
+- Hosted `cue.heyparley.app` skips this page and prompts you to sign in to Cue Connect and run `cue connect` on your computer instead.
 
 ## Agents
 

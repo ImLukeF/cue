@@ -1,6 +1,6 @@
 import { matchers, routes, type Transform, type VercelConfig } from "@vercel/config/v1";
 
-const ROUTER_HOST = "heyparley.app";
+const ROUTER_HOST = "cue.heyparley.app";
 const HOSTED_WEB_CHANNEL_COOKIE = "t3code_web_channel";
 const LATEST_ORIGIN = "https://latest.heyparley.app";
 const NIGHTLY_ORIGIN = "https://nightly.heyparley.app";

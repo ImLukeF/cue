@@ -38,7 +38,7 @@ describe("fingerprintError", () => {
       fingerprintError(
         withStack(
           new Error("x"),
-          `Error: x\n    at ${fn} (https://app.heyparley.app/assets/${chunk}:1:2345)\n    at commitRoot (https://app.heyparley.app/assets/${chunk}:9:1)`,
+          `Error: x\n    at ${fn} (https://cue.heyparley.app/assets/${chunk}:1:2345)\n    at commitRoot (https://cue.heyparley.app/assets/${chunk}:9:1)`,
         ),
       );
     expect(web("index-DkX9a2bc.js", "Sidebar").stackHash).toBe(
@@ -54,7 +54,7 @@ describe("fingerprintError", () => {
     const fingerprint = fingerprintError(
       withStack(
         new RangeError("x"),
-        "layout@https://app.heyparley.app/assets/ChatView-Ab12Cd34.js:3:10\n@https://app.heyparley.app/assets/index-DkX9a2bc.js:1:1",
+        "layout@https://cue.heyparley.app/assets/ChatView-Ab12Cd34.js:3:10\n@https://cue.heyparley.app/assets/index-DkX9a2bc.js:1:1",
       ),
     );
     expect(fingerprint).toMatchObject({ errorClass: "RangeError", module: "ChatView-Ab12Cd34.js" });

@@ -41,9 +41,7 @@ describe("check-branding", () => {
       "apps/desktop/package.json",
       "apps/server/src/cli/service.ts",
     ]);
-    expect(problems).toContain(
-      'apps/desktop/package.json: missing "productName": "Cue (Alpha)"',
-    );
+    expect(problems).toContain('apps/desktop/package.json: missing "productName": "Cue"');
     expect(problems).toContain(
       "apps/server/src/cli/service.ts:1: T3 copy; run node scripts/apply-branding.ts",
     );
@@ -152,7 +150,7 @@ describe("apply-branding rules", () => {
     expect(rebranded).toBe(
       [
         "Run `cue serve` or `cue pair` on a Cue server; Cue's data lives in `~/.cue/userdata`.",
-        "Open app.heyparley.app, sign in to Cue Connect, and keep `T3CODE_HOME` and `@t3tools/web`.",
+        "Open cue.heyparley.app, sign in to Cue Connect, and keep `T3CODE_HOME` and `@t3tools/web`.",
         "cue thread list",
         "id=$(cue thread start .)",
         "sudo cue browser setup",
