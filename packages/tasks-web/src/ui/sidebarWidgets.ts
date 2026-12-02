@@ -1,21 +1,29 @@
-export const SIDEBAR_WIDGETS_STORAGE_KEY = "cue:right-sidebar-widgets:v1";
+export const SIDEBAR_WIDGETS_STORAGE_KEY = "cue:right-sidebar-widgets:v2";
 const SIDEBAR_WIDGETS_CHANGE_EVENT = "cue:right-sidebar-widgets-change";
 
-export const SIDEBAR_WIDGET_IDS = ["needsYou", "working", "recent", "schedules"] as const;
+export const SIDEBAR_WIDGET_IDS = [
+  "needsYou",
+  "working",
+  "deployQueue",
+  "recent",
+  "schedules",
+] as const;
 export type SidebarWidgetId = (typeof SIDEBAR_WIDGET_IDS)[number];
 
 export interface SidebarWidgetPreferences {
   readonly needsYou: boolean;
   readonly working: boolean;
+  readonly deployQueue: boolean;
   readonly recent: boolean;
   readonly schedules: boolean;
 }
 
-/** Schedules stays off by default so the right sidebar stays focused on active work. */
+/** Recent and Schedules stay off by default so the right sidebar stays focused on live work. */
 export const DEFAULT_SIDEBAR_WIDGETS: SidebarWidgetPreferences = {
   needsYou: true,
   working: true,
-  recent: true,
+  deployQueue: true,
+  recent: false,
   schedules: false,
 };
 
@@ -33,6 +41,10 @@ export function parseSidebarWidgets(raw: string | null): SidebarWidgetPreference
         typeof record.needsYou === "boolean" ? record.needsYou : DEFAULT_SIDEBAR_WIDGETS.needsYou,
       working:
         typeof record.working === "boolean" ? record.working : DEFAULT_SIDEBAR_WIDGETS.working,
+      deployQueue:
+        typeof record.deployQueue === "boolean"
+          ? record.deployQueue
+          : DEFAULT_SIDEBAR_WIDGETS.deployQueue,
       recent: typeof record.recent === "boolean" ? record.recent : DEFAULT_SIDEBAR_WIDGETS.recent,
       schedules:
         typeof record.schedules === "boolean"
@@ -48,6 +60,7 @@ export function isDefaultSidebarWidgets(prefs: SidebarWidgetPreferences): boolea
   return (
     prefs.needsYou === DEFAULT_SIDEBAR_WIDGETS.needsYou &&
     prefs.working === DEFAULT_SIDEBAR_WIDGETS.working &&
+    prefs.deployQueue === DEFAULT_SIDEBAR_WIDGETS.deployQueue &&
     prefs.recent === DEFAULT_SIDEBAR_WIDGETS.recent &&
     prefs.schedules === DEFAULT_SIDEBAR_WIDGETS.schedules
   );

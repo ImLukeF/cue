@@ -18,7 +18,6 @@ import {
   MicIcon,
   PlayIcon,
   RocketIcon,
-  RotateCwIcon,
   SlidersHorizontalIcon,
   Volume2Icon,
   VolumeXIcon,
@@ -34,7 +33,6 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { PullRequestGlyph } from "../../../../apps/web/src/components/pullRequest/pullRequestIcons.tsx";
 import { Button } from "../../../../apps/web/src/components/ui/button.tsx";
 import {
   Popover,
@@ -87,6 +85,11 @@ import {
   type ThreadPlainState,
   writeSavedUserDisplayName,
 } from "./cueThreadStatus.ts";
+import {
+  ElapsedLabel,
+  SidebarDeployQueueSection,
+  summarizeDeployQueue,
+} from "./SidebarDeployQueueSection.tsx";
 import { isActionableFailedSchedule } from "./sidebarSchedules.logic.ts";
 import { SidebarSchedulesSection } from "./SidebarSchedulesSection.tsx";
 import {
@@ -145,60 +148,6 @@ function MicLevelMeter(props: { readonly level: number; readonly live: boolean }
           />
         );
       })}
-    </span>
-  );
-}
-
-function formatElapsedShort(iso: string | null | undefined, nowMs: number): string {
-  if (!iso) return "";
-  const parsed = Date.parse(iso);
-  if (!Number.isFinite(parsed)) return "";
-  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSec < 60) return `${diffSec}s`;
-  const min = Math.floor(diffSec / 60);
-  if (min < 60) return `${min}m`;
-  const hr = Math.floor(min / 60);
-  return `${hr}h`;
-}
-
-function ElapsedLabel(props: { readonly startedAt: string | null | undefined }) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ticks leaf elapsed timer while visible without re-rendering CueBrainView
-  useEffect(() => {
-    if (!props.startedAt) return;
-    let intervalId: number | null = null;
-    const stop = () => {
-      if (intervalId !== null) {
-        window.clearInterval(intervalId);
-        intervalId = null;
-      }
-    };
-    const start = () => {
-      if (intervalId !== null || document.visibilityState !== "visible") return;
-      intervalId = window.setInterval(() => setNowMs(Date.now()), 5_000);
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        setNowMs(Date.now());
-        start();
-      } else {
-        stop();
-      }
-    };
-    start();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [props.startedAt]);
-
-  const text = formatElapsedShort(props.startedAt, nowMs);
-  if (!text) return null;
-  return (
-    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-      {text}
     </span>
   );
 }
@@ -342,33 +291,10 @@ type ProactiveCard =
       readonly snippet: string | null;
     }
   | {
-      readonly kind: "release_failed";
-      readonly key: string;
-      readonly jobId: string;
-      readonly threadId: ThreadId;
-      readonly kindLabel: "merge" | "deploy";
-      readonly projectTitle: string;
-      readonly error: string;
-    }
-  | {
-      readonly kind: "release_restart";
-      readonly key: string;
-      readonly jobId: string;
-      readonly threadId: ThreadId;
-      readonly projectTitle: string;
-      readonly summary: string;
-    }
-  | {
       readonly kind: "schedule_failed";
       readonly key: string;
       readonly task: ScheduledTask;
       readonly projectTitle: string | null;
-    }
-  | {
-      readonly kind: "undeployed";
-      readonly key: string;
-      readonly projectTitle: string;
-      readonly undeployedCommits: number;
     };
 
 export interface CueBrainViewProps {
@@ -433,7 +359,6 @@ export function CueBrainView(props: CueBrainViewProps) {
   );
 
   const [savingAutoDeploy, setSavingAutoDeploy] = useState(false);
-  const [restartingJobId, setRestartingJobId] = useState<string | null>(null);
   const [respondingKey, setRespondingKey] = useState<string | null>(null);
   const [dismissedDeployKey, setDismissedDeployKey] = useState<string | null>(null);
   const [dismissedScheduleKeys, setDismissedScheduleKeys] = useState<ReadonlySet<string>>(
@@ -510,12 +435,17 @@ export function CueBrainView(props: CueBrainViewProps) {
     {
       id: "needsYou",
       label: gt("Needs you"),
-      description: gt("Approvals, questions, and deploy prompts"),
+      description: gt("Approvals, questions, and errors"),
     },
     {
       id: "working",
       label: gt("Working"),
-      description: gt("Active threads and background runs"),
+      description: gt("Active threads, live steps, and subagents"),
+    },
+    {
+      id: "deployQueue",
+      label: gt("Merge & deploy queue"),
+      description: gt("Background merges, builds, and restarts"),
     },
     {
       id: "recent",
@@ -528,7 +458,8 @@ export function CueBrainView(props: CueBrainViewProps) {
       description: gt("Recurring prompts and cron runs"),
     },
   ];
-  const anyActivityWidgetEnabled = widgets.needsYou || widgets.working || widgets.recent;
+  const anyActivityWidgetEnabled =
+    widgets.needsYou || widgets.working || widgets.deployQueue || widgets.recent;
   const anyWidgetEnabled = anyActivityWidgetEnabled || widgets.schedules;
 
   const inferredFirstName = useMemo(() => {
@@ -674,24 +605,44 @@ export function CueBrainView(props: CueBrainViewProps) {
   const activeSubagentsByParent = useMemo(() => {
     const map = new Map<
       string,
-      Array<{ readonly title: string; readonly detail: string | null }>
+      Array<{
+        readonly id: ThreadId;
+        readonly environmentId: EnvironmentId;
+        readonly title: string;
+        readonly detail: string | null;
+        readonly tone: ThreadPlainState["tone"];
+      }>
     >();
     for (const item of subagentThreads) {
       if (!item.state.active || !item.shell.lineage.parentThreadId) continue;
       const parentKey = `${item.shell.environmentId}:${item.shell.lineage.parentThreadId}`;
       const list = map.get(parentKey) ?? [];
       list.push({
+        id: item.shell.id,
+        environmentId: item.shell.environmentId,
         title: formatSubagentDisplayTitle(item.shell.title),
         detail: item.state.activityDetail ?? null,
+        tone: item.state.tone,
       });
       map.set(parentKey, list);
     }
     return map;
   }, [subagentThreads]);
 
-  const runningReleases = useMemo(
-    () => releases.filter((job) => job.status === "running"),
-    [releases],
+  const workingThreadKeys = useMemo(
+    () => new Set(groupedThreads.working.map(({ shell }) => `${shell.environmentId}:${shell.id}`)),
+    [groupedThreads.working],
+  );
+
+  const orphanSubagentThreads = useMemo(
+    () =>
+      subagentThreads.filter((item) => {
+        if (!item.state.active) return true;
+        const parentId = item.shell.lineage.parentThreadId;
+        if (!parentId) return true;
+        return !workingThreadKeys.has(`${item.shell.environmentId}:${parentId}`);
+      }),
+    [subagentThreads, workingThreadKeys],
   );
 
   const runningSchedules = useMemo(
@@ -736,6 +687,18 @@ export function CueBrainView(props: CueBrainViewProps) {
       ? `${deployStatus.projectId}:${deployStatus.undeployedCommits}`
       : null;
 
+  const deployQueueSummary = useMemo(
+    () =>
+      summarizeDeployQueue({
+        releases,
+        deployStatus,
+        deployNudgeKey,
+        dismissedDeployKey,
+        threadId: props.threadId,
+      }),
+    [deployNudgeKey, deployStatus, dismissedDeployKey, props.threadId, releases],
+  );
+
   const { proactiveCards, quietRecent } = useMemo(() => {
     const cards: ProactiveCard[] = [];
 
@@ -767,34 +730,7 @@ export function CueBrainView(props: CueBrainViewProps) {
       }
     }
 
-    // 2. Failed or restart-ready background releases.
-    for (const job of releases) {
-      if (job.status === "failed") {
-        cards.push({
-          kind: "release_failed",
-          key: `release-err:${job.id}`,
-          jobId: job.id,
-          threadId: job.threadId,
-          kindLabel: job.kind,
-          projectTitle: job.projectTitle,
-          error: job.error ?? job.step,
-        });
-      } else if (job.status === "succeeded" && job.kind === "deploy") {
-        const statusText = `${job.summary ?? ""} ${job.step}`;
-        if (job.canRestart === true || /restart/i.test(statusText)) {
-          cards.push({
-            kind: "release_restart",
-            key: `release-restart:${job.id}`,
-            jobId: job.id,
-            threadId: job.threadId,
-            projectTitle: job.projectTitle,
-            summary: job.summary ?? job.step,
-          });
-        }
-      }
-    }
-
-    // 3. Failed scheduled tasks.
+    // 2. Failed scheduled tasks.
     for (const task of failedSchedules) {
       cards.push({
         kind: "schedule_failed",
@@ -804,27 +740,13 @@ export function CueBrainView(props: CueBrainViewProps) {
       });
     }
 
-    // 4. Current project undeployed commits nudge (hidden once dismissed for this count).
-    if (deployNudgeKey && deployNudgeKey !== dismissedDeployKey && deployStatus) {
-      cards.push({
-        kind: "undeployed",
-        key: `undeployed:${deployNudgeKey}`,
-        projectTitle: deployStatus.projectTitle,
-        undeployedCommits: deployStatus.undeployedCommits,
-      });
-    }
-
     return { proactiveCards: cards, quietRecent: groupedThreads.recent };
   }, [
-    deployNudgeKey,
-    deployStatus,
-    dismissedDeployKey,
     failedSchedules,
     groupedThreads.needsYou,
     groupedThreads.recent,
     projectNameByKey,
     props.environmentId,
-    releases,
   ]);
 
   const openThread = useCallback(
@@ -928,12 +850,11 @@ export function CueBrainView(props: CueBrainViewProps) {
   const isLiveSession = voiceListening.liveActive === true;
   const isListeningReply =
     isLiveSession || voiceListening.listening || voicePrompt?.autoListening === true;
-  const activeSubagentCount = subagentThreads.filter((item) => item.state.active).length;
-  const workingTotal =
-    groupedThreads.working.length + runningReleases.length + runningSchedules.length;
+  const workingTotal = groupedThreads.working.length + runningSchedules.length;
   const hasVisibleActivity =
     (widgets.needsYou && proactiveCards.length > 0) ||
     (widgets.working && workingTotal > 0) ||
+    (widgets.deployQueue && deployQueueSummary.totalCount > 0) ||
     (widgets.recent && quietRecent.length > 0);
 
   // Build crisp 1-line status briefing under the greeting.
@@ -949,6 +870,39 @@ export function CueBrainView(props: CueBrainViewProps) {
       text: gt("{count} working", { count: workingTotal }),
       emphasis: "info",
     });
+  }
+  if (widgets.deployQueue) {
+    const runningDeploys = deployQueueSummary.runningJobs.length;
+    const queuedDeploys = deployQueueSummary.queuedJobs.length;
+    if (runningDeploys > 0 && queuedDeploys > 0) {
+      briefingParts.push({
+        text: gt("{running} deploying · {queued} queued", {
+          running: runningDeploys,
+          queued: queuedDeploys,
+        }),
+        emphasis: "info",
+      });
+    } else if (runningDeploys > 0) {
+      briefingParts.push({
+        text: gt("{count} deploying", { count: runningDeploys }),
+        emphasis: "info",
+      });
+    } else if (queuedDeploys > 0) {
+      briefingParts.push({
+        text: gt("{count} queued to deploy", { count: queuedDeploys }),
+        emphasis: "info",
+      });
+    } else if (deployQueueSummary.failedJobs.length > 0) {
+      briefingParts.push({
+        text: gt("{count} deploy failed", { count: deployQueueSummary.failedJobs.length }),
+        emphasis: "amber",
+      });
+    } else if (deployQueueSummary.restartJobs.length > 0) {
+      briefingParts.push({
+        text: gt("Restart ready"),
+        emphasis: "info",
+      });
+    }
   }
   if (briefingParts.length === 0) {
     briefingParts.push({
@@ -1450,233 +1404,75 @@ export function CueBrainView(props: CueBrainViewProps) {
                     );
                   }
 
-                  if (card.kind === "release_failed") {
-                    return (
-                      <div
-                        key={card.key}
-                        className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openThread(props.environmentId, card.threadId)}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                          >
-                            <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
-                            <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
-                              {gt("Deploy failed")} · {card.projectTitle}
-                            </span>
-                          </button>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openThread(props.environmentId, card.threadId)}
-                              className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
-                            >
-                              {gt("Open")}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void dismissRelease(card.jobId)}
-                              aria-label={gt("Dismiss release")}
-                              className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
-                            >
-                              <XIcon className="size-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
-                          {card.error}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (card.kind === "release_restart") {
-                    const isRestarting = restartingJobId === card.jobId;
-                    return (
-                      <div
-                        key={card.key}
-                        className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
-                            <span className="size-1.5 shrink-0 rounded-full bg-success" />
-                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                              {gt("Restart {project}", { project: card.projectTitle })}
-                            </span>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={isRestarting}
-                              onClick={() => {
-                                if (isRestarting) return;
-                                setRestartingJobId(card.jobId);
-                                void readTasksWebClient(props.environmentId)
-                                  .bots.restartReleaseApp({ id: card.jobId })
-                                  .then((res) => {
-                                    void dismissRelease(card.jobId);
-                                    toastManager.add(
-                                      stackedThreadToast({
-                                        type: "success",
-                                        title: gt("Restarting {project}", {
-                                          project: card.projectTitle,
-                                        }),
-                                        description: res.detail,
-                                      }),
-                                    );
-                                  })
-                                  .catch((error) => {
-                                    toastManager.add(
-                                      stackedThreadToast({
-                                        type: "error",
-                                        title: gt("Couldn't restart {project}", {
-                                          project: card.projectTitle,
-                                        }),
-                                        description:
-                                          error instanceof Error ? error.message : gt("Try again."),
-                                      }),
-                                    );
-                                  })
-                                  .finally(() => {
-                                    setRestartingJobId((cur) => (cur === card.jobId ? null : cur));
-                                  });
-                              }}
-                              className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                            >
-                              <RotateCwIcon className="size-3" />
-                              <span>{isRestarting ? gt("Restarting…") : gt("Restart")}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void dismissRelease(card.jobId)}
-                              aria-label={gt("Dismiss release")}
-                              className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            >
-                              <XIcon className="size-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
-                          {card.summary}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (card.kind === "schedule_failed") {
-                    return (
-                      <div
-                        key={card.key}
-                        className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (card.task.threadId)
-                                openThread(props.environmentId, card.task.threadId);
-                            }}
-                            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                          >
-                            <div className="flex min-w-0 items-center gap-2">
-                              <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
-                              <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
-                                {card.task.title}
-                              </span>
-                            </div>
-                            {card.projectTitle ? (
-                              <span className="truncate pl-5.5 text-xs text-error-foreground/75">
-                                {card.projectTitle}
-                              </span>
-                            ) : null}
-                          </button>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runScheduledTaskNow({
-                                  environmentId: props.environmentId,
-                                  input: { id: card.task.id },
-                                }).then((result) => {
-                                  const nextThreadId =
-                                    result._tag === "Success" ? result.value?.task.threadId : null;
-                                  if (nextThreadId) {
-                                    openThread(props.environmentId, nextThreadId);
-                                  }
-                                })
-                              }
-                              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
-                            >
-                              <PlayIcon className="size-2.5" />
-                              <span>{gt("Retry")}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const dismissKey = `${card.task.id}:${card.task.lastRunAt ?? ""}`;
-                                setDismissedScheduleKeys((current) => {
-                                  const next = new Set(current);
-                                  next.add(dismissKey);
-                                  return next;
-                                });
-                              }}
-                              aria-label={gt("Dismiss failed schedule")}
-                              className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
-                            >
-                              <XIcon className="size-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        {card.task.lastRunError ? (
-                          <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
-                            {card.task.lastRunError}
-                          </p>
-                        ) : null}
-                      </div>
-                    );
-                  }
-
-                  // Undeployed commits nudge
+                  // Failed scheduled task
                   return (
                     <div
                       key={card.key}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
+                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <RocketIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-snug">
-                          <span className="truncate font-medium text-foreground">
-                            {card.projectTitle}
-                          </span>
-                          <span aria-hidden="true" className="shrink-0 text-muted-foreground/60">
-                            ·
-                          </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {gt("{count} undeployed", { count: card.undeployedCommits })}
-                          </span>
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (card.task.threadId)
+                              openThread(props.environmentId, card.task.threadId);
+                          }}
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+                            <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
+                              {card.task.title}
+                            </span>
+                          </div>
+                          {card.projectTitle ? (
+                            <span className="truncate pl-5.5 text-xs text-error-foreground/75">
+                              {card.projectTitle}
+                            </span>
+                          ) : null}
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runScheduledTaskNow({
+                                environmentId: props.environmentId,
+                                input: { id: card.task.id },
+                              }).then((result) => {
+                                const nextThreadId =
+                                  result._tag === "Success" ? result.value?.task.threadId : null;
+                                if (nextThreadId) {
+                                  openThread(props.environmentId, nextThreadId);
+                                }
+                              })
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
+                          >
+                            <PlayIcon className="size-2.5" />
+                            <span>{gt("Retry")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const dismissKey = `${card.task.id}:${card.task.lastRunAt ?? ""}`;
+                              setDismissedScheduleKeys((current) => {
+                                const next = new Set(current);
+                                next.add(dismissKey);
+                                return next;
+                              });
+                            }}
+                            aria-label={gt("Dismiss failed schedule")}
+                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                          >
+                            <XIcon className="size-3.5" />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void runRelease(props.environmentId, props.threadId, "deploy")
-                          }
-                          className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                        >
-                          {gt("Deploy")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDismissedDeployKey(deployNudgeKey)}
-                          aria-label={gt("Dismiss deploy notice")}
-                          className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                        >
-                          <XIcon className="size-3.5" />
-                        </button>
-                      </div>
+                      {card.task.lastRunError ? (
+                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
+                          {card.task.lastRunError}
+                        </p>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -1688,17 +1484,26 @@ export function CueBrainView(props: CueBrainViewProps) {
           {widgets.working && workingTotal > 0 ? (
             <section aria-label={gt("Working")} className="flex shrink-0 flex-col gap-1.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                  {gt("Working")}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="size-1.5 shrink-0 rounded-full bg-info" />
+                  <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                    {gt("Working")}
+                  </span>
+                </div>
                 <div className="flex items-center gap-2">
-                  {activeSubagentCount > 0 ? (
+                  {orphanSubagentThreads.length > 0 ? (
                     <button
                       type="button"
                       onClick={() => setSubagentsExpanded((current) => !current)}
                       className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
-                      <span>{gt("{count} subagents", { count: activeSubagentCount })}</span>
+                      <span>
+                        {orphanSubagentThreads.length === 1
+                          ? gt("1 other subagent")
+                          : gt("{count} other subagents", {
+                              count: orphanSubagentThreads.length,
+                            })}
+                      </span>
                       {subagentsExpanded ? (
                         <ChevronDownIcon className="size-2.5" />
                       ) : (
@@ -1712,7 +1517,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 {runningSchedules.map((task) => {
                   const projectTitle = projectNameByKey.get(
                     `${props.environmentId}:${task.projectId}`,
@@ -1724,7 +1529,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                       onClick={() => {
                         if (task.threadId) openThread(props.environmentId, task.threadId);
                       }}
-                      className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
+                      className="flex w-full flex-col gap-0.5 rounded-lg border border-border bg-card px-2.5 py-2 text-left text-foreground/90 transition-colors hover:bg-accent/55"
                     >
                       <div className="flex min-w-0 items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1744,30 +1549,6 @@ export function CueBrainView(props: CueBrainViewProps) {
                   );
                 })}
 
-                {runningReleases.map((job) => (
-                  <button
-                    key={`run-rel:${job.id}`}
-                    type="button"
-                    onClick={() => openThread(props.environmentId, job.threadId)}
-                    className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        {job.kind === "merge" ? (
-                          <PullRequestGlyph.merged className="size-3.5 shrink-0 text-info-foreground" />
-                        ) : (
-                          <RocketIcon className="size-3.5 shrink-0 text-info-foreground" />
-                        )}
-                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                          {job.kind === "merge" ? gt("Merging") : gt("Deploying")}{" "}
-                          {job.projectTitle}
-                        </span>
-                      </div>
-                      <ElapsedLabel startedAt={job.startedAt} />
-                    </div>
-                  </button>
-                ))}
-
                 {groupedThreads.working.map(({ shell, state }) => {
                   const threadKey = `${shell.environmentId}:${shell.id}`;
                   const projectTitle = projectNameByKey.get(
@@ -1777,66 +1558,119 @@ export function CueBrainView(props: CueBrainViewProps) {
                   const isCurrent =
                     shell.environmentId === props.environmentId && shell.id === props.threadId;
                   const activeChildren = activeSubagentsByParent.get(threadKey) ?? [];
-                  const firstChild = activeChildren[0];
-                  const childSummary =
-                    activeChildren.length > 0
-                      ? activeChildren.length === 1
-                        ? firstChild?.detail
-                          ? `${firstChild.title} · ${firstChild.detail}`
-                          : firstChild?.title
-                        : gt("{count} subagents · {detail}", {
-                            count: activeChildren.length,
-                            detail: firstChild?.detail ?? firstChild?.title ?? "",
-                          })
-                      : null;
+                  const stepLabel =
+                    state.activityDetail ??
+                    (state.label === "Thinking"
+                      ? gt("Thinking…")
+                      : state.label === "Waiting"
+                        ? gt("Waiting on background work…")
+                        : state.label === "Working"
+                          ? gt("Working…")
+                          : state.label);
+                  const subagentCountLabel =
+                    activeChildren.length === 1
+                      ? gt("1 subagent")
+                      : activeChildren.length > 1
+                        ? gt("{count} subagents", { count: activeChildren.length })
+                        : null;
 
                   return (
-                    <button
+                    <div
                       key={threadKey}
-                      type="button"
-                      onClick={() => openThread(shell.environmentId, shell.id)}
                       className={cn(
-                        "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left transition-colors",
-                        isCurrent
-                          ? "bg-card text-foreground ring-1 ring-border/70"
-                          : "text-foreground/90 hover:bg-accent/55",
+                        "flex flex-col rounded-lg border border-border bg-card px-2.5 py-2 transition-colors",
+                        isCurrent ? "ring-1 ring-border" : "hover:bg-accent/35",
                       )}
                     >
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span
-                            className={cn(
-                              "size-1.5 shrink-0 rounded-full",
-                              dotClassForTone(state.tone),
-                            )}
+                      <button
+                        type="button"
+                        onClick={() => openThread(shell.environmentId, shell.id)}
+                        className="flex w-full flex-col gap-0.5 text-left"
+                      >
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span
+                              className={cn(
+                                "size-1.5 shrink-0 rounded-full",
+                                dotClassForTone(state.tone),
+                              )}
+                            />
+                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                              {shell.title}
+                            </span>
+                          </div>
+                          <ElapsedLabel
+                            startedAt={
+                              state.startedAt ??
+                              shell.runtime?.activityStartedAt ??
+                              shell.latestRun?.startedAt
+                            }
                           />
-                          <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                            {shell.title}
+                        </div>
+                        {projectTitle || subagentCountLabel || remoteTag ? (
+                          <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
+                            {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
+                            {projectTitle && subagentCountLabel ? (
+                              <span aria-hidden="true" className="shrink-0 opacity-50">
+                                ·
+                              </span>
+                            ) : null}
+                            {subagentCountLabel ? (
+                              <span className="shrink-0">{subagentCountLabel}</span>
+                            ) : null}
+                            {remoteTag}
+                          </div>
+                        ) : null}
+                        {stepLabel ? (
+                          <span className="truncate pl-3.5 font-mono text-[11px] text-info-foreground/90">
+                            {stepLabel}
                           </span>
-                        </div>
-                        <ElapsedLabel
-                          startedAt={shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt}
-                        />
-                      </div>
-                      {projectTitle || remoteTag ? (
-                        <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
-                          {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
-                          {remoteTag}
+                        ) : null}
+                      </button>
+
+                      {activeChildren.length > 0 ? (
+                        <div className="mt-1.5 flex flex-col gap-1 border-t border-border/50 pt-1.5 pl-3.5">
+                          {activeChildren.map((child) => (
+                            <button
+                              key={`inline-sub:${child.environmentId}:${child.id}`}
+                              type="button"
+                              onClick={() => openThread(child.environmentId, child.id)}
+                              className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-accent/55"
+                            >
+                              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    "size-1.5 shrink-0 rounded-full",
+                                    dotClassForTone(child.tone),
+                                  )}
+                                />
+                                <span
+                                  className={cn(
+                                    "truncate text-xs font-medium text-foreground",
+                                    child.detail ? "max-w-[55%] shrink-0" : "min-w-0 flex-1",
+                                  )}
+                                >
+                                  {child.title}
+                                </span>
+                                {child.detail ? (
+                                  <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                                    · {child.detail}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <ArrowUpRightIcon className="size-3 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" />
+                            </button>
+                          ))}
                         </div>
                       ) : null}
-                      {childSummary ? (
-                        <span className="truncate pl-3.5 text-[11px] text-muted-foreground/85">
-                          {childSummary}
-                        </span>
-                      ) : null}
-                    </button>
+                    </div>
                   );
                 })}
 
-                {/* Optional expandable subagent list only when clicked */}
-                {subagentsExpanded && subagentThreads.length > 0 ? (
-                  <div className="mt-1 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-card/60 p-1.5">
-                    {subagentThreads.map(({ shell, state }) => {
+                {/* Overflow list only for subagents not already rendered inline under a working parent */}
+                {subagentsExpanded && orphanSubagentThreads.length > 0 ? (
+                  <div className="mt-0.5 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-card/60 p-1.5">
+                    {orphanSubagentThreads.map(({ shell, state }) => {
                       const displayTitle = formatSubagentDisplayTitle(shell.title);
                       return (
                         <button
@@ -1869,6 +1703,19 @@ export function CueBrainView(props: CueBrainViewProps) {
                 ) : null}
               </div>
             </section>
+          ) : null}
+
+          {/* Dedicated Merge & Deploy Queue widget (auto-hides when empty) */}
+          {widgets.deployQueue ? (
+            <SidebarDeployQueueSection
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              summary={deployQueueSummary}
+              deployStatus={deployStatus}
+              onOpenThread={openThread}
+              onDismissRelease={dismissRelease}
+              onDismissReadyDeploy={() => setDismissedDeployKey(deployNudgeKey)}
+            />
           ) : null}
 
           {/* Recent threads list with subtle hover Deploy / Settle */}

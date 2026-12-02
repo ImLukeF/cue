@@ -71,18 +71,35 @@ const { useProductPanelSurfacePaletteItems } = await import("./useProductPanelSu
 const { SidebarProvider } = await import("../components/ui/sidebar");
 
 // The Cue product, with or without the Tasks feature composed in.
-const product = vi.hoisted(() => ({ tasks: true }));
+const product = vi.hoisted(() => ({
+  tasks: true,
+  bots: [] as Array<{
+    readonly id: string;
+    readonly label: string;
+    readonly threadId: import("@t3tools/contracts").ThreadId;
+  }>,
+}));
 vi.mock("./productEntry", async () => {
   const { composeExperimentalWebFeatures } = await import("./WebProduct");
   const { TASKS_WEB_FEATURE } = await import("@t3tools/tasks-web/feature");
-  const { CUE_PRODUCT_FLAGS, CUE_PRODUCT_SURFACES } =
-    await import("@t3tools/shared/productFlags");
+  const { CUE_PRODUCT_FLAGS, CUE_PRODUCT_SURFACES } = await import("@t3tools/shared/productFlags");
   const options = { flags: CUE_PRODUCT_FLAGS, surfaces: CUE_PRODUCT_SURFACES };
-  const withTasks = composeExperimentalWebFeatures([TASKS_WEB_FEATURE], options);
+  const withTasks = composeExperimentalWebFeatures(
+    [
+      {
+        ...TASKS_WEB_FEATURE,
+        useRightPanelThreadLaunchers: () => product.bots,
+      },
+    ],
+    options,
+  );
   const core = composeExperimentalWebFeatures([], options);
   return {
     WEB_PRODUCT: {
       ...withTasks,
+      get features() {
+        return (product.tasks ? withTasks : core).features;
+      },
       get rightPanelSurfaces() {
         return (product.tasks ? withTasks : core).rightPanelSurfaces;
       },
@@ -191,6 +208,7 @@ vi.mock("../../../../packages/tasks-web/src/environmentApi.ts", async () => {
   const { resolveTasksWebAccess } = await import("@t3tools/tasks-web/rpc");
   return {
     readTasksWebAccess: () => resolveTasksWebAccess({ availability: "enabled" }),
+    useTasksWebAccess: () => resolveTasksWebAccess({ availability: "enabled" }),
     readTasksWebClient: () => tasksServer.client,
     readPlannerAvailability: () => "enabled",
     usePlannerAvailability: (environmentId: string | null) =>
@@ -268,6 +286,7 @@ afterEach(() => {
   root = null;
   container = null;
   product.tasks = true;
+  product.bots = [];
   window.localStorage.clear();
   tasksServer.pageInputs.length = 0;
   tasksServer.second.on = false;
@@ -287,6 +306,7 @@ const tasksSurface = {
 function renderPanel(
   surfaces: ComponentProps<typeof RightPanelTabs>["surfaces"],
   onAddFeatureSurface: ((featureSurfaceId: string) => void) | undefined,
+  overrides: Partial<ComponentProps<typeof RightPanelTabs>> = {},
 ) {
   container = document.createElement("div");
   document.body.append(container);
@@ -333,11 +353,31 @@ function renderPanel(
         pullRequestAvailable
         pullRequestsAvailable
         deviceAvailable
+        {...overrides}
       >
         <div>content</div>
       </RightPanelTabs>,
     ),
   );
+}
+
+async function openAddSurfaceMenu() {
+  const trigger = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Add panel surface"]',
+  );
+  await act(async () => {
+    trigger!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    trigger!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    trigger!.click();
+  });
+}
+
+async function openSubmenu(trigger: Element) {
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    (trigger as HTMLElement).click();
+  });
 }
 
 function renderSettings() {
@@ -360,53 +400,156 @@ function pressKey(target: EventTarget, key: string) {
 }
 
 describe("the Tasks surface in the right panel", () => {
-  it("lists Tasks and its four views after core's surfaces in the launcher, and K opens Tasks", () => {
+  it("lists Cue, Grok Bot, and the four task views after core's surfaces in the launcher, and K opens Cue", () => {
     const onAddFeatureSurface = vi.fn();
     renderPanel([], onAddFeatureSurface);
 
-    expect(launcherKeys()).toBe("BTFDMKYWAR");
-    expect(document.querySelector("[data-surface-launcher-keys]")?.textContent).toContain("Tasks");
+    expect(launcherKeys()).toBe("BTFDPLMKIYWAR");
+    expect(document.querySelector("[data-surface-launcher-keys]")?.textContent).toContain("Cue");
 
     pressKey(document.body, "k");
     expect(onAddFeatureSurface).toHaveBeenCalledExactlyOnceWith("tasks");
   });
 
-  it("offers Tasks and its four views last in the + menu, where K opens Tasks too", async () => {
+  it("organizes the + menu into four groups with a Tasks & Automations submenu, and keeps shortcuts working", async () => {
     const onAddFeatureSurface = vi.fn();
-    renderPanel([previewSurface], onAddFeatureSurface);
-
-    const trigger = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Add panel surface"]',
-    );
-    await act(async () => {
-      trigger!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
-      trigger!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-      trigger!.click();
+    renderPanel([previewSurface], onAddFeatureSurface, {
+      onAddSideChat: () => undefined,
+      sideChatAvailable: true,
     });
 
-    const items = [...document.querySelectorAll('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual([
+    await openAddSurfaceMenu();
+
+    const groupLabels = [...document.querySelectorAll('[data-slot="menu-label"]')].map(
+      (label) => label.textContent,
+    );
+    expect(groupLabels).toEqual(["Workspace", "Monitor & Chat", "Bots", "Planning"]);
+    expect(document.querySelectorAll('[data-slot="menu-separator"]')).toHaveLength(3);
+
+    const topLevelItems = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(topLevelItems.map((item) => item.textContent)).toEqual([
       "BrowserB",
       "TerminalT",
       "FilesF",
       "DiffD",
       "DeviceM",
-      "TasksK",
-      "My tasksY",
-      "Worker tasksW",
-      "AutomationsA",
-      "My routinesR",
+      "Pull requestP",
+      "Linked itemsL",
+      "CueK",
+      "Side chatS",
+      "Grok BotI",
+      "Tasks & Automations",
     ]);
 
-    pressKey(items[0]!, "k");
-    expect(onAddFeatureSurface).toHaveBeenCalledExactlyOnceWith("tasks");
+    // Shortcuts for top-level and submenu planning items work directly from the open + menu.
+    pressKey(topLevelItems[0]!, "k");
+    expect(onAddFeatureSurface).toHaveBeenLastCalledWith("tasks");
+
+    await openAddSurfaceMenu();
+    pressKey(document.querySelector('[role="menuitem"]')!, "y");
+    expect(onAddFeatureSurface).toHaveBeenLastCalledWith("tasks.mine");
+
+    // Opening the Tasks & Automations submenu reveals all four views with their shortcuts.
+    for (const [label, surfaceId] of [
+      ["My tasksY", "tasks.mine"],
+      ["Worker tasksW", "tasks.workers"],
+      ["AutomationsA", "tasks.automations"],
+      ["My routinesR", "tasks.routines"],
+    ] as const) {
+      await openAddSurfaceMenu();
+      const tasksSubmenuTrigger = [...document.querySelectorAll('[role="menuitem"]')].find(
+        (item) => item.textContent === "Tasks & Automations",
+      )!;
+      await openSubmenu(tasksSubmenuTrigger);
+
+      const subPopup = document.querySelector('[data-slot="menu-sub-content"]');
+      const subItems = [...subPopup!.querySelectorAll('[role="menuitem"]')];
+      expect(subItems.map((item) => item.textContent)).toEqual([
+        "My tasksY",
+        "Worker tasksW",
+        "AutomationsA",
+        "My routinesR",
+      ]);
+
+      const choice = subItems.find((item) => item.textContent === label)!;
+      await act(async () => {
+        (choice as HTMLElement).click();
+      });
+      expect(onAddFeatureSurface).toHaveBeenLastCalledWith(surfaceId);
+    }
+
+    // Shortcuts also work while focus is inside the open Tasks & Automations submenu.
+    await openAddSurfaceMenu();
+    const tasksSubmenuTrigger = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent === "Tasks & Automations",
+    )!;
+    await openSubmenu(tasksSubmenuTrigger);
+    const subItem = document.querySelector('[data-slot="menu-sub-content"] [role="menuitem"]')!;
+    pressKey(subItem, "w");
+    expect(onAddFeatureSurface).toHaveBeenLastCalledWith("tasks.workers");
   });
 
-  it("titles the open surface's tab Tasks", () => {
+  it("omits unavailable Pull request and Linked items and nests user bots inside a counted Bots submenu", async () => {
+    const onOpenThreadTab = vi.fn();
+    product.bots = [
+      { id: "bot-1", label: "Reviewer", threadId: "thread-bot-1" as never },
+      { id: "bot-2", label: "Deployer", threadId: "thread-bot-2" as never },
+    ];
+    renderPanel([previewSurface], vi.fn(), {
+      pullRequestAvailable: false,
+      pullRequestsAvailable: false,
+      onOpenThreadTab,
+    });
+
+    await openAddSurfaceMenu();
+
+    const topLevelItems = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(topLevelItems.map((item) => item.textContent)).toEqual([
+      "BrowserB",
+      "TerminalT",
+      "FilesF",
+      "DiffD",
+      "DeviceM",
+      "CueK",
+      "Grok BotI",
+      "Bots2",
+      "Tasks & Automations",
+    ]);
+
+    const botsTrigger = topLevelItems.find((item) => item.textContent === "Bots2")!;
+    await openSubmenu(botsTrigger);
+
+    const subPopup = document.querySelector('[data-slot="menu-sub-content"]');
+    const botItems = [...subPopup!.querySelectorAll('[role="menuitem"]')];
+    expect(botItems.map((item) => item.textContent)).toEqual(["Reviewer", "Deployer"]);
+
+    await act(async () => {
+      (botItems[1] as HTMLElement).click();
+    });
+    expect(onOpenThreadTab).toHaveBeenCalledExactlyOnceWith("thread-bot-2");
+  });
+
+  it("omits empty groups and separators when no feature surfaces or bots are available", async () => {
+    product.tasks = false;
+    renderPanel([previewSurface], undefined, {
+      pullRequestAvailable: false,
+      pullRequestsAvailable: false,
+    });
+
+    await openAddSurfaceMenu();
+
+    const groupLabels = [...document.querySelectorAll('[data-slot="menu-label"]')].map(
+      (label) => label.textContent,
+    );
+    expect(groupLabels).toEqual(["Workspace"]);
+    expect(document.querySelectorAll('[data-slot="menu-separator"]')).toHaveLength(0);
+  });
+
+  it("titles the open surface's tab Cue", () => {
     renderPanel([tasksSurface], vi.fn());
     const tabBar = document.querySelector("[data-right-panel-tab-list]");
-    expect(tabBar?.textContent).toContain("Tasks");
-    expect(document.querySelector('[aria-label="Close Tasks"]')).not.toBeNull();
+    expect(tabBar?.textContent).toContain("Cue");
+    expect(document.querySelector('[aria-label="Close Cue"]')).not.toBeNull();
   });
 
   it("leaves the entries switched off in Settings out of the panel menu and the palette", () => {
@@ -435,17 +578,19 @@ describe("the Tasks surface in the right panel", () => {
     const panelSwitch = (label: string) =>
       document.querySelector<HTMLElement>(`[aria-label="Show ${label} in the panel menu"]`)!;
     expect(paletteTitles()).toEqual([
-      "Open Tasks in the panel",
+      "Open Cue in the panel",
+      "Open Grok Bot in the panel",
       "Open My tasks in the panel",
       "Open Worker tasks in the panel",
       "Open Automations in the panel",
       "Open My routines in the panel",
     ]);
 
-    act(() => panelSwitch("Tasks").click());
+    act(() => panelSwitch("Cue").click());
     act(() => panelSwitch("My routines").click());
-    expect(panelSwitch("Tasks").getAttribute("aria-checked")).toBe("false");
+    expect(panelSwitch("Cue").getAttribute("aria-checked")).toBe("false");
     expect(paletteTitles()).toEqual([
+      "Open Grok Bot in the panel",
       "Open My tasks in the panel",
       "Open Worker tasks in the panel",
       "Open Automations in the panel",
@@ -455,7 +600,7 @@ describe("the Tasks surface in the right panel", () => {
 
     const onAddFeatureSurface = vi.fn();
     renderPanel([], onAddFeatureSurface);
-    expect(launcherKeys()).toBe("BTFDMYWA");
+    expect(launcherKeys()).toBe("BTFDPLMIYWA");
     pressKey(document.body, "k");
     pressKey(document.body, "r");
     expect(onAddFeatureSurface).not.toHaveBeenCalled();
@@ -464,23 +609,23 @@ describe("the Tasks surface in the right panel", () => {
 
     // Switched back on, an entry returns.
     renderSettings();
-    act(() => panelSwitch("Tasks").click());
+    act(() => panelSwitch("Cue").click());
     act(() => root?.unmount());
     container.remove();
     renderPanel([], onAddFeatureSurface);
-    expect(launcherKeys()).toBe("BTFDMKYWA");
+    expect(launcherKeys()).toBe("BTFDPLMKIYWA");
   });
 
   it("leaves Tasks out of a build without the feature and of panels not beside a thread", () => {
     product.tasks = false;
     renderPanel([], vi.fn());
-    expect(launcherKeys()).toBe("BTFDM");
+    expect(launcherKeys()).toBe("BTFDPLM");
     act(() => root?.unmount());
     container?.remove();
 
     product.tasks = true;
     renderPanel([], undefined);
-    expect(launcherKeys()).toBe("BTFDM");
+    expect(launcherKeys()).toBe("BTFDPLM");
   });
 });
 
@@ -519,7 +664,7 @@ describe("the Tasks surface's content", () => {
     document.querySelector(`[data-tasks-floating-actions] ${selector}`);
 
   it("lists the planner's routines in every project, not only the thread's", async () => {
-    renderTasks({ "tasks.view": "planner", "tasks.planner.kind": "routine" });
+    renderTasks({}, "tasks.routines");
 
     await vi.waitFor(() => expect(shows("Health routine")).toBe(true), { timeout: 5000 });
     expect(shows("Life OS routine")).toBe(true);
@@ -534,7 +679,7 @@ describe("the Tasks surface's content", () => {
       .spyOn(window.HTMLElement.prototype, "getBoundingClientRect")
       .mockReturnValue({ width: 1250 } as DOMRect);
     try {
-      renderTasks({ "tasks.view": "planner" });
+      renderTasks({}, "tasks.mine");
       await vi.waitFor(() => expect(listBesideWeek()).not.toBeNull(), { timeout: 5000 });
       expect(stacked()).toBeNull();
 
@@ -548,7 +693,7 @@ describe("the Tasks surface's content", () => {
       container?.remove();
 
       measure.mockReturnValue({ width: 400 } as DOMRect);
-      renderTasks({ "tasks.view": "planner" });
+      renderTasks({}, "tasks.mine");
       await vi.waitFor(() => expect(stacked()).not.toBeNull(), { timeout: 5000 });
       expect(listBesideWeek()).toBeNull();
     } finally {
@@ -614,14 +759,14 @@ describe("the Tasks surface's content", () => {
     expect(shows("Life OS task")).toBe(false);
   });
 
-  it("filters the table by the page's project, not the thread's", async () => {
-    renderTasks({ "tasks.view": "table" });
+  it("filters the table by the panel's project filter, not the thread's", async () => {
+    renderTasks({}, "tasks.workers");
     await vi.waitFor(() => expect(shows("Health task")).toBe(true), { timeout: 5000 });
     expect(shows("Life OS task")).toBe(true);
     act(() => root?.unmount());
     container?.remove();
 
-    renderTasks({ "tasks.view": "table", "cue:pages:project": "health" });
+    renderTasks({ "cue:pages:project:panel.workers": "health" }, "tasks.workers");
     await vi.waitFor(() => expect(shows("Health task")).toBe(true), { timeout: 5000 });
     expect(shows("Life OS task")).toBe(false);
   });

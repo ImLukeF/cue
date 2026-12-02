@@ -51,14 +51,15 @@ import {
   FileDiff,
   Files,
   Globe2,
+  ListTodoIcon,
   MessagesSquare,
-  Bot as BotGlyph,
   Plus,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
 } from "lucide-react";
 import {
+  Fragment,
   type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -85,8 +86,13 @@ import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
+  MenuItemDetail,
+  MenuItemLabel,
   MenuPopup,
+  MenuSeparator,
   MenuShortcut,
   MenuSub,
   MenuSubPopup,
@@ -239,6 +245,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
 } as const;
 
 interface FeatureSurfaceAction {
+  readonly id: string;
   readonly label: string;
   readonly icon: ComponentType<{ readonly className?: string }>;
   readonly shortcut: string;
@@ -257,8 +264,9 @@ function threadLauncherActions(
 ): FeatureSurfaceAction[] {
   if (!onOpen) return [];
   return launchers.map((launcher, index) => ({
+    id: launcher.id,
     label: launcher.label,
-    icon: BotGlyph,
+    icon: Bot,
     shortcut: THREAD_LAUNCHER_SHORTCUTS[index] ?? "",
     available: true,
     disabledReason: "",
@@ -274,6 +282,7 @@ function featureSurfaceActions(
 ): FeatureSurfaceAction[] {
   if (!onAdd) return [];
   return surfaces.map((surface) => ({
+    id: surface.id,
     label: translate(surface.label),
     icon: surface.icon,
     shortcut: surface.shortcut,
@@ -369,7 +378,7 @@ function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement })
 function SurfaceMenuItem(props: {
   available: boolean;
   disabledReason?: string;
-  shortcut: string;
+  shortcut?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -378,10 +387,10 @@ function SurfaceMenuItem(props: {
       className={!props.available ? "data-disabled:pointer-events-auto" : undefined}
       onClick={props.onClick}
       disabled={!props.available}
-      aria-keyshortcuts={props.shortcut}
+      aria-keyshortcuts={props.shortcut || undefined}
     >
       {props.children}
-      <MenuShortcut>{props.shortcut}</MenuShortcut>
+      {props.shortcut ? <MenuShortcut>{props.shortcut}</MenuShortcut> : null}
     </MenuItem>
   );
   if (props.available || !props.disabledReason) return item;
@@ -1231,15 +1240,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   };
 
   const threadLaunchers = useProductRightPanelThreadLaunchers(props.environmentId);
-  const featureActions = [
-    ...featureSurfaceActions(
-      useShownProductRightPanelSurfaces(),
-      props.onAddFeatureSurface,
-      messages,
-    ),
-    ...threadLauncherActions(threadLaunchers, props.onOpenThreadTab),
-  ];
-  const coreAddSurfaceActions = withoutHiddenProductSurfaces([
+  const shownFeatureSurfaces = featureSurfaceActions(
+    useShownProductRightPanelSurfaces(),
+    props.onAddFeatureSurface,
+    messages,
+  );
+  const botLauncherActions = threadLauncherActions(threadLaunchers, props.onOpenThreadTab);
+  const featureActions = [...shownFeatureSurfaces, ...botLauncherActions];
+  const workspaceCoreActions = withoutHiddenProductSurfaces([
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -1273,22 +1281,6 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       onClick: props.onAddDiff,
     },
     {
-      label: msg("Pull request"),
-      icon: PullRequestGlyph.pullRequest,
-      shortcut: "P",
-      available: props.pullRequestAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
-      onClick: props.onAddPullRequest,
-    },
-    {
-      label: msg("Linked items"),
-      icon: PullRequestGlyph.link,
-      shortcut: "L",
-      available: props.pullRequestsAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
-      onClick: props.onAddPullRequests,
-    },
-    {
       label: msg("Device"),
       icon: Smartphone,
       shortcut: "M",
@@ -1296,22 +1288,55 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddSideChat
+    ...(props.pullRequestAvailable
       ? [
           {
-            label: msg("Side chat"),
-            icon: MessagesSquare,
-            shortcut: "S",
-            available: props.sideChatAvailable === true && !props.sideChatDisabledReason,
-            disabledReason:
-              props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.sideChat),
-            onClick: props.onAddSideChat,
+            label: msg("Pull request"),
+            icon: PullRequestGlyph.pullRequest,
+            shortcut: "P",
+            available: true as const,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
+            onClick: props.onAddPullRequest,
+          },
+        ]
+      : []),
+    ...(props.pullRequestsAvailable
+      ? [
+          {
+            label: msg("Linked items"),
+            icon: PullRequestGlyph.link,
+            shortcut: "L",
+            available: true as const,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
+            onClick: props.onAddPullRequests,
           },
         ]
       : []),
   ] as const);
-  const addSurfaceActions = [...coreAddSurfaceActions, ...featureActions];
-  const canAddSurface = addSurfaceActions.some((action) => action.available);
+  const sideChatAction = props.onAddSideChat
+    ? {
+        label: msg("Side chat"),
+        icon: MessagesSquare,
+        shortcut: "S",
+        available: props.sideChatAvailable === true && !props.sideChatDisabledReason,
+        disabledReason: props.sideChatDisabledReason ?? messages(SURFACE_DISABLED_REASONS.sideChat),
+        onClick: props.onAddSideChat,
+      }
+    : null;
+  const cueAction = shownFeatureSurfaces.find((action) => action.id === "tasks") ?? null;
+  const grokBotAction = shownFeatureSurfaces.find((action) => action.id === "grok-bot") ?? null;
+  const planningActions = shownFeatureSurfaces.filter((action) => action.id.startsWith("tasks."));
+  const otherFeatureActions = shownFeatureSurfaces.filter(
+    (action) =>
+      action.id !== "tasks" && action.id !== "grok-bot" && !action.id.startsWith("tasks."),
+  );
+  const addSurfaceShortcutActions = [
+    ...workspaceCoreActions,
+    ...(sideChatAction ? [sideChatAction] : []),
+    ...shownFeatureSurfaces,
+  ];
+  const canAddSurface =
+    addSurfaceShortcutActions.some((action) => action.available) || botLauncherActions.length > 0;
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
 
@@ -1350,13 +1375,148 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   }, [props.open, canAddSurface]);
 
   const handleAddSurfaceMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const action = surfaceShortcutActionForKey(addSurfaceActions, event.nativeEvent);
+    const action = surfaceShortcutActionForKey(addSurfaceShortcutActions, event.nativeEvent);
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
     setAddSurfaceMenuOpen(false);
     action.onClick();
   };
+
+  const renderCoreMenuAction = (
+    action: (typeof workspaceCoreActions)[number] | NonNullable<typeof sideChatAction>,
+  ) => {
+    const Icon = action.icon;
+    if (action.label === "Browser" && action.available) {
+      return (
+        <MenuSub key={action.label}>
+          <MenuSubTrigger
+            className="[&>svg:last-child]:ms-0"
+            aria-keyshortcuts={action.shortcut}
+            onClick={(event) => {
+              const pointerType =
+                "pointerType" in event.nativeEvent &&
+                typeof event.nativeEvent.pointerType === "string"
+                  ? event.nativeEvent.pointerType
+                  : undefined;
+              if (!shouldOpenDefaultBrowserProfileFromMenuClick(pointerType)) return;
+              setAddSurfaceMenuOpen(false);
+              action.onClick();
+            }}
+          >
+            <Icon />
+            {messages(action.label)}
+            <MenuShortcut>{action.shortcut}</MenuShortcut>
+          </MenuSubTrigger>
+          <MenuSubPopup className="max-w-56">
+            {browserProfiles.map((profile) => (
+              <MenuItem key={profile.id} onClick={() => props.onAddBrowserInProfile(profile.id)}>
+                <span className="min-w-0 truncate">{profile.name}</span>
+              </MenuItem>
+            ))}
+          </MenuSubPopup>
+        </MenuSub>
+      );
+    }
+    return (
+      <SurfaceMenuItem
+        key={action.label}
+        available={action.available}
+        disabledReason={action.disabledReason}
+        shortcut={action.shortcut}
+        onClick={action.onClick}
+      >
+        <Icon />
+        {messages(action.label)}
+      </SurfaceMenuItem>
+    );
+  };
+
+  const renderFeatureMenuAction = (action: FeatureSurfaceAction) => {
+    const Icon = action.icon;
+    return (
+      <SurfaceMenuItem
+        key={action.id}
+        available={action.available}
+        disabledReason={action.disabledReason}
+        shortcut={action.shortcut}
+        onClick={action.onClick}
+      >
+        <Icon />
+        {action.label}
+      </SurfaceMenuItem>
+    );
+  };
+
+  const addSurfaceMenuGroups = [
+    workspaceCoreActions.length > 0
+      ? {
+          id: "workspace",
+          label: gt("Workspace"),
+          content: workspaceCoreActions.map(renderCoreMenuAction),
+        }
+      : null,
+    cueAction || sideChatAction
+      ? {
+          id: "monitor-chat",
+          label: gt("Monitor & Chat"),
+          content: (
+            <>
+              {cueAction ? renderFeatureMenuAction(cueAction) : null}
+              {sideChatAction ? renderCoreMenuAction(sideChatAction) : null}
+            </>
+          ),
+        }
+      : null,
+    grokBotAction || botLauncherActions.length > 0
+      ? {
+          id: "bots",
+          label: gt("Bots"),
+          content: (
+            <>
+              {grokBotAction ? renderFeatureMenuAction(grokBotAction) : null}
+              {botLauncherActions.length > 0 ? (
+                <MenuSub>
+                  <MenuSubTrigger className="[&>svg:last-child]:ms-0">
+                    <Bot />
+                    {gt("Bots")}
+                    <MenuItemDetail>{botLauncherActions.length}</MenuItemDetail>
+                  </MenuSubTrigger>
+                  <MenuSubPopup className="max-w-56">
+                    {botLauncherActions.map((bot) => (
+                      <MenuItem key={bot.id} onClick={bot.onClick}>
+                        <Bot />
+                        <MenuItemLabel>{bot.label}</MenuItemLabel>
+                      </MenuItem>
+                    ))}
+                  </MenuSubPopup>
+                </MenuSub>
+              ) : null}
+            </>
+          ),
+        }
+      : null,
+    planningActions.length > 0 || otherFeatureActions.length > 0
+      ? {
+          id: "planning",
+          label: gt("Planning"),
+          content: (
+            <>
+              {planningActions.length > 0 ? (
+                <MenuSub>
+                  <MenuSubTrigger>
+                    <ListTodoIcon />
+                    {gt("Tasks & Automations")}
+                  </MenuSubTrigger>
+                  <MenuSubPopup>{planningActions.map(renderFeatureMenuAction)}</MenuSubPopup>
+                </MenuSub>
+              ) : null}
+              {otherFeatureActions.map(renderFeatureMenuAction)}
+            </>
+          ),
+        }
+      : null,
+  ].filter((group) => group !== null);
 
   const handleTabContextMenu = async (event: ReactMouseEvent, surface: RightPanelSurface) => {
     event.preventDefault();
@@ -1645,56 +1805,15 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                   sideOffset={6}
                   onKeyDownCapture={handleAddSurfaceMenuKeyDown}
                 >
-                  {addSurfaceActions.map((action) => {
-                    const Icon = action.icon;
-                    if (action.label === "Browser" && action.available) {
-                      return (
-                        <MenuSub key={action.label}>
-                          <MenuSubTrigger
-                            className="[&>svg:last-child]:ms-0"
-                            aria-keyshortcuts={action.shortcut}
-                            onClick={(event) => {
-                              const pointerType =
-                                "pointerType" in event.nativeEvent &&
-                                typeof event.nativeEvent.pointerType === "string"
-                                  ? event.nativeEvent.pointerType
-                                  : undefined;
-                              if (!shouldOpenDefaultBrowserProfileFromMenuClick(pointerType))
-                                return;
-                              setAddSurfaceMenuOpen(false);
-                              action.onClick();
-                            }}
-                          >
-                            <Icon />
-                            {messages(action.label)}
-                            <MenuShortcut>{action.shortcut}</MenuShortcut>
-                          </MenuSubTrigger>
-                          <MenuSubPopup className="max-w-56">
-                            {browserProfiles.map((profile) => (
-                              <MenuItem
-                                key={profile.id}
-                                onClick={() => props.onAddBrowserInProfile(profile.id)}
-                              >
-                                <span className="min-w-0 truncate">{profile.name}</span>
-                              </MenuItem>
-                            ))}
-                          </MenuSubPopup>
-                        </MenuSub>
-                      );
-                    }
-                    return (
-                      <SurfaceMenuItem
-                        key={action.label}
-                        available={action.available}
-                        disabledReason={action.disabledReason}
-                        shortcut={action.shortcut}
-                        onClick={action.onClick}
-                      >
-                        <Icon />
-                        {messages(action.label)}
-                      </SurfaceMenuItem>
-                    );
-                  })}
+                  {addSurfaceMenuGroups.map((group, index) => (
+                    <Fragment key={group.id}>
+                      {index > 0 ? <MenuSeparator /> : null}
+                      <MenuGroup>
+                        <MenuGroupLabel>{group.label}</MenuGroupLabel>
+                        {group.content}
+                      </MenuGroup>
+                    </Fragment>
+                  ))}
                 </MenuPopup>
               </Menu>
             ) : null}
