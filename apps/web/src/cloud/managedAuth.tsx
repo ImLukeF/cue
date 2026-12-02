@@ -8,6 +8,7 @@ import {
   reportAtomCommandResult,
   runAtomCommand,
   settleAsyncResult,
+  settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
+import { forgetWebPushDevice } from "./webPush";
 
 export function deactivateManagedRelayAuthentication(): void {
   setManagedRelaySession(appAtomRegistry, null);
@@ -41,17 +43,20 @@ function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
 
 // A failed route removal fails the switch, so the next account never activates over the old routes.
 async function cleanUpManagedRelayAccount(): Promise<void> {
-  const [removal, tokenReset] = await Promise.all([
+  const [removal, pushForget, tokenReset] = await Promise.all([
     runAtomCommand(appAtomRegistry, environmentCatalog.removeRelayEnvironments, undefined, {
       reportFailure: false,
       reportDefect: false,
     }),
+    // The previous account's alerts must stop on this device.
+    settlePromise(forgetWebPushDevice),
     settleAsyncResult(() =>
       runtime.runPromiseExit(
         ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
       ),
     ),
   ]);
+  reportAtomCommandResult(pushForget, { label: "cloud account cleanup" });
   reportAtomCommandResult(tokenReset, { label: "cloud account cleanup" });
   if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
 }

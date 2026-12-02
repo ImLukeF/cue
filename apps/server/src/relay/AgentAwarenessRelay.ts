@@ -49,6 +49,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
+import { observeRelayResponseDate, RelayClock } from "../cloud/RelayClock.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -224,7 +225,11 @@ function sanitizeRelayAgentActivityState(
 }
 
 function relayEnvironmentClient(token: string) {
-  return HttpClient.mapRequest(HttpClientRequest.setHeader("authorization", `Bearer ${token}`));
+  return (client: HttpClient.HttpClient) =>
+    client.pipe(
+      HttpClient.mapRequest(HttpClientRequest.setHeader("authorization", `Bearer ${token}`)),
+      HttpClient.tap(observeRelayResponseDate),
+    );
 }
 
 function deliveryStats(
@@ -273,7 +278,7 @@ const makePublishProof = Effect.fn("makePublishProof")(function* (input: {
   readonly state: RelayAgentActivityState | null;
   readonly jti: string;
 }) {
-  const now = yield* DateTime.now;
+  const now = yield* (yield* RelayClock).now;
   const expiresAt = DateTime.add(now, { minutes: 5 });
   const payload = {
     iss: `t3-env:${input.environmentId}`,
@@ -962,11 +967,13 @@ export const make = Effect.gen(function* () {
       switch (startupState) {
         case "waiting-for-link":
           yield* Effect.logInfo(
-            "agent activity publishing standby; waiting for T3 Connect link reconciliation",
+            "agent activity publishing standby; waiting for Cue Connect link reconciliation",
           );
           break;
         case "disabled":
-          yield* Effect.logInfo("agent activity publishing disabled by T3 Connect configuration");
+          yield* Effect.logInfo(
+            "agent activity publishing disabled by Cue Connect configuration",
+          );
           break;
         case "enabled":
           yield* Effect.logInfo("agent activity publishing enabled", {

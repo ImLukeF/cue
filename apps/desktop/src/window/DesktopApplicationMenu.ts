@@ -84,7 +84,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("You're up to date!")),
-      message: m(msg("T3 Code {version} is currently the newest version available."), {
+      message: m(msg("Cue {version} is currently the newest version available."), {
         version: updateState.currentVersion,
       }),
       buttons: [m(msg("OK"))],
@@ -95,9 +95,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update available")),
       message:
         updateState.availableVersion === null
-          ? m(msg("A new version of T3 Code is available."))
-          : m(msg("T3 Code {version} is available."), { version: updateState.availableVersion }),
-      detail: m(msg("You're running T3 Code {version}."), {
+          ? m(msg("A new version of Cue is available."))
+          : m(msg("Cue {version} is available."), {
+              version: updateState.availableVersion,
+            }),
+      detail: m(msg("You're running Cue {version}."), {
         version: updateState.currentVersion,
       }),
       buttons: [
@@ -114,8 +116,8 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update downloading")),
       message:
         updateState.availableVersion === null
-          ? m(msg("A new version of T3 Code is already downloading."))
-          : m(msg("T3 Code {version} is already downloading."), {
+          ? m(msg("A new version of Cue is already downloading."))
+          : m(msg("Cue {version} is already downloading."), {
               version: updateState.availableVersion,
             }),
       buttons: [m(msg("OK"))],
@@ -127,9 +129,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update ready")),
       message:
         version === null
-          ? m(msg("A new version of T3 Code is ready to install."))
-          : m(msg("T3 Code {version} is ready to install."), { version }),
-      detail: m(msg("T3 Code will restart to install it. Any running tasks will be interrupted.")),
+          ? m(msg("A new version of Cue is ready to install."))
+          : m(msg("Cue {version} is ready to install."), { version }),
+      detail: m(
+        msg("Cue will restart to install it. Any running tasks will be interrupted."),
+      ),
       buttons: [m(msg("Restart", { $context: "button, restarts the app" })), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -230,6 +234,15 @@ export const make = Effect.gen(function* () {
       }
       runMenuEffect("paste-as-text", dispatchMenuAction("paste-as-text"));
     };
+    // The renderer owns the sidebar.toggle keybinding; the accelerator here is only its label.
+    const toggleSidebarClick = (
+      _item: Electron.MenuItem,
+      _window: Electron.BaseWindow | undefined,
+      event: Electron.KeyboardEvent,
+    ) => {
+      if (event.triggeredByAccelerator === true) return;
+      runMenuEffect("sidebar.toggle", dispatchMenuAction("sidebar.toggle"));
+    };
     const zoomClick = (direction: DesktopWindow.MainWindowZoomDirection) => () => {
       runMenuEffect(`zoom-${direction}`, zoomMainWindow(direction));
     };
@@ -240,9 +253,9 @@ export const make = Effect.gen(function* () {
 
     if (environment.platform === "darwin") {
       template.push({
-        label: environment.displayName,
+        label: environment.menuBarName,
         submenu: [
-          { role: "about", label: m(msg("About {appName}"), { appName: environment.displayName }) },
+          { role: "about", label: m(msg("About {appName}"), { appName: environment.menuBarName }) },
           {
             label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
@@ -256,14 +269,14 @@ export const make = Effect.gen(function* () {
           { type: "separator" },
           { role: "services", label: m(msg("Services", { $context: "macOS app menu item" })) },
           { type: "separator" },
-          { role: "hide", label: m(msg("Hide {appName}"), { appName: environment.displayName }) },
+          { role: "hide", label: m(msg("Hide {appName}"), { appName: environment.menuBarName }) },
           { role: "hideOthers", label: m(msg("Hide Others")) },
           {
             role: "unhide",
             label: m(msg("Show All", { $context: "macOS app menu item, shows hidden apps" })),
           },
           { type: "separator" },
-          { role: "quit", label: m(msg("Quit {appName}"), { appName: environment.displayName }) },
+          { role: "quit", label: m(msg("Quit {appName}"), { appName: environment.menuBarName }) },
         ],
       });
     }
@@ -339,6 +352,8 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg("View", { $context: "menu bar title" })),
         submenu: [
+          { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", click: toggleSidebarClick },
+          { type: "separator" },
           /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
           {
             label: m(msg("Reload")),
@@ -394,8 +409,13 @@ export const make = Effect.gen(function* () {
             visible: false,
             click: zoomClick("out"),
           },
-          { type: "separator" },
-          { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },
+          // macOS adds its own full screen item to any menu titled View.
+          ...(environment.platform === "darwin"
+            ? []
+            : [
+                { type: "separator" as const },
+                { role: "togglefullscreen" as const, label: m(msg("Toggle Full Screen")) },
+              ]),
         ],
       },
       {

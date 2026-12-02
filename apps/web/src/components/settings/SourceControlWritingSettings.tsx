@@ -45,6 +45,7 @@ import {
 } from "./settingsLayout";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { useSearchableSetting } from "./settingsSearch";
+import { isProductFeatureShown } from "../../product/productFlags";
 
 const MODE_OPTIONS: Record<SourceControlWritingStyleMode, { label: string; description: string }> =
   {
@@ -327,6 +328,7 @@ export function SourceControlWritingSettingsSection() {
       <SettingsRow
         serverScoped
         settingKeys={["reviewGuidesEnabled"]}
+        hidden={!isProductFeatureShown("pullRequests")}
         mixed={mixedReviewGuidesEnabled}
         {...setting("review-guides")}
         description={gt(
@@ -342,7 +344,8 @@ export function SourceControlWritingSettingsSection() {
         }
       />
 
-      {settings.reviewGuidesEnabled || mixedReviewGuidesEnabled ? (
+      {isProductFeatureShown("pullRequests") &&
+      (settings.reviewGuidesEnabled || mixedReviewGuidesEnabled) ? (
         <>
           <SettingsRow
             serverScoped
@@ -396,6 +399,7 @@ export function SourceControlWritingSettingsSection() {
                   reviewGuideInstanceEntry ? (
                     <TraitsPicker
                       provider={reviewGuideInstanceEntry.driverKind}
+                      instanceId={reviewGuideSelection.instanceId}
                       models={reviewGuideInstanceEntry.models}
                       model={reviewGuideSelection.model}
                       modelOptions={reviewGuideSelection.options ?? []}

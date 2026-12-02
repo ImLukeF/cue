@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { useEffect } from "react";
+import { useGT } from "gt-react";
 
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
@@ -55,7 +56,11 @@ export function useOpenFavoriteEditorShortcut({
   availableEditors: ReadonlyArray<EditorId>;
   openInCwd: string | null;
 }) {
-  const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
+  const gt = useGT();
+  const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, {
+    label: "open in editor",
+    failureToast: gt("Couldn't open in your editor"),
+  });
   const remote = useRemoteOpenState(environmentId);
   const remoteCapableEditors = useRemoteCapableEditors();
   // Matches the picker: remote editors run on the viewing machine.

@@ -1,4 +1,7 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeZlib from "node:zlib";
+import * as NodeURL from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -38,6 +41,7 @@ const configuredClerkCliOAuthClientId = repoEnv.VITE_CLERK_CLI_OAUTH_CLIENT_ID?.
 const configuredRelayTracingUrl = repoEnv.VITE_RELAY_OTLP_TRACES_URL?.trim() || "";
 const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.trim() || "";
 const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || "";
+const configuredWebPushVapidPublicKey = repoEnv.VITE_WEB_PUSH_VAPID_PUBLIC_KEY?.trim() || "";
 const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredReleaseChannel =
   process.env.T3CODE_BUILT_DEV === "1" ? "dev" : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
@@ -91,6 +95,20 @@ const unitTestProject = {
       "../../packages/shared/src/testing/longTempDir.ts",
       "../../packages/shared/src/testing/providerEnv.ts",
       "../../packages/shared/src/testing/gitEnv.ts",
+      "./test/i18nSetup.ts",
+    ],
+    alias: [
+      // gt-react's Node entry needs a GTProvider around every render; the app's browser build does not.
+      {
+        find: /^gt-react$/,
+        replacement: NodeURL.fileURLToPath(
+          new URL("./node_modules/gt-react/dist/index.client.mjs", import.meta.url),
+        ),
+      },
+      {
+        find: /^(?:\.\.\/product|\.)\/productEntry$/,
+        replacement: NodeURL.fileURLToPath(new URL("./test/coreProductEntry.ts", import.meta.url)),
+      },
     ],
   },
 } satisfies TestProjectInlineConfiguration;
@@ -153,6 +171,94 @@ const browserTestProject = {
         },
         pointerUp: async ({ page }) => {
           await page.mouse.up();
+        },
+      },
+    },
+  },
+} satisfies TestProjectInlineConfiguration;
+
+const UI_STATES_DEVICE_SCALE = 2;
+
+// UI state sheets render real components into labelled PNGs; they run only through
+// scripts/ui-states.ts, which names the output directory.
+const uiStatesProject = {
+  ...browserTestProject,
+  test: {
+    ...browserTestProject.test,
+    name: "ui-states",
+    include: ["src/uiStates/*.states.tsx"],
+    // A sheet renders every state twice, once per theme.
+    testTimeout: 60_000,
+    browser: {
+      ...browserTestProject.test.browser,
+      provider: playwright({ contextOptions: { deviceScaleFactor: UI_STATES_DEVICE_SCALE } }),
+      // Wide and tall enough that a sheet never scrolls inside the tester frame.
+      viewport: { width: 1200, height: 4000 },
+      instances: [{ browser: "chromium" }],
+      commands: {
+        ...browserTestProject.test.browser.commands,
+        uiStatesLocale: () => process.env.T3CODE_UI_STATES_LOCALE || null,
+        writeUiStatesSheet: async (
+          context,
+          fileName: string,
+          density: "retina" | "nonretina" = "retina",
+        ) => {
+          const directory = process.env.T3CODE_UI_STATES_DIR;
+          if (!directory) throw new Error("T3CODE_UI_STATES_DIR is not set");
+          const path = `${directory}/${fileName}.png`;
+          const sheet = context.iframe.locator("[data-ui-states-sheet]");
+          if (density === "retina") {
+            await sheet.screenshot({ path, animations: "disabled" });
+            return;
+          }
+          // Renders at one device pixel per CSS pixel, then doubles each pixel, so a
+          // Retina screen shows a 1x display's softness at the same physical size.
+          const cdp = await context.page.context().newCDPSession(context.page);
+          const viewport = context.page.viewportSize()!;
+          await cdp.send("Emulation.setDeviceMetricsOverride", {
+            ...viewport,
+            mobile: false,
+            deviceScaleFactor: 1,
+          });
+          try {
+            // Playwright's own screenshot would restore its 2x, so this session captures.
+            // Animations settle as Playwright's `animations: "disabled"` leaves them.
+            await (
+              await context.frame()
+            ).evaluate(() => {
+              for (const animation of document.getAnimations()) {
+                if (animation.effect?.getComputedTiming().endTime === Infinity) animation.cancel();
+                else animation.finish();
+              }
+            });
+            const box = (await sheet.boundingBox())!;
+            const { data } = await cdp.send("Page.captureScreenshot", {
+              format: "png",
+              clip: { ...box, scale: 1 },
+              captureBeyondViewport: true,
+            });
+            const doubled = await context.page.evaluate(async (base64) => {
+              const image = await createImageBitmap(
+                await (await fetch(`data:image/png;base64,${base64}`)).blob(),
+                { colorSpaceConversion: "none", premultiplyAlpha: "none" },
+              );
+              const canvas = document.createElement("canvas");
+              canvas.width = image.width * 2;
+              canvas.height = image.height * 2;
+              const context2d = canvas.getContext("2d")!;
+              context2d.imageSmoothingEnabled = false;
+              context2d.drawImage(image, 0, 0, canvas.width, canvas.height);
+              return canvas.toDataURL("image/png");
+            }, data);
+            await NodeFSP.writeFile(path, Buffer.from(doubled.split(",")[1]!, "base64"));
+          } finally {
+            // Not detached: detaching drops Playwright's own override too, leaving 1x.
+            await cdp.send("Emulation.setDeviceMetricsOverride", {
+              ...viewport,
+              mobile: false,
+              deviceScaleFactor: UI_STATES_DEVICE_SCALE,
+            });
+          }
         },
       },
     },
@@ -260,7 +366,10 @@ function bootstrapTitlePlugin(): Plugin {
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
+      const title = formatAppDisplayName({
+        baseName: "Cue",
+        stageLabel: stageLabel === "Beta" ? "Latest" : stageLabel,
+      });
       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
     },
   };
@@ -341,6 +450,9 @@ export default defineConfig(({ command }) => {
         configuredRelayTracingDataset,
       ),
       "import.meta.env.VITE_RELAY_OTLP_TRACES_TOKEN": JSON.stringify(configuredRelayTracingToken),
+      "import.meta.env.VITE_WEB_PUSH_VAPID_PUBLIC_KEY": JSON.stringify(
+        configuredWebPushVapidPublicKey,
+      ),
       "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(configuredHostedAppUrl ?? ""),
       "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(configuredHostedAppChannel),
       "import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY": JSON.stringify(
@@ -417,7 +529,11 @@ export default defineConfig(({ command }) => {
     },
     worker: { format: "es" },
     test: {
-      projects: [defineProject(unitTestProject), defineProject(browserTestProject)],
+      projects: [
+        defineProject(unitTestProject),
+        defineProject(browserTestProject),
+        defineProject(uiStatesProject),
+      ],
     },
   };
 });

@@ -528,7 +528,7 @@ export type T3ConnectTroubleshootingSection = (typeof T3_CONNECT_TROUBLESHOOTING
 
 /** Clients, the CLI, and server logs link here as "More info". */
 export function t3ConnectTroubleshootingUrl(section: T3ConnectTroubleshootingSection): string {
-  return `https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-connect-troubleshooting.md#${section}`;
+  return `https://github.com/ImLukeF/cue/blob/main/docs/user/t3-connect-troubleshooting.md#${section}`;
 }
 
 const REACHABILITY_SECTION = {
@@ -556,6 +556,8 @@ export const EnvironmentCloudLinkStateResult = Schema.Struct({
   publishAgentActivity: Schema.Boolean,
   holdWebhooksWhileOffline: Schema.optional(Schema.Boolean),
   linkRevoked: Schema.optional(Schema.Boolean),
+  /** The relay holds an older signing key for this environment; linking it again replaces the key. */
+  linkKeyStale: Schema.optional(Schema.Boolean),
   /** The latest check the server ran on its own, absent until one finishes. */
   reachability: Schema.optional(EnvironmentConnectReachability),
   /** The tunnel's public hostname, once cloudflared has connected. Older servers omit it. */
@@ -741,6 +743,8 @@ const EnvironmentOrchestrationThreadSnapshotParams = Schema.Struct({
 export const EnvironmentOrchestrationShellSnapshotQuery = Schema.Struct({
   omitIdleSubagents: Schema.optionalKey(Schema.String),
   omitOlderSettled: Schema.optionalKey(Schema.String),
+  /** As `omitIdleHidden` on the shell subscription. */
+  omitIdleHidden: Schema.optionalKey(Schema.String),
   /**
    * The cursor of rows the client holds, loaded with the same omissions. The server answers
    * `resumable` instead of a snapshot when the socket can replay from it.

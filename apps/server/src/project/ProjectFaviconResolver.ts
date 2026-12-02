@@ -45,6 +45,10 @@ const FAVICON_CANDIDATES = [
   "public/favicon.svg",
   "public/favicon.ico",
   "public/favicon.png",
+  "public/icon.svg",
+  "public/icon.png",
+  "public/logo.svg",
+  "public/logo.png",
   "app/favicon.ico",
   "app/favicon.png",
   "app/icon.svg",
@@ -59,6 +63,10 @@ const FAVICON_CANDIDATES = [
   "assets/icon.png",
   "assets/logo.svg",
   "assets/logo.png",
+  "icons/icon.svg",
+  "icons/icon.png",
+  "desktop/build/icon.png",
+  "desktop/public/apple-touch-icon.png",
   ".idea/icon.svg",
   "Resources/AppIcon.icns",
   "AppIcon.icns",
@@ -345,7 +353,13 @@ export const make = Effect.gen(function* () {
       }
     }
 
-    const wellKnown = yield* firstInOrder(FAVICON_CANDIDATES, (candidate) =>
+    const dirBase = path.basename(projectCwd);
+    const wellKnownCandidates = [
+      ...FAVICON_CANDIDATES,
+      `icons/${dirBase}.svg`,
+      `icons/${dirBase}.png`,
+    ];
+    const wellKnown = yield* firstInOrder(wellKnownCandidates, (candidate) =>
       findExistingFile(projectCwd, [candidate], "workspace"),
     );
     if (wellKnown) {

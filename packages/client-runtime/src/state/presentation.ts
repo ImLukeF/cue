@@ -214,6 +214,7 @@ export interface EnvironmentConnectionSummary {
   readonly connectionErrorTraceId: string | null;
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function projectEnvironmentConnectionSummary(
   environmentId: EnvironmentId,
   environment: EnvironmentPresentation,

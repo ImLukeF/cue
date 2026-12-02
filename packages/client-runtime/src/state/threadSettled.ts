@@ -37,6 +37,8 @@ interface QueuedThreadShell {
 /**
  * Failed starts and stale shells from older servers can leave user messages unadopted.
  * Bound the pending window so those threads can eventually settle.
+ *
+ * @public Used by apps/mobile, which Cue keeps outside the pnpm workspace.
  */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 

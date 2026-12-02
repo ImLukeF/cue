@@ -138,13 +138,20 @@ export function resolveCurrentWorkspaceLabel(
     : resolveEnvModeLabel("local", resolve);
 }
 
+const MANAGED_WORKTREE_BASENAME_PATTERN = /^(?:cue|t3code)-[0-9a-f]{8}-[0-9a-f]{16}(?:-\d+)?$/i;
+
 export function resolveLockedWorkspaceLabel(
   activeWorktreePath: string | null,
   effectiveEnvMode: EnvMode,
   resolve: MessageResolver = m,
 ): string {
-  if (activeWorktreePath)
-    return activeWorktreePath.split(/[\\/]/).findLast(Boolean) ?? resolve(msg("Worktree"));
+  if (activeWorktreePath) {
+    const basename = activeWorktreePath.split(/[\\/]/).findLast(Boolean);
+    if (!basename || MANAGED_WORKTREE_BASENAME_PATTERN.test(basename)) {
+      return resolve(msg("Worktree"));
+    }
+    return basename;
+  }
   return effectiveEnvMode === "worktree"
     ? resolveEnvModeLabel("worktree", resolve)
     : resolve(msg("Local checkout"));

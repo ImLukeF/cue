@@ -120,6 +120,24 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
+  grokBot:
+    clientPlatform === "darwin"
+      ? {
+          start: (size) => ipcRenderer.invoke(IpcChannels.GROK_BOT_START_CHANNEL, size),
+          stop: (owner) => ipcRenderer.invoke(IpcChannels.GROK_BOT_STOP_CHANNEL, owner),
+          input: (method, params) =>
+            ipcRenderer.invoke(IpcChannels.GROK_BOT_INPUT_CHANNEL, { method, params }),
+          onFrame: (listener) => {
+            const handler = (_event: Electron.IpcRendererEvent, frame: unknown) => {
+              if (typeof frame === "object" && frame !== null && "data" in frame) {
+                listener(frame as Parameters<typeof listener>[0]);
+              }
+            };
+            ipcRenderer.on(IpcChannels.GROK_BOT_FRAME_CHANNEL, handler);
+            return () => ipcRenderer.removeListener(IpcChannels.GROK_BOT_FRAME_CHANNEL, handler);
+          },
+        }
+      : undefined,
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {

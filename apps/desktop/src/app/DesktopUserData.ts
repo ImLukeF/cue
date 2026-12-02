@@ -4,6 +4,12 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
+import {
+  resolveCueLocalBuildIdentity,
+  CUE_DEVELOPMENT_USER_DATA_DIR_NAME,
+  CUE_USER_DATA_DIR_NAME,
+} from "@t3tools/shared/cueIdentity";
+
 export class DesktopUserDataInitializationError extends Schema.TaggedError<DesktopUserDataInitializationError>()(
   "DesktopUserDataInitializationError",
   {
@@ -31,17 +37,27 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
   }
 }
 
+/** Select Electron's profile independently of the server's home directory. */
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly appVersion: string;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const names = input.isDevelopment
-      ? { current: "t3code-dev", legacy: "T3 Code (Dev)" }
-      : { current: "t3code-v2", legacy: "T3 Code (Alpha)" };
+    // Cue keeps the V1 profile folders, so an auto-updated V1 install
+    // keeps its Chromium state (sign-ins, safeStorage keys, browser profiles).
+    const localBuild = resolveCueLocalBuildIdentity(input.appVersion);
+    const names = localBuild
+      ? { current: localBuild.appName, legacy: localBuild.appName }
+      : input.isDevelopment
+        ? {
+            current: CUE_DEVELOPMENT_USER_DATA_DIR_NAME,
+            legacy: CUE_DEVELOPMENT_USER_DATA_DIR_NAME,
+          }
+        : { current: CUE_USER_DATA_DIR_NAME, legacy: CUE_USER_DATA_DIR_NAME };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>
@@ -62,7 +78,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const legacyState = path.join(legacyPath, "Local State");
     const sourceState = (yield* inspect(legacyState))
       ? legacyState
-      : path.join(input.appDataDirectory, "t3code", "Local State");
+      : path.join(input.appDataDirectory, CUE_USER_DATA_DIR_NAME, "Local State");
     if (!(yield* inspect(sourceState))) return destinationPath;
     // Windows safeStorage keys live here. Copy only these preferences, never locked databases.
     const state = yield* fs

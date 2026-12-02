@@ -7,7 +7,13 @@ import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
-import { PI_T3_MCP_EXTENSION_SOURCE, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_T3_MCP_EXTENSION_SOURCE,
+  PI_T3_SERVICE_TIER_COMMAND,
+  T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV,
+  T3_PI_TURN_INSTRUCTIONS_PATH_ENV,
+  T3_PI_USER_INSTRUCTIONS_PATH_ENV,
+} from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -45,7 +51,19 @@ async function loadHooks(
     NodePath,
     stripFrontmatter: (content: string) => content,
     pi: {
-      on: (name: string, handler: unknown) => handlers.set(name, handler),
+      // Pi runs every handler registered for an event, in order.
+      on: (name: string, handler: (...args: unknown[]) => unknown) => {
+        const previous = handlers.get(name) as typeof handler | undefined;
+        handlers.set(
+          name,
+          previous === undefined
+            ? handler
+            : async (...args: unknown[]) => {
+                await previous(...args);
+                return handler(...args);
+              },
+        );
+      },
       registerCommand: () => {},
       getCommands: () => commands,
     },
@@ -749,5 +767,109 @@ describe("Pi skill references", () => {
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
     }
+  });
+});
+
+describe("Pi orchestration guidance", () => {
+  const startHook = async (env: Record<string, string>) => {
+    const bridge = await loadMcpBridge({ modern: true, env });
+    const start = bridge.handlers.get("before_agent_start");
+    assert.isDefined(start);
+    return async () =>
+      (await start!({ systemPrompt: "base" }, { ui: { notify: () => undefined } }))?.systemPrompt;
+  };
+
+  const withInstructionsFile = async (test: (path: string) => Promise<void>) => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-instructions-"));
+    try {
+      await test(NodePath.join(directory, "pi-t3-user-instructions.md"));
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true });
+    }
+  };
+
+  it("appends the orchestration block unless the session omits it", async () => {
+    assert.include(await (await startHook({}))(), "Cue orchestration");
+    await withInstructionsFile(async (path) => {
+      await NodeFSP.writeFile(path, "# User instructions\n");
+      const systemPrompt = await startHook({
+        [T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]: "omit",
+        [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: path,
+      });
+      assert.equal(await systemPrompt(), "base\n\n# User instructions");
+    });
+  });
+
+  it("follows changed and cleared user instructions in a running session", async () => {
+    await withInstructionsFile(async (path) => {
+      const systemPrompt = await startHook({
+        [T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]: "omit",
+        [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: path,
+      });
+      assert.equal(await systemPrompt(), "base");
+      await NodeFSP.writeFile(path, "# Old");
+      assert.equal(await systemPrompt(), "base\n\n# Old");
+      await NodeFSP.writeFile(path, "# New");
+      assert.equal(await systemPrompt(), "base\n\n# New");
+      await NodeFSP.writeFile(path, "");
+      assert.equal(await systemPrompt(), "base");
+    });
+  });
+
+  it("gives a session without MCP the user's instructions but no orchestration block", async () => {
+    await withInstructionsFile(async (path) => {
+      await NodeFSP.writeFile(path, "# User instructions");
+      const systemPrompt = await startHook({
+        T3_MCP_URL: "",
+        T3_MCP_BEARER_TOKEN: "",
+        [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: path,
+      });
+      assert.equal(await systemPrompt(), "base\n\n# User instructions");
+    });
+  });
+
+  it("injects per-turn instructions once into system prompt or sections and clears them", async () => {
+    await withInstructionsFile(async (userPath) => {
+      const turnPath = NodePath.join(NodePath.dirname(userPath), "pi-t3-turn-instructions-a.md");
+      await NodeFSP.writeFile(userPath, "# User instructions");
+      await NodeFSP.writeFile(turnPath, "[Cue onboarding note: once]");
+
+      const systemPrompt = await startHook({
+        [T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]: "omit",
+        [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: userPath,
+        [T3_PI_TURN_INSTRUCTIONS_PATH_ENV]: turnPath,
+      });
+      assert.equal(
+        await systemPrompt(),
+        "base\n\n# User instructions\n\n[Cue onboarding note: once]",
+      );
+      // Consumed once: a second prompt sees only the persistent user instructions.
+      assert.equal(await systemPrompt(), "base\n\n# User instructions");
+
+      await NodeFSP.writeFile(turnPath, "[Cue onboarding note: sections]");
+      const bridge = await loadMcpBridge({
+        modern: true,
+        env: {
+          [T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]: "omit",
+          [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: userPath,
+          [T3_PI_TURN_INSTRUCTIONS_PATH_ENV]: turnPath,
+        },
+      });
+      const start = bridge.handlers.get("before_agent_start");
+      assert.isDefined(start);
+      const sections: Record<string, string> = {};
+      await start!(
+        { systemPrompt: "base", systemPromptOptions: { sections } },
+        { ui: { notify: () => undefined } },
+      );
+      assert.equal(sections.t3_code_user_instructions, "# User instructions");
+      assert.equal(sections.t3_code_turn_instructions, "[Cue onboarding note: sections]");
+
+      await start!(
+        { systemPrompt: "base", systemPromptOptions: { sections } },
+        { ui: { notify: () => undefined } },
+      );
+      assert.isUndefined(sections.t3_code_turn_instructions);
+    });
   });
 });

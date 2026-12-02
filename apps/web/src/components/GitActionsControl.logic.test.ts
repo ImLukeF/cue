@@ -12,6 +12,7 @@ import {
   resolveFeatureBranchUnavailableReason,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
+  gitActionsWaitForFirstStatus,
   getMenuActionDisabledReason,
 } from "./GitActionsControl.logic";
 
@@ -290,8 +291,8 @@ describe("resolveLiveThreadBranchUpdate", () => {
 
   it("does not regress a semantic thread ref back to a temporary worktree ref", () => {
     const update = resolveLiveThreadBranchUpdate({
-      threadBranch: "t3code/github-query-rate-limit",
-      gitStatus: status({ refName: "t3code/bda76797" }),
+      threadBranch: "cue/github-query-rate-limit",
+      gitStatus: status({ refName: "cue/bda76797" }),
     });
 
     assert.equal(update, null);
@@ -415,6 +416,36 @@ describe("resolveChangesTotals", () => {
         }),
       ),
       { insertions: 2, deletions: 0 },
+    );
+  });
+});
+
+describe("gitActionsWaitForFirstStatus", () => {
+  it("keeps Cue's Git controls back until the first status", () => {
+    // A chat without a project starts in a folder without Git: Commit and
+    // Changes showed, then Initialize Git replaced them.
+    const wait = (surface: "upstream" | "cue", statusKnown: boolean) =>
+      gitActionsWaitForFirstStatus({ surface, presentation: "toolbar", statusKnown });
+    assert.equal(wait("cue", false), true);
+    assert.equal(wait("cue", true), false);
+    assert.equal(
+      gitActionsWaitForFirstStatus({
+        surface: "cue",
+        presentation: "menu",
+        statusKnown: false,
+      }),
+      false,
+    );
+  });
+
+  it("leaves upstream's Git controls mounting at once", () => {
+    assert.equal(
+      gitActionsWaitForFirstStatus({
+        surface: "upstream",
+        presentation: "toolbar",
+        statusKnown: false,
+      }),
+      false,
     );
   });
 });

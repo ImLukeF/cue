@@ -30,6 +30,10 @@ import {
   describeComposerEffort,
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
+import type { ReactNode } from "react";
+import { toTelemetryProvider } from "@t3tools/contracts";
+import { useRecordClientEvent } from "../../hooks/useRecordClientEvent";
+import { CueComposerFooter } from "../../composerFooter/CueComposerFooter";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 /**
@@ -87,6 +91,16 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  /** Cue: the first agent's install progress or retry, shown instead of provider setup. */
+  firstRunAgentControls?: ReactNode;
+  providerSetupTarget?: ProviderDriverKind | undefined;
+  /** Cue: render the whole footer in V1's layout around these controls. */
+  cueFooter?: {
+    readonly attach: { input: ReactNode; open: () => void } | null;
+    readonly primaryActions: ReactNode;
+    readonly compact?: boolean;
+    readonly className?: string | undefined;
+  };
 }) {
   const {
     environmentId,
@@ -131,7 +145,11 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
+    firstRunAgentControls,
+    providerSetupTarget,
+    cueFooter,
   } = props;
+  const recordClientEvent = useRecordClientEvent();
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
@@ -222,12 +240,16 @@ export function ComposerControlsBar(props: {
       triggerSuffix={effort.suffix}
       triggerDetail={effort.detail}
       triggerShortcuts={
-        pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
+        // Cue: its footer's access control always answers composer.mode.
+        pickerOwnsModeShortcut && !cueFooter
+          ? "composer.effort composer.mode"
+          : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
+          showPermissions={!cueFooter}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
@@ -248,12 +270,18 @@ export function ComposerControlsBar(props: {
       onOpenProviderSetup={onOpenProviderSetup}
     />
   );
-  return showProviderUnavailable ? (
+  const providerUnavailableControl = firstRunAgentControls ?? (
     <ComposerControl
       type="button"
       disabled={!providerSetupInstanceId}
       onClick={() => {
         if (providerSetupInstanceId) {
+          recordClientEvent(environmentId, {
+            event: "composer.provider_setup.clicked",
+            ...(providerSetupTarget === undefined
+              ? {}
+              : { target: toTelemetryProvider(providerSetupTarget) }),
+          });
           onOpenProviderSetup(providerSetupInstanceId);
         }
       }}
@@ -263,6 +291,24 @@ export function ComposerControlsBar(props: {
       <CircleAlertIcon className="size-4" />
       {providerSetupInstanceId ? gt("Open provider settings") : gt("No provider available")}
     </ComposerControl>
+  );
+  if (cueFooter) {
+    return (
+      <CueComposerFooter
+        attach={cueFooter.attach}
+        modelPicker={composerModelPicker}
+        providerUnavailableControl={showProviderUnavailable ? providerUnavailableControl : null}
+        runtimeMode={compatibleRuntimeMode}
+        runtimeModeOptions={compatibleRuntimeModeOptions}
+        onRuntimeModeChange={handleRuntimeModeChange}
+        primaryActions={cueFooter.primaryActions}
+        compact={cueFooter.compact ?? false}
+        className={cueFooter.className}
+      />
+    );
+  }
+  return showProviderUnavailable ? (
+    providerUnavailableControl
   ) : (
     <>
       {composerModelPicker}

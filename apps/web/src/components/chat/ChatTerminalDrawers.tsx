@@ -11,6 +11,7 @@ import type { TerminalContextSelection } from "../../lib/terminalContext";
 import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
 import { useThreadRefs } from "../../state/entities";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
+import { isProductFeatureShown } from "../../product/productFlags";
 import {
   MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   reconcileMountedTerminalThreadIds,
@@ -83,7 +84,10 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   ) {
     setMountedTerminalThreadKeys(reconciledMountedTerminalThreadKeys);
   }
-  const mountedTerminalThreadRefs = mountedTerminalThreadKeys.flatMap((mountedThreadKey) => {
+  // The drawers to render. Cue: none in a product without the drawer, whatever opened one.
+  const mountedTerminalThreadRefs = (
+    isProductFeatureShown("terminal") ? mountedTerminalThreadKeys : []
+  ).flatMap((mountedThreadKey) => {
     const mountedThreadRef = parseScopedThreadKey(mountedThreadKey);
     return mountedThreadRef ? [{ key: mountedThreadKey, threadRef: mountedThreadRef }] : [];
   });

@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Sync Cue with the latest upstream T3 Code stable release, rebuild /Applications/Cue.app,
+# and optionally publish a GitHub Release to ImLukeF/cue for Cue's built-in auto-updater.
+#
+# Usage:
+#   ./scripts/update-cue.sh                           # sync latest T3 stable + rebuild /Applications/Cue.app
+#   ./scripts/update-cue.sh --no-sync                 # rebuild /Applications/Cue.app from current HEAD
+#   ./scripts/update-cue.sh --no-sync --release       # build DMG/ZIP + latest-mac.yml and publish GitHub Release
+#   ./scripts/update-cue.sh --no-sync --release --version 0.1.14  # publish explicit clean SemVer release
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_DIR"
+export PATH="$REPO_DIR/node_modules/.bin:/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+
+DO_SYNC=1
+DO_RELEASE=0
+EXPLICIT_VERSION=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-sync) DO_SYNC=0; shift ;;
+    --release) DO_RELEASE=1; shift ;;
+    --version)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "--version requires a SemVer argument (e.g. 0.1.14 or 0.1.14-beta.1)." >&2
+        exit 1
+      fi
+      EXPLICIT_VERSION="${2#v}"
+      shift 2
+      ;;
+    --version=*)
+      EXPLICIT_VERSION="${1#--version=}"
+      EXPLICIT_VERSION="${EXPLICIT_VERSION#v}"
+      shift
+      ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+done
+
+if [[ "$DO_SYNC" -eq 1 ]]; then
+  echo "==> Fetching upstream T3 Code tags..."
+  git fetch upstream --tags
+  LATEST_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+  if [[ -z "$LATEST_TAG" ]]; then
+    echo "Could not find a stable upstream tag." >&2
+    exit 1
+  fi
+  echo "==> Latest T3 Code stable tag: $LATEST_TAG"
+  if git merge-base --is-ancestor "$LATEST_TAG" HEAD; then
+    echo "==> Cue is already up to date with $LATEST_TAG."
+  else
+    echo "==> Merging $LATEST_TAG into $(git branch --show-current)..."
+    git merge "$LATEST_TAG" -m "chore(sync): merge upstream t3code $LATEST_TAG into Cue"
+  fi
+
+  VERSION="${LATEST_TAG#v}"
+  node -e '
+    const fs = require("fs");
+    const v = process.argv[1];
+    for (const p of ["apps/desktop/package.json", "apps/server/package.json"]) {
+      const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+      if (pkg.version !== v) {
+        pkg.version = v;
+        fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+        console.log(`Updated ${p} -> ${v}`);
+      }
+    }
+  ' "$VERSION"
+fi
+
+BASE_VERSION="$(node -p 'require("./apps/desktop/package.json").version')"
+UPDATE_REPO="${CUE_UPDATE_REPO:-ImLukeF/cue}"
+
+if [[ "$DO_RELEASE" -eq 1 ]]; then
+  # Public GitHub Releases must use clean SemVer so electron-updater's stable channel sees them.
+  VERSION="${EXPLICIT_VERSION:-$BASE_VERSION}"
+  if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+    echo "Release version must be valid SemVer (e.g. 0.1.14 or 0.1.14-beta.1), got: $VERSION" >&2
+    exit 1
+  fi
+  if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    RELEASE_TAG="core-v$VERSION"
+    RELEASE_FLAGS=()
+  else
+    RELEASE_TAG="v$VERSION"
+    RELEASE_FLAGS=(--prerelease)
+  fi
+  echo "==> Building Cue release v$VERSION (tag: $RELEASE_TAG)..."
+  rm -rf release
+  T3CODE_DESKTOP_UPDATE_REPOSITORY="$UPDATE_REPO" \
+    node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --build-version "$VERSION" --verbose
+  if [[ -d release/mac-arm64/Cue.app ]]; then
+    rm -rf /Applications/Cue.app
+    ditto release/mac-arm64/Cue.app /Applications/Cue.app
+    xattr -cr /Applications/Cue.app
+    rm -rf release/mac-arm64/Cue.app
+  fi
+  if [[ ! -f release/latest-mac.yml ]]; then
+    echo "Expected release/latest-mac.yml for auto-updater metadata, but it was not generated." >&2
+    exit 1
+  fi
+  echo "==> Publishing GitHub Release $RELEASE_TAG to $UPDATE_REPO..."
+  ASSETS=()
+  for f in release/*.dmg release/*.zip release/latest-mac.yml release/*.blockmap; do
+    [[ -f "$f" ]] && ASSETS+=("$f")
+  done
+  gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+    --repo "$UPDATE_REPO" \
+    --title "Cue v$VERSION" \
+    --notes "Cue v$VERSION (based on T3 Code v$BASE_VERSION)." \
+    "${RELEASE_FLAGS[@]}"
+else
+  # Local installs get a UTC build stamp so Cue can tell when a server runs an older local build.
+  VERSION="${EXPLICIT_VERSION:-${BASE_VERSION}-cue.$(TZ=UTC date +%Y%m%d%H%M)}"
+  echo "==> Building Cue v$VERSION..."
+  T3CODE_DESKTOP_UPDATE_REPOSITORY="$UPDATE_REPO" \
+    node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --output-dir release --build-version "$VERSION" --verbose
+  rm -rf /Applications/Cue.app
+  ditto release/mac-arm64/Cue.app /Applications/Cue.app
+  xattr -cr /Applications/Cue.app
+  rm -rf release/mac-arm64/Cue.app
+fi
+
+echo "==> Verifying signature..."
+codesign -dv -r- /Applications/Cue.app 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|designated =>" || true
+
+# Optional remote Linux server rebuild: set CUE_VPS_HOST (and optionally CUE_VPS_DIR) to mirror
+# this build onto a linked remote server.
+if [[ -n "${CUE_VPS_HOST:-}" ]]; then
+  VPS_DIR="${CUE_VPS_DIR:-/srv/cue}"
+  COMMIT="$(git rev-parse HEAD)"
+  if git branch -r --contains "$COMMIT" 2>/dev/null | grep -q 'origin/' &&
+    scp -q -o ConnectTimeout=10 scripts/cue-vps-server.sh "${CUE_VPS_HOST}:${VPS_DIR}/cue-vps-server.sh" 2>/dev/null; then
+    ssh -o ConnectTimeout=10 "$CUE_VPS_HOST" "mkdir -p '${VPS_DIR}/logs' && nohup env CUE_VPS_DIR='${VPS_DIR}' bash '${VPS_DIR}/cue-vps-server.sh' '$VERSION' '$COMMIT' \
+      > '${VPS_DIR}/logs/cue-vps-server.log' 2>&1 < /dev/null &" &&
+      echo "==> Building the matching remote server (log: ${CUE_VPS_HOST}:${VPS_DIR}/logs/cue-vps-server.log)."
+  else
+    echo "==> Skipped remote server build: commit not pushed or ${CUE_VPS_HOST} unreachable."
+  fi
+fi
+
+echo "==> Done! Installed /Applications/Cue.app (v$VERSION). Quit and reopen Cue to pick it up."

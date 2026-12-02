@@ -1,0 +1,74 @@
+---
+/** Where to get Cue: the iPhone app first, then the desktop app. Neither is out yet. */
+---
+
+<div class="get-cue">
+  <div class="platform">
+    <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="6" y="2.5" width="12" height="19" rx="2.6" />
+      <path d="M10.5 18.5h3" />
+    </svg>
+    <div class="platform-text">
+      <strong>Cue for iPhone</strong>
+      <span>Coming soon to the App Store</span>
+    </div>
+  </div>
+  <div class="platform">
+    <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
+      <path d="M8 20h8M12 16.5V20" />
+    </svg>
+    <div class="platform-text">
+      <strong>Cue for Mac, Windows and Linux</strong>
+      <span>Coming soon</span>
+    </div>
+  </div>
+</div>
+
+<style>
+  .get-cue {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+    width: min(640px, 100%);
+    margin: 0 auto;
+  }
+
+  .platform {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    text-align: left;
+  }
+
+  .platform-icon {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    fill: none;
+    stroke: var(--fg);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+
+  .platform-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .platform-text strong {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .platform-text span {
+    color: var(--fg-dim);
+    font-size: 13px;
+  }
+</style>

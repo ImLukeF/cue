@@ -41,6 +41,7 @@ import {
   type ReactElement,
 } from "react";
 import { cn } from "../lib/utils";
+import { observeVisibleAnimation } from "../lib/visibleAnimation";
 import { Button } from "./ui/button";
 import { revealThreadTerminal } from "../lib/revealThreadTerminal";
 
@@ -67,6 +68,7 @@ import {
   type PullRequestGlyphIcon,
 } from "./pullRequest/pullRequestIcons";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
+import { isProductFeatureShown } from "../product/productFlags";
 
 export interface PrStatusIndicator {
   label: string;
@@ -104,7 +106,10 @@ export function useLinkedThreadPullRequest(
   const fallback =
     current === null ? ((!supportsLinks ? linkedPullRequest : null) ?? branchPullRequest) : null;
   // Preserve reference identity so sidebar renders do not touch the summary cache.
-  const reference = fallback == null ? null : linkedPullRequestReference(fallback);
+  const reference =
+    fallback == null || !isProductFeatureShown("pullRequests")
+      ? null
+      : linkedPullRequestReference(fallback);
   // Mounted for its answers, which land in the shared summary read below.
   useEnvironmentQuery(
     !enabled || environmentId === null || reference === null
@@ -113,6 +118,7 @@ export function useLinkedThreadPullRequest(
   );
   const detail = useSharedPullRequestSummary(environmentId, reference);
 
+  if (!isProductFeatureShown("pullRequests")) return null;
   if (current !== null) return currentStatus;
   return detail === null
     ? null
@@ -851,6 +857,8 @@ export function ThreadTerminalStatusButton({
       label={label}
     >
       <TerminalIcon
+        ref={observeVisibleAnimation}
+        data-visible-animation=""
         className="size-3.5 motion-safe:animate-status-pulse"
         onAnimationStart={synchronizeTerminalPulse}
       />
@@ -880,6 +888,8 @@ function ThreadStatusLabel({
         label={label}
       >
         <span
+          ref={status.pulse ? observeVisibleAnimation : undefined}
+          data-visible-animation={status.pulse ? "" : undefined}
           className={`size-[9px] rounded-full ${status.dotClass} ${
             status.pulse ? "motion-safe:animate-status-pulse" : ""
           }`}
@@ -1048,6 +1058,8 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
           label={terminalStatus.label}
         >
           <TerminalIcon
+            ref={terminalStatus.pulse ? observeVisibleAnimation : undefined}
+            data-visible-animation={terminalStatus.pulse ? "" : undefined}
             className={`size-3 ${terminalStatus.pulse ? "motion-safe:animate-status-pulse" : ""}`}
             onAnimationStart={synchronizeTerminalPulse}
           />
@@ -1098,7 +1110,9 @@ export function ThreadSearchPullRequestNumber({
   enabled?: boolean;
   settled?: boolean;
 }) {
-  const matched = pullRequestMatchesSearchQuery(thread, query);
+  // A build without pull requests does not find threads by them.
+  const matched =
+    isProductFeatureShown("pullRequests") && pullRequestMatchesSearchQuery(thread, query);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   const linked = useLinkedThreadPullRequest(
     thread.environmentId,

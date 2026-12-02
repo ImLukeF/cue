@@ -98,7 +98,8 @@ export function goalNowItem(
     readonly threadId: ThreadId;
     readonly goal: OrchestrationV2ProviderGoal;
     readonly isWorking: boolean;
-    readonly onSendCommand: (text: string, failureMessage: string) => Promise<void>;
+    /** `action` completes "Cue couldn't ..." in the thread's error line. */
+    readonly onSendCommand: (text: string, action: string) => Promise<void>;
   },
   resolve: MessageResolver = m,
 ): ThreadNowItem {
@@ -129,11 +130,7 @@ export function goalNowItem(
       <>
         {presentation.canResume && !isWorking ? (
           <>
-            <InlineButton
-              onClick={() =>
-                void onSendCommand("/goal resume", resolve(msg("Failed to resume goal.")))
-              }
-            >
+            <InlineButton onClick={() => void onSendCommand("/goal resume", "resume the goal")}>
               <T context="verb, resumes the goal">Resume</T>
             </InlineButton>
             <span aria-hidden>·</span>
@@ -141,7 +138,7 @@ export function goalNowItem(
         ) : null}
         <InlineButton
           tone="muted"
-          onClick={() => void onSendCommand("/goal clear", resolve(msg("Failed to clear goal.")))}
+          onClick={() => void onSendCommand("/goal clear", "clear the goal")}
         >
           <T context="verb, clears the goal">Clear</T>
         </InlineButton>

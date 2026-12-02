@@ -25,6 +25,9 @@ const workspaceFiles = [
   "infra/relay/package.json",
   "oxlint-plugin-t3code/package.json",
   "packages/client-runtime/package.json",
+  "packages/computer-use-contracts/package.json",
+  "packages/computer-use-server/package.json",
+  "packages/computer-use-web/package.json",
   "packages/contracts/package.json",
   "packages/shared/package.json",
   "packages/ssh/package.json",
@@ -55,6 +58,9 @@ const workspaceFiles = [
   "packages/source-control-gitlab/package.json",
   "packages/source-control-tanstack-source/package.json",
   "packages/source-control-testing/package.json",
+  "packages/tasks-contracts/package.json",
+  "packages/tasks-server/package.json",
+  "packages/tasks-web/package.json",
   "packages/effect-acp/package.json",
   "packages/effect-codex-app-server/package.json",
   "scripts/package.json",
@@ -291,7 +297,7 @@ try {
   );
   assertContains(
     nightlyReleaseMetadata,
-    "name=T3 Code Nightly 9.9.10-nightly.20260413.321 (abcdef123456)",
+    "name=Cue Nightly 9.9.10-nightly.20260413.321 (abcdef123456)",
     "Expected nightly metadata to include the short commit SHA in the release name.",
   );
 

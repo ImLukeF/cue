@@ -1,5 +1,4 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import type {
   KeybindingCommand,
@@ -7,6 +6,7 @@ import type {
   ProjectScript,
   EnvironmentId,
 } from "@t3tools/contracts";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import {
@@ -275,7 +275,7 @@ export function useProjectScriptEditing(input: {
         stackedThreadToast({
           type: "error",
           title: m(msg("Could not delete action")),
-          description: thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
     }

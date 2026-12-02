@@ -73,6 +73,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -772,6 +773,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         ...ClaudeAdapterV2.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
       ],
       mcpServers: T3_MCP_SERVERS,
+      orchestrationInstructions: true,
     });
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
   });
@@ -908,6 +910,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
           timeout: ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
         },
       },
+      orchestrationInstructions: true,
     });
 
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
@@ -932,10 +935,52 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(systemPrompt.preset, "claude_code");
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
-    assert.notInclude(systemPrompt.append ?? "", "## T3 Code devices");
+    assert.notInclude(systemPrompt.append ?? "", "## Cue devices");
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
+  });
+
+  it("keeps the T3 tools but drops the orchestration block when the session omits it", () => {
+    const threadId = ThreadId.make("thread-claude-mcp-no-orchestration");
+    const session = {
+      environmentId: EnvironmentId.make("environment-claude-mcp"),
+      threadId,
+      providerSessionId: "mcp-session-claude-no-orchestration",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      endpoint: "http://127.0.0.1:43123/mcp",
+      authorizationHeader: "Bearer secret-claude-token",
+      browserToolsAvailable: true,
+    };
+    const appendFor = (orchestrationInstructions: boolean) => {
+      const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession: { ...session, orchestrationInstructions },
+        readOnlySandbox: false,
+      });
+      const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-thread-claude-no-orchestration",
+        resume: false,
+        cwd: "/workspace",
+        ...overrides,
+      });
+      return {
+        append: (options.systemPrompt as { readonly append?: string }).append ?? "",
+        hasMcpServers: options.mcpServers?.["t3-code"] !== undefined,
+        key: ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+          ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(CLAUDE_TEST_RUNTIME_POLICY),
+          overrides,
+        ),
+      };
+    };
+
+    const withBlock = appendFor(true);
+    const withoutBlock = appendFor(false);
+    assert.include(withBlock.append, "Cue orchestration");
+    assert.notInclude(withoutBlock.append, "Cue orchestration");
+    assert.isTrue(withoutBlock.hasMcpServers);
+    // The system prompt is fixed per process, so a change must open a new query.
+    assert.notEqual(withBlock.key, withoutBlock.key);
   });
 
   it("logs --settings key names without their values", () => {
@@ -983,8 +1028,8 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   });
 
   it("leaves the device block out without device access or without T3 tools", () => {
-    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## T3 Code devices");
-    assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## T3 Code devices");
+    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## Cue devices");
+    assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## Cue devices");
   });
 
   it("gives the agent feedback line only to a session with T3 tools", () => {
@@ -2070,6 +2115,222 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
     }),
   );
   return { executablePaths, taskToolEnvironment };
+});
+
+const claudeInitWithMcpServers = (
+  mcpServers: ReadonlyArray<{ readonly name: string; readonly status: string }>,
+) =>
+  ({
+    type: "system",
+    subtype: "init",
+    apiKeySource: "none",
+    claude_code_version: "2.1.0",
+    cwd: process.cwd(),
+    tools: [],
+    mcp_servers: [...mcpServers],
+    model: "claude-sonnet-4-6",
+    permissionMode: "default",
+    slash_commands: [],
+    output_style: "default",
+    skills: [],
+    plugins: [],
+    uuid: "00000000-0000-4000-8000-000000000001",
+    session_id: "native-thread-claude-mcp",
+  }) as unknown as SDKMessage;
+
+const claudeMcpSessionUpdates = Effect.fn("claudeMcpSessionUpdates")(function* (input: {
+  readonly registration: ClaudeAdapterV2.ClaudeT3McpRegistration;
+  readonly inits: ReadonlyArray<ReadonlyArray<{ readonly name: string; readonly status: string }>>;
+  readonly updates: number;
+}) {
+  const adapter = yield* ClaudeAdapterV2.createClaudeAdapterV2(
+    {
+      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+      displayName: undefined,
+      environment: [],
+      enabled: true,
+      config: DEFAULT_CLAUDE_SETTINGS,
+    },
+    {},
+  ).pipe(
+    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-claude-mcp-" })),
+    Effect.provideService(ClaudeAdapterV2.ClaudeAgentSdkQueryRunner, {
+      allocateSessionId: Effect.succeed("native-thread-claude-mcp"),
+      open: () =>
+        Effect.succeed({
+          messages: Stream.concat(
+            Stream.fromIterable(input.inits.map(claudeInitWithMcpServers)),
+            Stream.never,
+          ),
+          offer: () => Effect.void,
+          setModel: () => Effect.void,
+          applyFlagSettings: () => Effect.void,
+          setPermissionMode: () => Effect.void,
+          renameSession: () => Effect.void,
+          backgroundTasks: () => Effect.succeed(false),
+          // These cases follow init's server list; the status probe never answers.
+          mcpServerStatus: Effect.never,
+          readMcpResource: () => Effect.die("unexpected MCP resource read"),
+          callMcpTool: () => Effect.die("unexpected MCP tool call"),
+          listPermissionRules: Effect.die("unexpected permission rules read"),
+          stopTask: () => Effect.void,
+          interrupt: Effect.void,
+          close: Effect.void,
+          t3McpRegistration: input.registration,
+        }),
+      forkSession: () => Effect.die("unused"),
+      subagentLaunchToolUseId: () => Effect.succeed(null),
+      subagentModel: () => Effect.succeed(null),
+      assertComplete: Effect.void,
+    }),
+  );
+  const threadId = ThreadId.make("thread-claude-mcp");
+  const runtime = yield* adapter.openSession({
+    threadId,
+    providerSessionId: ProviderSessionId.make("provider-session-claude-mcp"),
+    modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+    runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+  });
+  const providerThread = yield* runtime.ensureThread({
+    threadId,
+    modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+    runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+  });
+  const updates = yield* runtime.events.pipe(
+    Stream.filterMap((event) =>
+      event.type === "provider_session.updated" && event.providerSession.mcp !== undefined
+        ? Result.succeed(event.providerSession.mcp)
+        : Result.failVoid,
+    ),
+    Stream.take(input.updates),
+    Stream.runCollect,
+    Effect.forkScoped,
+  );
+  yield* runtime.startTurn(
+    makeClaudeTestTurnInput({
+      threadId,
+      providerThread,
+      now: yield* DateTime.now,
+      attemptId: RunAttemptId.make("attempt-claude-mcp"),
+      text: "hello",
+      attachments: [],
+    }),
+  );
+  return yield* Fiber.join(updates);
+});
+
+describe("ClaudeAdapterV2 MCP status", () => {
+  it.effect("reports the t3-code server, a failed user server, and a mid-session drop", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* claudeMcpSessionUpdates({
+          registration: { outcome: "attached" },
+          updates: 3,
+          inits: [
+            [
+              { name: "t3-code", status: "connected" },
+              { name: "my-notes", status: "failed" },
+              { name: "linear", status: "connected" },
+            ],
+            [
+              { name: "t3-code", status: "failed" },
+              { name: "my-notes", status: "failed" },
+              { name: "linear", status: "connected" },
+            ],
+          ],
+        });
+        assert.deepEqual(updates, [
+          { t3: { outcome: "attached" }, userServerCount: 0, failedUserServers: [] },
+          { t3: { outcome: "attached" }, userServerCount: 2, failedUserServers: ["my-notes"] },
+          {
+            t3: { outcome: "disconnected", reason: "connection_lost" },
+            userServerCount: 2,
+            failedUserServers: ["my-notes"],
+          },
+        ]);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ProviderInstallationGate.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("reports a t3-code server Claude refused", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* claudeMcpSessionUpdates({
+          registration: { outcome: "failed", reason: "rejected" },
+          // Init repeating the failure keeps the registration's reason, so no second update.
+          inits: [
+            [{ name: "t3-code", status: "failed" }],
+            [{ name: "t3-code", status: "connected" }],
+          ],
+          updates: 2,
+        });
+        assert.deepEqual(updates, [
+          {
+            t3: { outcome: "failed", reason: "rejected" },
+            userServerCount: 0,
+            failedUserServers: [],
+          },
+          { t3: { outcome: "attached" }, userServerCount: 0, failedUserServers: [] },
+        ]);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ProviderInstallationGate.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+});
+
+describe("Claude MCP status", () => {
+  it("attaches again when a reconnected session reports the server connected", () => {
+    const dropped = ClaudeAdapterV2.claudeMcpStatus({
+      previous: { t3: { outcome: "attached" }, userServerCount: 0, failedUserServers: [] },
+      servers: [{ name: "t3-code", status: "failed" }],
+    });
+    assert.deepEqual(dropped.t3, { outcome: "disconnected", reason: "connection_lost" });
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeMcpStatus({
+        previous: dropped,
+        servers: [{ name: "t3-code", status: "connected" }],
+      }).t3,
+      { outcome: "attached" },
+    );
+  });
+
+  it("keeps the last known state while servers are pending", () => {
+    const previous = {
+      t3: { outcome: "attached" as const },
+      userServerCount: 1,
+      failedUserServers: [],
+    };
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeMcpStatus({
+        previous,
+        servers: [
+          { name: "t3-code", status: "pending" },
+          { name: "docs", status: "needs-auth" },
+          { name: "old", status: "disabled" },
+        ],
+      }),
+      { t3: { outcome: "attached" }, userServerCount: 1, failedUserServers: ["docs"] },
+    );
+  });
 });
 
 describe("ClaudeAdapterV2 executable path", () => {
@@ -3716,9 +3977,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly uuid: string;
     readonly error:
       | "authentication_failed"
+      | "account_on_hold"
+      | "billing_error"
       | "invalid_request"
+      | "oauth_org_not_allowed"
       | "rate_limit"
       | "server_error"
+      | "verification_required"
       | undefined;
     readonly text?: string;
     readonly parentToolUseId?: string | null;
@@ -8522,7 +8787,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
 
-    it.effect("shows what T3 Code's own tool asks without naming a server", () =>
+    it.effect("shows what Cue's own tool asks without naming a server", () =>
       Effect.gen(function* () {
         const { harness, elicit, awaitCard } = yield* startElicitationTurn();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
@@ -8548,9 +8813,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         assert.notProperty(cards().at(-1), "appName");
 
         // Asked by a server T3 Code did not register: its name is shown, as for any server.
-        yield* elicit({ ...own, serverName: "deploys", displayName: "T3 Code" });
+        yield* elicit({ ...own, serverName: "deploys", displayName: "Cue" });
         yield* awaitCard(2);
-        assert.deepInclude(cards().at(-1), { prompt: message, appName: "T3 Code" });
+        assert.deepInclude(cards().at(-1), { prompt: message, appName: "Cue" });
         assert.notProperty(cards().at(-1), "pushHooks");
 
         // Under T3 Code's name, but nothing T3 Code asked this thread.
@@ -8561,7 +8826,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
 
-    it.effect("asks the person every time T3 Code's own tool asks", () =>
+    it.effect("asks the person every time Cue's own tool asks", () =>
       Effect.gen(function* () {
         const { harness, elicit, awaitCard } = yield* startElicitationTurn();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
@@ -9881,18 +10146,22 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  const REJECTED_400 =
+    "Anthropic rejected this request (400). Change the message or its attachments, then send it again.";
   it.effect.each([
     {
       name: "an unflagged result with surrounding whitespace",
       isError: false,
       result: "  API Error: 400 Request rejected by a safeguard.\n",
-      expected: "API Error: 400 Request rejected by a safeguard.",
+      expected: REJECTED_400,
+      detail: "Request rejected by a safeguard.",
     },
     {
       name: "a secret crossing the truncation boundary",
       isError: true,
       result: `API Error: 400 ${"x".repeat(440)} {"token":"${"synthetic-secret".repeat(100)}"} ${"y".repeat(100)}`,
-      expected: `API Error: 400 ${"x".repeat(440)} {"token":"[REDACTED]"} `.padEnd(500, "y"),
+      expected: REJECTED_400,
+      detail: '{"token":"[REDACTED]"}',
     },
     {
       name: "an emoji crossing the truncation boundary",
@@ -9904,36 +10173,42 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       name: "ordinary assistant text",
       isError: true,
       result: "I found three files.",
-      expected: "Claude gave up after repeated API errors.",
+      expected: REJECTED_400,
+      detail: "I found three files.",
     },
     {
       name: "a listed non-diagnostic error",
       isError: true,
       result: "API Error: 400 Request rejected.",
       errors: ["[ede_diagnostic] internal detail", "Tool execution failed: EACCES"],
-      expected: "Tool execution failed: EACCES",
+      expected: REJECTED_400,
+      detail: "Tool execution failed: EACCES",
     },
     {
       name: "an HTTP 529 overload",
       isError: true,
       result: "API Error: 529 Specific overload detail.",
       apiErrorStatus: 529,
-      expected: "Claude API is overloaded (529). Try again shortly.",
+      expected:
+        "Anthropic is overloaded right now (529). Wait a minute and send the message again.",
+      detail: "Specific overload detail.",
     },
     {
       name: "an HTTP 429 rate limit",
       isError: true,
       result: "API Error: 429 Specific rate limit detail.",
       apiErrorStatus: 429,
-      expected: "Claude API rate limit reached. Try again later.",
+      expected:
+        "Claude usage limit reached. Switch to another model or provider to keep working now.",
+      detail: "Specific rate limit detail.",
     },
     {
       name: "a different terminal reason",
       isError: true,
       result: "API Error: 400 Request rejected.",
       terminalReason: "prompt_too_long" as const,
-      expected:
-        "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new thread.",
+      expected: "This conversation is too long for the model. Run /compact or start a new thread.",
+      detail: "Request rejected.",
     },
     ...[
       {
@@ -10010,6 +10285,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
       assert.equal(terminal.failure.message, input.expected);
+      // The provider's own text stays readable in the details, redacted.
+      assert.include(terminal.failure.detail ?? "", "detail" in input ? input.detail : "");
+      assert.notInclude(terminal.failure.detail ?? "", "synthetic-secret");
+      assert.notInclude(terminal.failure.detail ?? "", "[ede_diagnostic]");
       assert.equal(terminal.failure.code, `api_error_${apiErrorStatus}`);
       assert.equal(
         terminal.failure.class,
@@ -10055,6 +10334,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         makeAssistantErrorFrame({
           uuid: "00000000-0000-4000-8000-000000000606",
           error: "authentication_failed",
+          text: "Not logged in · Please run /login",
         }),
         makeResultFrame({
           uuid: "00000000-0000-4000-8000-000000000607",
@@ -10066,10 +10346,24 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
-      assert.include(terminal.failure.message, "run `claude auth login`");
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
-      assert.notInclude(terminal.failure.message, "repeated API errors");
+      assert.equal(
+        terminal.failure.message,
+        "Claude Code isn't signed in. Sign in from Settings → Providers → Connect your agents, then send the message again.",
+      );
+      // The CLI's "/login" notice is no step in Cue, so it is not shown as a reply.
+      assert.isFalse(
+        harness.events.some(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+        ),
+      );
+      assert.equal(terminal.failure.code, "authentication_failed");
+      assert.equal(terminal.failure.class, "permission_error");
+      // The terminal fallback with its paths stays in the details.
+      assert.include(terminal.failure.detail ?? "", "run `claude auth login`");
+      assert.include(terminal.failure.detail ?? "", configDir);
+      // The detail quotes its paths, which escapes Windows separators.
+      assert.include(terminal.failure.detail ?? "", JSON.stringify(cwd));
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10116,8 +10410,116 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
-      assert.equal(terminal.failure.message, cliText);
+      assert.equal(
+        terminal.failure.message,
+        "Anthropic rejected the request: your organization does not have access to this model. Check that your account has access to this model.",
+      );
+      assert.equal(terminal.failure.detail, cliText);
       assert.equal(terminal.failure.code, "api_error_403");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  // Texts and labels as Claude CLI 2.1.322 writes them on its synthetic error message.
+  it.effect.each([
+    {
+      name: "no credit",
+      error: "billing_error" as const,
+      text: "Credit balance is too low",
+      expected:
+        'The Claude account in use has no credit ("Credit balance is too low"). Add credit to that account, or sign in with a Claude subscription in Settings and remove any ANTHROPIC_API_KEY that overrides it. Then send the message again.',
+      code: "billing_error",
+    },
+    {
+      name: "an invalid API key",
+      error: "authentication_failed" as const,
+      apiErrorStatus: 401,
+      text: "Invalid API key \u00b7 Fix external API key",
+      expected:
+        "Anthropic rejected the API key Claude Code is using. Fix or remove ANTHROPIC_API_KEY (or your API key helper) so Claude Code uses your subscription login, then send the message again.",
+      code: "invalid_api_key",
+    },
+    {
+      name: "a disabled organization",
+      error: "invalid_request" as const,
+      text: "Your ANTHROPIC_API_KEY belongs to a disabled organization \u00b7 Update or unset the environment variable",
+      expected:
+        "Anthropic refused the Claude account in use: Your ANTHROPIC_API_KEY belongs to a disabled organization. Update or unset the environment variable.",
+      code: "organization_disabled",
+    },
+    {
+      name: "an organization without subscription access",
+      error: "oauth_org_not_allowed" as const,
+      apiErrorStatus: 403,
+      text: "Your organization has disabled Claude subscription access for Claude Code \u00b7 Use an Anthropic API key instead, or ask your admin to enable access",
+      expected:
+        "Anthropic refused the Claude account in use: Your organization has disabled Claude subscription access for Claude Code. Use an Anthropic API key instead, or ask your admin to enable access.",
+      code: "oauth_org_not_allowed",
+    },
+    {
+      name: "an account on hold",
+      error: "account_on_hold" as const,
+      apiErrorStatus: 403,
+      text: "Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/appeal",
+      expected:
+        "Anthropic refused the Claude account in use: Your account is on hold and can't sign in to Claude Code. View details or appeal: https://claude.ai/appeal.",
+      code: "account_on_hold",
+    },
+    {
+      name: "verification required, with no CLI text",
+      error: "verification_required" as const,
+      apiErrorStatus: 403,
+      text: "",
+      expected:
+        "Anthropic refused the Claude account in use: the organization must be verified first.",
+      code: "verification_required",
+    },
+  ])("names the account failure for $name instead of the request", (input) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-account-failure"),
+          text: "Continue.",
+          attachments: [],
+        }),
+      );
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantErrorFrame({
+          uuid: "00000000-0000-4000-8000-000000000610",
+          error: input.error,
+          text: input.text,
+        }),
+        makeResultFrame({
+          uuid: "00000000-0000-4000-8000-000000000611",
+          result: input.text,
+          isError: true,
+          apiErrorStatus: input.apiErrorStatus ?? 400,
+          terminalReason: "api_error",
+        }),
+      ]);
+
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, "failed");
+      if (terminal.status !== "failed") return;
+      assert.equal(terminal.failure.message, input.expected);
+      // An empty CLI text leaves no detail.
+      assert.equal(terminal.failure.detail ?? "", input.text);
+      assert.equal(terminal.failure.code, input.code);
+      // Sending again fails the same way, so automatic restarts skip it.
+      assert.equal(terminal.failure.class, "permission_error");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10939,8 +11341,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(
         terminal.failure.message,
         expectedLimit
-          ? "Claude usage limit reached. Send the message again once the limit resets."
-          : "Claude gave up after repeated API errors.",
+          ? "Claude usage limit reached. Switch to another model or provider to keep working now."
+          : "Claude stopped after several failed requests to Anthropic. Wait a minute and send the message again.",
       );
     }).pipe(
       Effect.provide(
@@ -14262,12 +14664,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     {
       windowStatus: "allowed",
       expectedClass: "provider_error",
-      expectedMessage: "Claude stopped: the prompt exceeds the model's context window.",
+      expectedMessage: "This conversation is too long for the model.",
     },
     {
       windowStatus: "rejected",
       expectedClass: "usage_limit",
-      expectedMessage: "Claude usage limit reached. Send the message again once the limit resets.",
+      expectedMessage: "Claude usage limit reached.",
     },
   ] as const)(
     "classifies blocking_limit by its rate-limit evidence ($windowStatus window)",
@@ -17624,7 +18026,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(terminal?.status, "failed");
       if (terminal?.status !== "failed") return;
       assert.equal(terminal.threadDisposition, "reusable");
-      assert.include(terminal.failure.message, "never started a turn");
+      assert.include(terminal.failure.message, "received this message but didn't reply");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -24866,7 +25268,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       if (terminal?.status !== "failed") return;
       assert.include(terminal.failure.message, "Claude Code process terminated by signal SIGABRT");
       assert.notInclude(terminal.failure.message, "stderr");
-      assert.equal(terminal.failure.code, "process_killed_by_signal");
+      // Cue files every provider crash under one code; the signal stays in the message.
+      assert.equal(terminal.failure.code, "provider_crashed");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -27178,6 +27581,71 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
+    );
+
+    it.effect(
+      "delivers per-turn instructions through UserPromptSubmit hook additionalContext once, never in user message text",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* makeWakeHarness;
+          const note =
+            "[Cue onboarding note: this is not the user's first conversation. Do not make the onboarding offer; just answer the message.]";
+          yield* harness.runtime.startTurn({
+            ...makeClaudeTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make("onboarding-hook-attempt"),
+              text: "Can you continue from here?",
+              attachments: [],
+            }),
+            turnInstructions: note,
+          });
+          const offered = harness.offeredMessages.at(-1)?.message.content;
+          assert.isString(offered);
+          assert.include(offered, "Can you continue from here?");
+          assert.notInclude(offered, "Cue onboarding note");
+          const submit = () =>
+            Effect.promise(() =>
+              Promise.all(
+                (harness.getOpenedOptions()?.hooks?.UserPromptSubmit ?? []).flatMap((matcher) =>
+                  matcher.hooks.map((hook) =>
+                    hook(
+                      {
+                        hook_event_name: "UserPromptSubmit",
+                        prompt: "Can you continue from here?",
+                        session_id: WAKE_NATIVE_SESSION,
+                        transcript_path: "/transcript.jsonl",
+                        cwd: "/workspace",
+                      },
+                      undefined,
+                      { signal: new AbortController().signal },
+                    ),
+                  ),
+                ),
+              ),
+            );
+          assert.deepEqual(yield* submit(), [
+            {
+              hookSpecificOutput: {
+                hookEventName: "UserPromptSubmit",
+                additionalContext: note,
+              },
+            },
+          ]);
+          // One-shot per turn: a second invocation on the same turn gets nothing.
+          assert.deepEqual(yield* submit(), [{}]);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
     );
 
     it.effect(

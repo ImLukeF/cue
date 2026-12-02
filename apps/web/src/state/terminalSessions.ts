@@ -20,8 +20,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { isProductFeatureShown } from "../product/productFlags";
 import { formatEnvironmentQueryError } from "./query";
 import { terminalEnvironment } from "./terminal";
+import { terminalAttachReadyAtom } from "./terminalSpawnGate.cue";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 import {
   environmentSession,
@@ -158,7 +160,9 @@ const attachedTerminalSessionFamily = Atom.family((key: string) => {
     const canRead = sessionHasScope(session, AuthTerminalReadScope);
     const canOperate = sessionHasScope(session, AuthTerminalOperateScope);
     const attach = canOperate
-      ? get(terminalEnvironment.attach({ environmentId, input: terminal }))
+      ? get(terminalAttachReadyAtom(environmentId, terminal))
+        ? get(terminalEnvironment.attach({ environmentId, input: terminal }))
+        : null
       : canRead
         ? get(
             terminalEnvironment.observe({
@@ -233,7 +237,7 @@ export function useKnownTerminalSessions(input: {
 }): ReadonlyArray<KnownTerminalSession> | null {
   const canRead = useEnvironmentScope(input.environmentId, AuthTerminalReadScope);
   return useAtomValue(
-    input.environmentId === null || !canRead
+    input.environmentId === null || !canRead || !isProductFeatureShown("terminalSurface")
       ? NO_KNOWN_TERMINAL_SESSIONS_ATOM
       : knownTerminalSessionsAtom(input.environmentId, input.threadId),
   );
@@ -277,7 +281,10 @@ export function useThreadRunningTerminalIds(input: {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
 }): ReadonlyArray<string> {
-  const sessions = useKnownTerminalSessions(input);
+  // Running terminals show on thread rows, which the terminal surface alone leaves out.
+  const sessions = useKnownTerminalSessions(
+    isProductFeatureShown("terminal") ? input : { environmentId: null, threadId: null },
+  );
   return selectRunningSubprocessTerminalIds(sessions ?? []);
 }
 

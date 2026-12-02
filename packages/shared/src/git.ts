@@ -11,12 +11,15 @@ import * as Result from "effect/Result";
 
 import { foldLatinDiacritics } from "./path.ts";
 
-export const WORKTREE_BRANCH_PREFIX = "t3";
+// Cue uses `cue/`; legacy `t3code/` temporary branches stay recognized.
+export const WORKTREE_BRANCH_PREFIX = "cue";
+// Canonical `cue/<8 hex>` (or `cue-<8 hex>` when a `cue` branch blocks nested refs), plus legacy
+// `t3code` and UUID v4 shapes so existing threads stay eligible for branch renaming.
 const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
 const TEMP_WORKTREE_UUID_V4_TOKEN =
   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const TEMP_WORKTREE_BRANCH_PATTERN = new RegExp(
-  `^(?:${WORKTREE_BRANCH_PREFIX}[-/]${TEMP_WORKTREE_HEX_TOKEN}|t3code(?:[-/]${TEMP_WORKTREE_HEX_TOKEN}|\\/${TEMP_WORKTREE_UUID_V4_TOKEN}))$`,
+  `^(?:${WORKTREE_BRANCH_PREFIX}|t3code)(?:[-/]${TEMP_WORKTREE_HEX_TOKEN}|\\/${TEMP_WORKTREE_UUID_V4_TOKEN})$`,
 );
 
 export function sanitizeBranchFragment(raw: string): string {

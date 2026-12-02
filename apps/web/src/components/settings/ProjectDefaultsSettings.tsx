@@ -43,6 +43,7 @@ import {
   useScopedSettingSource,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { isProductFeatureShown } from "../../product/productFlags";
 
 const WORKTREE_SUBMODULES_OPTIONS = ["recursive", "top-level", "none"] as const;
 function isWorktreeSubmodules(value: string | null): value is WorktreeSubmodules {
@@ -200,6 +201,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             {!mixedModel && !presentation.providerNote && !effortDisabledReason && activeEntry ? (
               <TraitsPicker
                 provider={activeEntry.driverKind}
+                instanceId={selection.instanceId}
                 models={activeEntry.models}
                 model={selection.model}
                 modelOptions={selection.options ?? []}
@@ -477,6 +479,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           <SettingsRow
             serverScoped
             settingKeys={["removeAgentCreditsOnMerge"]}
+            hidden={!isProductFeatureShown("pullRequests")}
             mixed={mixedAgentCredits}
             {...searchableSetting("remove-agent-credits-on-merge")}
             description={gt(
@@ -505,6 +508,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           <SettingsRow
             serverScoped
             settingKeys={["pullRequestMergeMethod"]}
+            hidden={!isProductFeatureShown("pullRequests")}
             mixed={mixedMergeMethod}
             {...searchableSetting("pull-request-merge-method")}
             description={

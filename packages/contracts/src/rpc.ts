@@ -376,6 +376,12 @@ import {
   ServerPrepareTriageInput,
   ServerPrepareTriageResult,
   OtlpEndpointCheckResult,
+  ClientTelemetryEvent,
+  TelemetryInternalDevice,
+  TelemetryInternalDeviceError,
+  SetTelemetryPreferenceInput,
+  TelemetryPreference,
+  TelemetryPreferenceError,
   ServerConfig,
   ServerProviderUpdateError,
   ServerProviderUpdateInput,
@@ -600,6 +606,7 @@ export const WS_METHODS = {
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
+  serverRecordClientEvent: "server.recordClientEvent",
   serverRunStorageCleanup: "server.runStorageCleanup",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
@@ -636,6 +643,10 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
+  serverGetTelemetryInternalDevice: "server.getTelemetryInternalDevice",
+  serverSetTelemetryInternalDevice: "server.setTelemetryInternalDevice",
+  serverGetTelemetryPreference: "server.getTelemetryPreference",
+  serverSetTelemetryPreference: "server.setTelemetryPreference",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -767,6 +778,12 @@ const WsServerProbeRpc = Rpc.make(WS_METHODS.serverProbe, {
   success: Schema.Struct({
     serverTime: Schema.optionalKey(IsoDateTime),
   }),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerRecordClientEventRpc = Rpc.make(WS_METHODS.serverRecordClientEvent, {
+  payload: ClientTelemetryEvent,
+  success: Schema.Struct({}),
   error: EnvironmentAuthorizationError,
 });
 
@@ -1179,6 +1196,34 @@ const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint
   error: EnvironmentAuthorizationError,
 });
 
+const WsServerGetTelemetryInternalDeviceRpc = Rpc.make(
+  WS_METHODS.serverGetTelemetryInternalDevice,
+  {
+    payload: Schema.Struct({}),
+    success: TelemetryInternalDevice,
+    error: EnvironmentAuthorizationError,
+  },
+);
+
+const WsServerSetTelemetryInternalDeviceRpc = Rpc.make(
+  WS_METHODS.serverSetTelemetryInternalDevice,
+  {
+    payload: TelemetryInternalDevice,
+    success: TelemetryInternalDevice,
+    error: Schema.Union([EnvironmentAuthorizationError, TelemetryInternalDeviceError]),
+  },
+);
+const WsServerGetTelemetryPreferenceRpc = Rpc.make(WS_METHODS.serverGetTelemetryPreference, {
+  payload: Schema.Struct({}),
+  success: TelemetryPreference,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerSetTelemetryPreferenceRpc = Rpc.make(WS_METHODS.serverSetTelemetryPreference, {
+  payload: SetTelemetryPreferenceInput,
+  success: TelemetryPreference,
+  error: Schema.Union([EnvironmentAuthorizationError, TelemetryPreferenceError]),
+});
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
@@ -2322,6 +2367,8 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     usageLimitsCommand: Schema.optional(Schema.Boolean),
     /** Omit per-cwd provider snapshots; the client fetches its cwd through `server.refreshProviders`. */
     workspaceSnapshotsOnDemand: Schema.optional(Schema.Boolean),
+    /** Background notices arrive on their own event, which older clients can't decode. */
+    backgroundNotices: Schema.optional(Schema.Boolean),
     /** With on-demand snapshots, also omit machine slash commands and skills a cwd snapshot replaces. */
     providerCatalogsOnDemand: Schema.optional(Schema.Boolean),
     /**
@@ -2513,6 +2560,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
+  WsServerRecordClientEventRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsServerUpdateProviderRpc,
@@ -2574,6 +2622,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
+  WsServerGetTelemetryInternalDeviceRpc,
+  WsServerSetTelemetryInternalDeviceRpc,
+  WsServerGetTelemetryPreferenceRpc,
+  WsServerSetTelemetryPreferenceRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,

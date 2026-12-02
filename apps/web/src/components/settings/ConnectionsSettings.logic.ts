@@ -293,7 +293,7 @@ export function parseRemotePairingFields(
   const host = input.host.trim();
   const pairingCode = input.pairingCode.trim();
   if (!host) {
-    throw new Error(resolve(msg("Enter a backend host.")));
+    throw new Error(resolve(msg("Enter the address of the computer.")));
   }
   if (!pairingCode) {
     throw new Error(resolve(msg("Enter a pairing code.")));

@@ -1242,7 +1242,8 @@ describe("OrchestratorMcpService", () => {
         assert.equal(error.code, "orchestration_error");
         assert.equal(
           error.message,
-          `Unable to dispose delegated task ${taskId} completion delivery: refused by the orchestrator`,
+          // Cue's plain wording for agents (`errorMessage`).
+          "Couldn't stop the helper's report to this chat: refused by the orchestrator. Try again.",
         );
       }),
   );
@@ -1600,7 +1601,9 @@ describe("OrchestratorMcpService provider resolution", () => {
     version: input.enabled === false ? null : "test",
     status: input.enabled === false ? "disabled" : "ready",
     auth: { status: input.enabled === false ? "unknown" : "authenticated" },
-    ...(input.enabled === false ? { message: "Provider is disabled in T3 Code settings." } : {}),
+    ...(input.enabled === false
+      ? { message: "Provider is disabled in Cue settings." }
+      : {}),
     checkedAt: "2026-09-13T00:00:00.000Z",
     models:
       input.model === undefined
@@ -2258,10 +2261,18 @@ describe("OrchestratorMcpService provider resolution", () => {
           const byId = new Map(
             capabilities.providers.map((provider) => [provider.providerInstanceId, provider]),
           );
+          const unusable = new Set([
+            disabledAntigravityInstanceId,
+            disabledWithoutAdapterInstanceId,
+            projectDisabledInstanceId,
+            forkOnlyInstanceId,
+          ]);
+          const expectedModelIds = (provider: ServerProvider) =>
+            unusable.has(provider.instanceId) ? [] : provider.models.map((model) => model.slug);
           for (const provider of providers) {
             assert.deepEqual(
               byId.get(provider.instanceId)?.models.map((model) => model.id),
-              provider.models.map((model) => model.slug),
+              expectedModelIds(provider),
             );
           }
 
@@ -2283,7 +2294,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               refreshed.providers
                 .find((entry) => entry.providerInstanceId === provider.instanceId)
                 ?.models.map((model) => model.id),
-              provider.models.map((model) => model.slug),
+              expectedModelIds(provider),
             );
           }
 
@@ -2308,20 +2319,20 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.isDefined(disabled);
           assert.isFalse(disabled!.canRunChildTask);
           assert.isFalse(disabled!.canRunCrossProviderChildTask);
-          assert.deepEqual(disabled!.constraints, ["Provider instance is disabled."]);
+          assert.deepEqual(disabled!.constraints, ["it's turned off"]);
 
           const projectDisabled = byId.get(projectDisabledInstanceId);
           assert.isDefined(projectDisabled);
           assert.isFalse(projectDisabled!.canRunChildTask);
-          assert.deepEqual(projectDisabled!.constraints, ["Provider instance is disabled."]);
+          assert.deepEqual(projectDisabled!.constraints, ["it's turned off"]);
 
           const disabledWithoutAdapter = byId.get(disabledWithoutAdapterInstanceId);
           assert.isDefined(disabledWithoutAdapter);
           assert.isFalse(disabledWithoutAdapter!.canRunChildTask);
           assert.isFalse(disabledWithoutAdapter!.canRunCrossProviderChildTask);
           assert.deepEqual(disabledWithoutAdapter!.constraints, [
-            "No V2 provider adapter is registered.",
-            "Provider instance is disabled.",
+            "it can't run as a helper in this version",
+            "it's turned off",
           ]);
 
           const fork = byId.get(forkOnlyInstanceId);
@@ -2329,14 +2340,304 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.isFalse(fork!.canRunChildTask);
           assert.isFalse(fork!.canRunCrossProviderChildTask);
           assert.deepEqual(fork!.constraints, [
-            "No V2 provider adapter is registered.",
+            "it can't run as a helper in this version",
             "Driver 'forkOnly' is not registered in this build.",
-            "Provider instance is disabled.",
+            "it's turned off",
           ]);
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
       }),
   );
 
+  it.effect("offers no models from providers that cannot run work until they are ready", () =>
+    Effect.gen(function* () {
+      const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+      const opencodeInstanceId = ProviderInstanceId.make("opencode");
+      const claudeReady = providerSnapshot({
+        instanceId: claudeInstanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      });
+      const codexReady = providerSnapshot({
+        instanceId: codexInstanceId,
+        driver: ProviderDriverKind.make("codex"),
+        model: "gpt-5.4",
+      });
+      let providers: ReadonlyArray<ServerProvider> = [
+        {
+          ...claudeReady,
+          installed: false,
+          status: "error",
+          auth: { status: "unknown" },
+          message: "Claude Agent CLI (`claude`) was not found on PATH.",
+        },
+        { ...codexReady, status: "error", auth: { status: "unauthenticated" } },
+        providerSnapshot({
+          instanceId: opencodeInstanceId,
+          driver: ProviderDriverKind.make("opencode"),
+          model: "opencode/glm-5.3-flash-free",
+        }),
+      ];
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: () => Effect.succeed(parentProjection([])),
+        }),
+        ServerSettings.layerTest({
+          // OpenCode is off until configured.
+          providerInstances: {
+            [opencodeInstanceId]: { driver: ProviderDriverKind.make("opencode"), enabled: true },
+          },
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.sync(() => providers),
+        }),
+        adapterRegistryLayer([claudeInstanceId, codexInstanceId, opencodeInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const offered = (capabilities: OrchestratorMcpCapabilitiesResult) =>
+          Object.fromEntries(
+            capabilities.providers.map((provider) => [
+              provider.providerInstanceId,
+              [provider.canRunChildTask, provider.models.map((model) => model.id)],
+            ]),
+          );
+
+        const initial = yield* service.capabilities(scope);
+        assert.deepEqual(offered(initial), {
+          claudeAgent: [false, []],
+          codex: [false, []],
+          opencode: [true, ["opencode/glm-5.3-flash-free"]],
+        });
+        assert.deepEqual(
+          initial.providers.find((provider) => provider.providerInstanceId === codexInstanceId)
+            ?.constraints,
+          ["it isn't working right now", "it's signed out"],
+        );
+
+        providers = providers.map((provider) =>
+          provider.instanceId === claudeInstanceId
+            ? {
+                ...claudeReady,
+                enabled: true,
+                installed: false,
+                status: "warning",
+                auth: { status: "unknown" },
+                statusPending: true,
+                message: "Claude provider status has not been checked in this session yet.",
+              }
+            : provider.instanceId === codexInstanceId
+              ? { ...codexReady, enabled: false, status: "warning", auth: { status: "unknown" } }
+              : provider,
+        );
+        assert.deepEqual(offered(yield* service.capabilities(scope)), {
+          claudeAgent: [false, []],
+          codex: [false, []],
+          opencode: [true, ["opencode/glm-5.3-flash-free"]],
+        });
+
+        providers = providers.map((provider) =>
+          provider.instanceId === claudeInstanceId ? claudeReady : provider,
+        );
+        assert.deepEqual(offered(yield* service.capabilities(scope)), {
+          claudeAgent: [true, ["claude-opus-5-5"]],
+          codex: [false, []],
+          opencode: [true, ["opencode/glm-5.3-flash-free"]],
+        });
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  describe("a provider that is installed and enabled but not verified yet", () => {
+    const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const claudeSelection = { instanceId: claudeInstanceId, model: "claude-opus-5-5" } as const;
+    // The Claude probe reports this when it cannot confirm sign-in, while Claude still works.
+    const claudeWarning: ServerProvider = {
+      ...providerSnapshot({
+        instanceId: claudeInstanceId,
+        driver: claudeDriver,
+        model: "claude-opus-5-5",
+      }),
+      status: "warning",
+      auth: { status: "unknown" },
+      message: "Could not verify Claude authentication status from initialization result.",
+    };
+    const codex = providerSnapshot({
+      instanceId: codexInstanceId,
+      driver: ProviderDriverKind.make("codex"),
+      model: "gpt-5.4",
+    });
+    const claudeScope: McpInvocationScope = {
+      ...scope,
+      thread: { ...scope.thread!, providerInstanceId: claudeInstanceId },
+    };
+    const claudeParent = (subagents: ReadonlyArray<unknown>): OrchestrationV2ThreadProjection => {
+      const projection = parentProjection(subagents, claudeSelection);
+      return {
+        ...projection,
+        runs: projection.runs.map((run) => ({ ...run, providerInstanceId: claudeInstanceId })),
+      };
+    };
+    const task = {
+      id: taskId,
+      threadId: parentThreadId,
+      runId: parentRunId,
+      parentNodeId,
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: claudeDriver,
+      providerInstanceId: claudeInstanceId,
+      providerThreadId: null,
+      childThreadId,
+      nativeTaskRef: null,
+      prompt: "Review the diff.",
+      title: null,
+      model: "claude-opus-5-5",
+      status: "running",
+      result: null,
+      startedAt: null,
+      completedAt: null,
+    };
+
+    const run = <A, E>(
+      body: (input: {
+        readonly service: OrchestratorMcpService.OrchestratorMcpService["Service"];
+        readonly dispatched: Ref.Ref<ReadonlyArray<{ readonly type: string }>>;
+        readonly probes: Ref.Ref<number>;
+      }) => Effect.Effect<A, E>,
+    ) =>
+      Effect.gen(function* () {
+        const dispatched = yield* Ref.make<ReadonlyArray<{ readonly type: string }>>([]);
+        const probes = yield* Ref.make(0);
+        let delegated = false;
+        const layerDependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            assertProviderInstanceEnabled: () => Effect.void,
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? claudeParent(delegated ? [task] : [])
+                  : ({
+                      ...childProjection,
+                      // create_threads reads the committed thread's selection back.
+                      thread: { ...childProjection.thread, modelSelection: claudeSelection },
+                    } as OrchestrationV2ThreadProjection),
+              ),
+            dispatch: (command) =>
+              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    delegated = true;
+                  }),
+                ),
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      sequence: 1,
+                      commandId: null,
+                      event: { type: "subagent.updated", payload: task },
+                    },
+                  ],
+                } as never),
+              ),
+          }),
+          ServerSettings.layerTest(),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([codex, claudeWarning]),
+            refreshInstance: () =>
+              Ref.update(probes, (count) => count + 1).pipe(Effect.as([codex, claudeWarning])),
+          }),
+          adapterRegistryLayer([codexInstanceId, claudeInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        );
+        return yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          return yield* body({ service, dispatched, probes });
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+      });
+
+    it.effect("accepts child tasks in capabilities but lists none of its models", () =>
+      run(({ service }) =>
+        Effect.gen(function* () {
+          const capabilities = yield* service.capabilities(claudeScope);
+          const claude = capabilities.providers.find(
+            (provider) => provider.providerInstanceId === claudeInstanceId,
+          );
+          assert.isDefined(claude);
+          assert.isTrue(claude!.canRunChildTask);
+          assert.isTrue(claude!.canRunCrossProviderChildTask);
+          assert.deepEqual(claude!.models, []);
+          assert.deepEqual(claude!.constraints, [
+            "Not verified yet. Could not verify Claude authentication status from initialization result. Child tasks are still accepted, but do not offer this provider or its models to the user as available.",
+          ]);
+          assert.equal(capabilities.inheritedProviderInstanceId, claudeInstanceId);
+          assert.equal(capabilities.inheritedModel, "claude-opus-5-5");
+        }),
+      ),
+    );
+
+    it.effect("delegate_task inherits the parent's instance without re-probing it", () =>
+      run(({ service, dispatched, probes }) =>
+        Effect.gen(function* () {
+          const result = yield* service.delegateTask(claudeScope, {
+            task: "Review the diff.",
+            mode: "async",
+            clientRequestId: "delegate-warning-inherit-1",
+          });
+          assert.equal(result.providerInstanceId, claudeInstanceId);
+          const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+            readonly type: string;
+            readonly modelSelection?: unknown;
+          }>;
+          assert.deepEqual(
+            commands.map((command) => [command.type, command.modelSelection]),
+            [["delegated_task.request", claudeSelection]],
+          );
+          assert.equal(yield* Ref.get(probes), 0);
+        }),
+      ),
+    );
+
+    it.effect("create_threads starts threads on it, inherited or by driver", () =>
+      run(({ service, dispatched, probes }) =>
+        Effect.gen(function* () {
+          yield* service.createThreads(claudeScope, {
+            threads: [
+              { prompt: "Review the diff." },
+              { prompt: "Review the tests.", target: { driverKind: claudeDriver } },
+            ],
+            clientRequestId: "create-threads-warning-1",
+          });
+          const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+            readonly type: string;
+            readonly modelSelection?: unknown;
+          }>;
+          assert.deepEqual(
+            commands
+              .filter((command) => command.type === "thread.create")
+              .map((command) => command.modelSelection),
+            [claudeSelection, claudeSelection],
+          );
+          assert.equal(yield* Ref.get(probes), 0);
+        }),
+      ),
+    );
+  });
   describe("listed models", () => {
     const opencodeInstanceId = ProviderInstanceId.make("opencode");
     const model = (slug: string, extra: Partial<ServerProvider["models"][number]> = {}) => ({
@@ -2420,6 +2721,13 @@ describe("OrchestratorMcpService provider resolution", () => {
                     ),
                 }),
                 ServerSettings.layerTest({
+                  // OpenCode is off until configured.
+                  providerInstances: {
+                    [opencodeInstanceId]: {
+                      driver: ProviderDriverKind.make("opencode"),
+                      enabled: true,
+                    },
+                  },
                   favorites: [
                     { provider: codexInstanceId, model: "gpt-4" },
                     { provider: opencodeInstanceId, model: "oc/m10" },
@@ -2680,7 +2988,12 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never;
             }),
         }),
-        ServerSettings.layerTest(),
+        // Cue: a provider turned off for the caller's project lists no models.
+        ServerSettings.layerTest({
+          providerInstances: {
+            [opencodeInstanceId]: { driver: ProviderDriverKind.make("opencode"), enabled: true },
+          },
+        }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([opencode]),
           refreshInstance: () => Effect.succeed([opencode]),
@@ -2971,7 +3284,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           })
           .pipe(Effect.flip);
         assert.equal(byInstance.code, "provider_unavailable");
-        assert.isTrue(byInstance.message.includes("No V2 provider adapter is registered."));
+        assert.isTrue(byInstance.message.includes("it can't run as a helper in this version"));
 
         const byDriver = yield* service
           .delegateTask(scope, {
@@ -2983,7 +3296,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           .pipe(Effect.flip);
         assert.equal(byDriver.code, "provider_unavailable");
         assert.isTrue(
-          byDriver.message.includes("No V2 provider adapter is registered for driver forkOnly."),
+          byDriver.message.includes("Can't hand this to forkOnly: it can't run as a helper"),
         );
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
@@ -3031,13 +3344,16 @@ describe("OrchestratorMcpService provider resolution", () => {
           .pipe(Effect.flip);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
       assert.equal(error.code, "orchestration_error");
-      assert.equal(error.message, "Unable to create delegated task: refused by the orchestrator");
+      assert.equal(
+        error.message,
+        "Couldn't start the helper: refused by the orchestrator. Try again.",
+      );
     }),
   );
 
   it.effect.each([
     { failingType: "thread.create", prefix: "Unable to create thread 1: " },
-    { failingType: "message.dispatch", prefix: "Unable to start thread 1: " },
+    { failingType: "message.dispatch", prefix: "Couldn't start chat 1: " },
     {
       failingType: "thread.created.record",
       prefix: "Unable to record thread 1 in the parent timeline: ",
@@ -3098,7 +3414,8 @@ describe("OrchestratorMcpService provider resolution", () => {
             .pipe(Effect.flip);
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
         assert.equal(error.code, "orchestration_error");
-        assert.equal(error.message, `${prefix}refused by the orchestrator`);
+        // Cue adds what to do next after the cause.
+        assert.include(error.message, `${prefix}refused by the orchestrator`);
       }),
   );
 
@@ -3152,17 +3469,19 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.equal(prefixed.code, "model_unavailable");
         assert.equal(
           prefixed.message,
-          "Model anthropic/claude-opus-5-3 is not advertised by provider codex. " +
-            "Did you mean claude-opus-5-3?",
+          // Cue: plain-language refusal around upstream's hint.
+          "Can't hand this to codex: it has no model anthropic/claude-opus-5-3. " +
+            "Did you mean claude-opus-5-3? Pick one of its models, or another provider.",
         );
 
         const unmatched = yield* refuse("opus-5.5");
         assert.equal(
           unmatched.message,
-          "Model opus-5.5 is not advertised by provider codex. Advertised models: " +
+          "Can't hand this to codex: it has no model opus-5.5. Advertised models: " +
             "claude-opus-5-1, claude-opus-5-2, claude-opus-5-3, claude-opus-5-4, claude-opus-5-5, " +
             "claude-opus-5-6, claude-opus-5-7, claude-opus-5-8 and 2 more; " +
-            "orchestrator_capabilities with search finds them.",
+            "orchestrator_capabilities with search finds them. " +
+            "Pick one of its models, or another provider.",
         );
 
         const updateRequired = yield* refuse("claude-fable-5-2");
@@ -4046,11 +4365,11 @@ describe("OrchestratorMcpService provider resolution", () => {
                 testCase.name === "explicit-disabled-without-adapter"
               ) {
                 const expectedMessage =
-                  `Provider ${codexInstanceId} cannot run a child task: ` +
+                  `Can't hand this to ${codexInstanceId}: ` +
                   (testCase.name === "explicit-disabled-without-adapter"
-                    ? "No V2 provider adapter is registered. "
+                    ? "it can't run as a helper in this version, "
                     : "") +
-                  "Provider instance is disabled.";
+                  "it's turned off. Fix it in Settings, or pick another provider.";
                 assert.equal(error.message, expectedMessage);
                 const threadError = yield* service
                   .createThreads(scope, {
@@ -4062,7 +4381,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 assert.equal(threadError.message, expectedMessage);
               }
               if (testCase.name === "cross-driver-no-available-candidate") {
-                assert.isTrue(error.message.includes("driver claudeAgent"), testCase.name);
+                assert.isTrue(error.message.includes("hand this to claudeAgent"), testCase.name);
                 const threadError = yield* service
                   .createThreads(scope, {
                     threads: [{ prompt: "Summarize the diff.", target }],
@@ -4075,7 +4394,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   `${testCase.name}-createThreads`,
                 );
                 assert.isTrue(
-                  threadError.message.includes("driver claudeAgent"),
+                  threadError.message.includes("hand this to claudeAgent"),
                   `${testCase.name}-createThreads`,
                 );
               }
@@ -5729,6 +6048,7 @@ describe("OrchestratorMcpService thread list", () => {
                 ...thread,
                 mayBeLive: isLiveSubagentShell(thread),
                 hasRemoteTasks: false,
+                sidebarHidden: thread.sidebarHidden === true,
               })),
             ),
           getShellSnapshot: (options) => {

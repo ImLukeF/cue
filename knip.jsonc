@@ -23,9 +23,11 @@
     },
     "scripts": {
       // Knip loads its preprocessor through a CLI option; native verification and
-      // worktree setup (from t3.json) run directly. release-desktop.yml bundles the
-      // Windows verify script with esbuild through a path knip does not trace,
-      // electron-builder loads the macOS signer and the Linux afterPack hook by path, and mobile-e2e.ts runs
+      // worktree setup (from t3.json) run directly. Cue's apply-branding
+      // runs by hand after an upstream merge (docs/branding.md). release-desktop.yml
+      // bundles the Windows verify script with esbuild through a path knip does not
+      // trace, electron-builder loads the macOS signer and the Linux afterPack hook by
+      // path, and mobile-e2e.ts runs
       // agent-device's CLI by path, and mobile-behavior.ts spawns its runner by path.
       // release-desktop.yml runs the desktop launch check through xvfb-run, which knip
       // does not trace.
@@ -41,6 +43,7 @@
         "prove-scenario.ts",
         "scenarios/*.ts",
         "setup-worktree.ts",
+        "apply-branding.ts",
         "sign-macos.ts",
         "prepare-server-compile-cache.cjs",
         "smoke-desktop-app.ts",
@@ -64,6 +67,8 @@
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
         "src/provider/testFixtures/*.mjs",
+        // Cue pro imports the build-time extension API by path.
+        "src/extensionApi.ts!",
         // graphqlgen reads its config.
         "graphql.config.ts",
       ],
@@ -72,12 +77,15 @@
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       // Native and disk-loaded provider packages stay external to the bundle; the
-      // CLI archive and desktop sidecar stage them from this manifest.
+      // CLI archive and desktop sidecar stage them from this manifest. Cue's
+      // computer-use runtime externals, which the server bundle leaves on disk.
       "ignoreDependencies": [
         "@effect/platform-node-shared",
         "@t3tools/web",
         "ffi-rs",
         "transcribe-cpp",
+        "open-computer-use",
+        "playwright-core",
       ],
     },
     "apps/desktop": {
@@ -104,9 +112,18 @@
       "ignoreDependencies": ["playwright-core", "electron-builder"],
     },
     "apps/web": {
+      // Vitest loads this through the per-file @vitest-environment directive.
+      // The Cue Tasks plug-in's contracts come with @t3tools/tasks-web.
+      "ignoreDependencies": ["jsdom", "@t3tools/tasks-contracts"],
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
-      // fixtures run under node.
-      "entry": ["scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
+      // fixtures run under node. Cue pro imports the build-time extension API
+      // by path. The browser registers the web push service worker by URL (src/cloud/webPush.ts).
+      "entry": [
+        "scripts/warm-dep-cache.ts",
+        "test/fixtures/**/*.mjs",
+        "src/extensionApi.ts!",
+        "public/push-sw.js",
+      ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
@@ -139,7 +156,15 @@
     },
     "apps/mobile/modules/t3-source-text": {
       // React Native codegen discovers component specifications by filename.
-      "entry": ["src/*NativeComponent.ts!"],
+      // Cue keeps apps/mobile outside the pnpm workspace, so the
+      // mobile package scripts that would reach these files are not analyzed:
+      // the React Native CLI reads react-native.config.js, and the icon sync
+      // script runs by hand (`sync:pierre-icons`).
+      "entry": [
+        "src/*NativeComponent.ts!",
+        "react-native.config.js",
+        "scripts/sync-pierre-file-icons.mjs",
+      ],
     },
     "infra/task-cache": {
       "ignore": ["vendor/**"],
@@ -161,6 +186,12 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/computer-use-web": {
+      "includeEntryExports": true,
+      // React DOM pairs with the React this plug-in renders into the web host. Its
+      // tsconfig loads vite/client types, which knip reads only from a tsc script.
+      "ignoreDependencies": ["react-dom", "@types/react-dom", "vite"],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

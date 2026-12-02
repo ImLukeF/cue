@@ -6,6 +6,10 @@ import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import {
+  FREE_AGENT_DRIVER,
+  FREE_AGENT_MODEL_LIKE,
+} from "@t3tools/provider-core/server/freeAgentSetup";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
@@ -105,10 +109,7 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
-import {
-  DEFERRED_COMMAND_MESSAGE_CONDITION,
-  JAVASCRIPT_TRIM_WHITESPACE,
-} from "./deferredCommandMessage.ts";
+import { JAVASCRIPT_TRIM_WHITESPACE } from "./deferredCommandMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
 import {
   isFoldableWorkItem,
@@ -521,6 +522,8 @@ export interface ActiveShellIndexEntry extends Pick<
   readonly mayBeLive: boolean;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
+  /** A task-agent thread, which thread lists leave out. */
+  readonly sidebarHidden: boolean;
 }
 
 /** What thread listings filter and order an active thread by, without building its shell. */
@@ -573,6 +576,14 @@ export interface ProjectionStoreV2Shape {
     options: ProjectionTimelinePageOptions,
   ) => Effect.Effect<ProjectionTimelinePage, ProjectionStoreV2Error>;
   readonly getMessageCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
+  /**
+   * Whether a person sent a message, from web or mobile, in any thread other than this one.
+   * With `exceptFreeAgent`, a message whose run went to the free agent does not count.
+   */
+  readonly hasPersonMessageOutsideThread: (
+    threadId: ThreadId,
+    options?: { readonly exceptFreeAgent?: boolean },
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** Bytes of tool output a transcript export is sure to hold, or 0 when it can fit in `limit`. */
   readonly getTranscriptByteFloor: (
     threadId: ThreadId,
@@ -715,6 +726,10 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<{ readonly parentThreadId: ThreadId; readonly taskId: NodeId }>,
     ProjectionStoreV2Error
   >;
+  /**
+   * Turn items are the run's own, the thread's notifications recorded without a run, and its
+   * compactions, which end what a native conversation still holds.
+   */
   readonly getTurnStartContext: (
     threadId: ThreadId,
     runId: RunId,
@@ -2038,6 +2053,10 @@ export function threadShellFromProjection(
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
+    ...(projection.thread.sidebarHidden === true ? { sidebarHidden: true } : {}),
+    ...(projection.thread.linkedProjectIds === undefined
+      ? {}
+      : { linkedProjectIds: projection.thread.linkedProjectIds }),
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
@@ -2343,6 +2362,10 @@ function shellFromState(input: {
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
+    ...(input.state.thread.sidebarHidden === true ? { sidebarHidden: true } : {}),
+    ...(input.state.thread.linkedProjectIds === undefined
+      ? {}
+      : { linkedProjectIds: input.state.thread.linkedProjectIds }),
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
@@ -5597,10 +5620,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextTransferPayload, threadId)));
             const turnItems = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_turn_items
-              -- Look up one run's items by key, not by walking the thread's whole history in ordinal order.
-              INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
-              WHERE thread_id = ${threadId} AND run_id = ${runId} ORDER BY ordinal ASC, turn_item_id ASC
+              SELECT payload_json FROM (
+                SELECT payload_json, ordinal, turn_item_id FROM orchestration_v2_projection_turn_items
+                -- Look up one run's items by key, not by walking the thread's whole history in ordinal order.
+                INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+                WHERE thread_id = ${threadId} AND run_id = ${runId}
+                UNION ALL
+                SELECT payload_json, ordinal, turn_item_id FROM orchestration_v2_projection_turn_items
+                WHERE thread_id = ${threadId}
+                  AND ((run_id IS NULL AND type = 'notification')
+                    OR (type = 'compaction' AND run_id IS NOT ${runId}))
+              ) ORDER BY ordinal ASC, turn_item_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
             const providerSessions = yield* sql<PayloadRow>`
               SELECT sessions.payload_json FROM orchestration_v2_projection_provider_sessions AS sessions
@@ -5618,14 +5648,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             const messageIds = [run, unsentSource].flatMap((source) =>
               source === undefined ? [] : [source.userMessageId],
             );
-            // Earlier slash command turns defer context too; isSlashCommandMessage narrows the match.
+            // Compact retries need their original markers, and earlier slash command turns
+            // defer context too; isSlashCommandMessage narrows the match.
             const messages = yield* sql<PayloadRow>`
               SELECT payload_json FROM (
                 SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
                 WHERE thread_id = ${threadId} AND message_id IN ${sql.in(messageIds)}
                 UNION
                 SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
-                WHERE thread_id = ${threadId} AND ${sql.literal(DEFERRED_COMMAND_MESSAGE_CONDITION)}
+                WHERE thread_id = ${threadId} AND role = 'user'
+                  AND substr(ltrim(json_extract(payload_json, '$.text'), ${JAVASCRIPT_TRIM_WHITESPACE}), 1, 1) = '/'
               ) ORDER BY created_at ASC, message_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeMessagePayload, threadId)));
             const conversation = yield* sql<{ present: number }>`
@@ -6776,6 +6808,33 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         count: number;
       }>`SELECT COUNT(*) AS count FROM orchestration_v2_projection_messages WHERE thread_id = ${threadId}`.pipe(
         Effect.map((rows) => rows[0]?.count ?? 0),
+        Effect.mapError(controlReadError(threadId)),
+      );
+    // Uses the partial index on user messages and stops at the first match.
+    const hasPersonMessageOutsideThread: ProjectionStoreV2Shape["hasPersonMessageOutsideThread"] = (
+      threadId,
+      options,
+    ) =>
+      (options?.exceptFreeAgent !== true
+        ? sql<{ found: number }>`SELECT 1 AS found FROM orchestration_v2_projection_messages
+        WHERE role = 'user'
+          AND thread_id <> ${threadId}
+          AND json_extract(payload_json, '$.createdBy') = 'user'
+          AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
+        LIMIT 1`
+        : // A user message's own run_id is often unset; its run names it instead.
+          sql<{ found: number }>`SELECT 1 AS found FROM orchestration_v2_projection_runs AS run
+        JOIN orchestration_v2_projection_messages AS message
+          ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
+        WHERE run.thread_id <> ${threadId}
+          AND NOT (run.provider = ${FREE_AGENT_DRIVER}
+            AND json_extract(run.payload_json, '$.modelSelection.model') LIKE ${FREE_AGENT_MODEL_LIKE})
+          AND message.role = 'user'
+          AND json_extract(message.payload_json, '$.createdBy') = 'user'
+          AND json_extract(message.payload_json, '$.creationSource') IN ('web', 'mobile')
+        LIMIT 1`
+      ).pipe(
+        Effect.map((rows) => rows.length > 0),
         Effect.mapError(controlReadError(threadId)),
       );
     // Tool output reaches the export unchanged, so the bytes of its text, also inside a structured
@@ -9657,6 +9716,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         readonly snoozed_until: string | null;
         readonly may_be_live: number;
         readonly has_remote_tasks: number;
+        readonly sidebar_hidden: number;
       }>`
         SELECT
           t.thread_id,
@@ -9716,7 +9776,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             WHERE subagent.origin = 'app_owned'
               AND subagent.child_thread_id IS NULL
               AND json_type(subagent.payload_json, '$.remoteChild') = 'object'
-          ) AS has_remote_tasks
+          ) AS has_remote_tasks,
+          -- One list for the whole read, through the cue.core v3 partial index.
+          t.thread_id IN (
+            SELECT hidden.thread_id FROM orchestration_v2_projection_threads hidden
+            WHERE hidden.deleted_at IS NULL
+              AND hidden.archived_at IS NULL
+              AND CASE WHEN json_valid(hidden.payload_json)
+                THEN json_extract(hidden.payload_json, '$.sidebarHidden') END = 1
+          ) AS sidebar_hidden
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
@@ -9736,6 +9804,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
+        sidebarHidden: row.sidebar_hidden === 1,
       }));
     }, Effect.mapError(shellSnapshotReadError));
 
@@ -10032,6 +10101,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getRunCardRecords: readOnReader(getRunCardRecords),
       isNodeStored: readOnReader(isNodeStored),
       getMessageCount: readOnReader(getMessageCount),
+      hasPersonMessageOutsideThread: readOnReader(hasPersonMessageOutsideThread),
       getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
       getSubagentCount: readOnReader(getSubagentCount),
       getRunCount: readOnReader(getRunCount),

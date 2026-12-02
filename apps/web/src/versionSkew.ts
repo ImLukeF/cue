@@ -59,15 +59,19 @@ export function resolveVersionMismatch(
 
   const clientCore = versionCore(normalizedClientVersion);
   const serverCore = versionCore(normalizedServerVersion);
-  const compareNightlyBuilds =
-    parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
-    parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";
+  const clientBuild = parseSemver(normalizedClientVersion)?.prerelease[0];
+  const serverBuild = parseSemver(normalizedServerVersion)?.prerelease[0];
+  // Nightly and Cue builds share a core version, so their build stamps decide the order.
+  const compareBuilds =
+    clientBuild === serverBuild && (clientBuild === "nightly" || clientBuild === "cue");
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(
-          compareNightlyBuilds ? normalizedServerVersion : serverCore,
-          compareNightlyBuilds ? normalizedClientVersion : clientCore,
-        ) < 0
+          compareBuilds ? normalizedServerVersion : serverCore,
+          compareBuilds ? normalizedClientVersion : clientCore,
+        ) < 0 ||
+        // A stock T3 server under a Cue client lacks Cue's server features.
+        (clientBuild === "cue" && serverBuild !== "cue" && clientCore === serverCore)
       : normalizedServerVersion !== normalizedClientVersion;
   if (!serverIsBehind) {
     return null;
@@ -77,7 +81,7 @@ export function resolveVersionMismatch(
     clientVersion: normalizedClientVersion,
     serverVersion: normalizedServerVersion,
     hint: resolve(
-      msg("Version mismatch. Try syncing the client and server to the same T3 Code version."),
+      msg("Version mismatch. Try syncing the client and server to the same Cue version."),
     ),
   };
 }

@@ -10,8 +10,8 @@ import {
 import {
   useProjects,
   useQuietThreadShell,
+  useQuietThreadShells,
   useServerConfigs,
-  useThreadShells,
 } from "~/state/entities";
 import {
   threadPullRequestKeysEqual,
@@ -41,6 +41,7 @@ import { restrictToFirstScrollableAncestor, restrictToHorizontalAxis } from "@dn
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  Blocks,
   Bot,
   CircleDotIcon,
   Smartphone,
@@ -51,12 +52,14 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  Bot as BotGlyph,
   Plus,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
 } from "lucide-react";
 import {
+  type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
@@ -113,7 +116,14 @@ import { preventThumbButtonFocus, takeThumbButtonNavigation } from "./preview/th
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { withoutHiddenProductSurfaces } from "~/product/productFlags";
+import {
+  productRightPanelSurface,
+  useProductRightPanelThreadLaunchers,
+  useShownProductRightPanelSurfaces,
+} from "~/product/ProductSlots";
 import { observeResize } from "~/lib/observeResize";
+import { isGrokBotUrl } from "./preview/grokBot";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -158,8 +168,12 @@ export interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  /** Offers the product features' surfaces too; left out where the panel is not beside a thread. */
+  onAddFeatureSurface?: (featureSurfaceId: string) => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Opens a feature's chat, such as a bot's, as a tab; absent where the panel is not beside a thread. */
+  onOpenThreadTab?: ((threadId: ThreadId) => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -189,7 +203,7 @@ function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | unde
 }
 
 const SURFACE_DISABLED_REASONS = {
-  browser: msg("Browser previews are only available in the T3 Code desktop app."),
+  browser: msg("Browser previews are only available in the Cue desktop app."),
   terminal: msg("Terminal surfaces are only available from a project thread."),
   files: msg("Files are only available when a project is open."),
   diff: msg("Diff is only available for server threads in Git repositories."),
@@ -223,6 +237,51 @@ const SURFACE_UNAVAILABLE_HINTS = {
   device: msg("Available from a thread."),
   sideChat: msg("Available after the first message."),
 } as const;
+
+interface FeatureSurfaceAction {
+  readonly label: string;
+  readonly icon: ComponentType<{ readonly className?: string }>;
+  readonly shortcut: string;
+  readonly available: true;
+  readonly disabledReason: string;
+  readonly onClick: () => void;
+}
+
+/** Letters for chat launchers, in order: none of core's or the features' surface letters. */
+const THREAD_LAUNCHER_SHORTCUTS = ["G", "H", "J", "N", "O", "Q", "U", "V", "X", "Z"] as const;
+
+/** Launcher entries that open the features' chats, such as bots, as tabs. */
+function threadLauncherActions(
+  launchers: ReturnType<typeof useProductRightPanelThreadLaunchers>,
+  onOpen: ((threadId: ThreadId) => void) | undefined,
+): FeatureSurfaceAction[] {
+  if (!onOpen) return [];
+  return launchers.map((launcher, index) => ({
+    label: launcher.label,
+    icon: BotGlyph,
+    shortcut: THREAD_LAUNCHER_SHORTCUTS[index] ?? "",
+    available: true,
+    disabledReason: "",
+    onClick: () => onOpen(launcher.threadId),
+  }));
+}
+
+/** Launcher entries for the product features' surfaces, after core's. */
+function featureSurfaceActions(
+  surfaces: ReturnType<typeof useShownProductRightPanelSurfaces>,
+  onAdd: ((featureSurfaceId: string) => void) | undefined,
+  translate: (label: string) => string,
+): FeatureSurfaceAction[] {
+  if (!onAdd) return [];
+  return surfaces.map((surface) => ({
+    label: translate(surface.label),
+    icon: surface.icon,
+    shortcut: surface.shortcut,
+    available: true,
+    disabledReason: "",
+    onClick: () => onAdd(surface.id),
+  }));
+}
 
 type TabContextMenuAction =
   | "open-in-main-view"
@@ -339,6 +398,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  featureActions: readonly FeatureSurfaceAction[];
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -355,7 +415,7 @@ function RightPanelEmptyState(props: {
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
 
-  const actions = [
+  const coreActions = withoutHiddenProductSurfaces([
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -427,7 +487,8 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-  ] as const;
+  ] as const);
+  const actions = [...coreActions, ...props.featureActions];
 
   type SurfaceAction = (typeof actions)[number];
 
@@ -613,6 +674,10 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "feature":
+      return resolve(
+        productRightPanelSurface(surface.featureSurfaceId)?.label ?? surface.featureSurfaceId,
+      );
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -629,6 +694,7 @@ function surfaceTitle(
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
+      if (isGrokBotUrl(snapshot.navStatus.url)) return resolve(msg("Grok Bot"));
       if (snapshot.navStatus.title.trim().length > 0) return snapshot.navStatus.title;
       try {
         return new URL(snapshot.navStatus.url).host || resolve(msg("Browser"));
@@ -644,8 +710,8 @@ function PreviewFavicon({ capturedUrl, url }: { capturedUrl: string | null; url:
   return (
     <FaviconImage
       sources={[capturedUrl, publicProviderUrl]}
-      fallback={<Globe2 className="size-3 shrink-0" />}
-      className="size-3 shrink-0 rounded-sm object-contain"
+      fallback={<Globe2 className="size-4 shrink-0" />}
+      className="size-4 shrink-0 rounded-sm object-contain"
     />
   );
 }
@@ -690,20 +756,20 @@ function SurfaceIcon({
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
-      return <FileDiff className="size-3 shrink-0" />;
+      return <FileDiff className="size-4 shrink-0" />;
     case "files":
-      return <Files className="size-3 shrink-0" />;
+      return <Files className="size-4 shrink-0" />;
     case "file":
       return (
         <PierreEntryIcon
           pathValue={surface.relativePath}
           kind="file"
           theme={theme}
-          className="size-3"
+          className="size-4"
         />
       );
     case "terminal":
-      return <TerminalSquare className="size-3 shrink-0" />;
+      return <TerminalSquare className="size-4 shrink-0" />;
     case "pull-request":
       return (
         <PullRequestSurfaceIcon
@@ -713,7 +779,11 @@ function SurfaceIcon({
         />
       );
     case "pull-requests":
-      return <PullRequestGlyph.link className="size-3 shrink-0" />;
+      return <PullRequestGlyph.link className="size-4 shrink-0" />;
+    case "feature": {
+      const Icon = productRightPanelSurface(surface.featureSurfaceId)?.icon ?? Blocks;
+      return <Icon className="size-4 shrink-0" />;
+    }
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -722,11 +792,11 @@ function SurfaceIcon({
       return <MessagesSquare className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
-        <AppleIcon className="size-3 shrink-0" />
+        <AppleIcon className="size-4 shrink-0" />
       ) : surface.target?.platform === "android" ? (
-        <AndroidIcon className="size-3 shrink-0" />
+        <AndroidIcon className="size-4 shrink-0" />
       ) : (
-        <Smartphone className="size-3 shrink-0" />
+        <Smartphone className="size-4 shrink-0" />
       );
   }
 }
@@ -843,7 +913,7 @@ function PullRequestSurfaceIcon({
   const resolvedEnvironmentId =
     (surface.environmentId as EnvironmentId | undefined) ?? environmentId;
   const projects = useProjects();
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const project = projects.find(
     (entry) => entry.environmentId === resolvedEnvironmentId && entry.id === surface.projectId,
   );
@@ -886,13 +956,13 @@ function PullRequestSurfaceIcon({
   const sharedSummary = useSharedPullRequestSummary(resolvedEnvironmentId, reference);
   const status = linkedSnapshot ?? newestPullRequestSummary(detail, sharedSummary) ?? seed ?? null;
   if (status === null) {
-    return <PullRequestGlyph.pullRequest className="size-3 shrink-0 text-muted-foreground" />;
+    return <PullRequestGlyph.pullRequest className="size-4 shrink-0 text-muted-foreground" />;
   }
   const presentation = resolvePullRequestState({
     state: status.state,
     isDraft: status.isDraft ?? detail?.isDraft ?? seed?.isDraft ?? false,
   });
-  return <presentation.Icon className={cn("size-3 shrink-0", presentation.toneClassName)} />;
+  return <presentation.Icon className={cn("size-4 shrink-0", presentation.toneClassName)} />;
 }
 
 function SortableTabList(props: {
@@ -988,7 +1058,11 @@ function RightPanelTab(
   const sideChatState = sideChatTabState(sideChatShell);
   const content = (
     <>
-      <PanelTabCloseButton label={gt("Close {title}", { title })} onClick={() => onClose(surface)}>
+      <PanelTabCloseButton
+        label={gt("Close {title}", { title })}
+        onClick={() => onClose(surface)}
+        size="md"
+      >
         <SurfaceIcon
           surface={surface}
           previewUrl={props.previewUrl}
@@ -1098,7 +1172,7 @@ function RightPanelTab(
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "cursor-pointer group/tab flex h-8 max-w-48 shrink-0 items-center gap-1 rounded-(--control-radius) pr-2.5 pl-1.5 text-sm",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
@@ -1156,7 +1230,16 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     });
   };
 
-  const addSurfaceActions = [
+  const threadLaunchers = useProductRightPanelThreadLaunchers(props.environmentId);
+  const featureActions = [
+    ...featureSurfaceActions(
+      useShownProductRightPanelSurfaces(),
+      props.onAddFeatureSurface,
+      messages,
+    ),
+    ...threadLauncherActions(threadLaunchers, props.onOpenThreadTab),
+  ];
+  const coreAddSurfaceActions = withoutHiddenProductSurfaces([
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -1226,7 +1309,8 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           },
         ]
       : []),
-  ] as const;
+  ] as const);
+  const addSurfaceActions = [...coreAddSurfaceActions, ...featureActions];
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
@@ -1548,12 +1632,12 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                     <Button
                       aria-label={gt("Add panel surface")}
                       className="shrink-0"
-                      size="icon-xs"
+                      size="icon"
                       variant="ghost-muted"
                     />
                   }
                 >
-                  <Plus className="size-3.5" />
+                  <Plus className="size-4" />
                 </MenuTrigger>
                 <MenuPopup
                   align="start"
@@ -1687,6 +1771,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            featureActions={featureActions}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}

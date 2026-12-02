@@ -19,7 +19,7 @@ import { writeTextToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useScratchProject } from "./useScratchProject";
 
-export const TRIAGE_CLI_COMMAND = "npx t3 triage";
+export const TRIAGE_CLI_COMMAND = "cue triage";
 
 const copyTriageCliCommand = () =>
   writeTextToClipboard(TRIAGE_CLI_COMMAND, {
@@ -53,10 +53,13 @@ export function useStartTriage() {
         type: "error",
         title: m(msg("Could not start triage")),
         description: m(
-          msg("{description} Run {command} in a terminal on that machine instead.", {
-            description,
-            command: TRIAGE_CLI_COMMAND,
-          }),
+          msg(
+            "{description} Run {command} in a terminal on that machine instead. If the terminal says up is not found, first choose Install next to up command in Settings, About.",
+            {
+              description,
+              command: TRIAGE_CLI_COMMAND,
+            },
+          ),
         ),
         timeout: 0,
         actionProps: {
@@ -89,7 +92,7 @@ export function useStartTriage() {
     // A null result means the user went elsewhere; only a throw is a failure.
     await handleNewThread(scopeProjectRef(project.value.environmentId, project.value.id), {
       prompt: prepared.value.prompt,
-    }).catch(() => fail(m(msg("T3 Code could not open a new thread."))));
+    }).catch(() => fail(m(msg("Cue could not open a new thread."))));
   };
 
   return async (environmentId: EnvironmentId) => {

@@ -103,6 +103,7 @@ import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
   type FileCommentAnnotationEntry,
@@ -134,6 +135,7 @@ import {
   isMarkdownPreviewFile,
   resolveFilePreviewPath,
   shouldShowFileExplorer,
+  hostFileDownloadResource,
   workspaceAssetResource,
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
@@ -146,6 +148,7 @@ import {
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
@@ -156,8 +159,16 @@ interface FilePreviewPanelProps {
   projectId?: ProjectId | undefined;
   relativePath: string | null;
   attachment?: ChatFileAttachment;
-  threadRef: ScopedThreadRef;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  /** Absent outside a thread (the Tasks page's file window): files load through `cwd`. */
+  threadRef?: ScopedThreadRef | undefined;
+  /** Absent outside a thread: nothing can take a review comment, so files are read-only. */
+  composerDraftTarget?: ScopedThreadRef | DraftId | undefined;
+  /** Outside a thread, a link inside rendered markdown opens through here. */
+  onOpenFileLink?: ((path: string, line?: number) => void) | undefined;
+  /** Off where the surface shows one file at a time: no project tree beside a file. */
+  fileExplorer?: boolean | undefined;
+  /** A surface for reading, not editing, opens markdown rendered and remembers that apart from chat. */
+  markdownRenderedByDefault?: boolean | undefined;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -188,7 +199,7 @@ type FilePostRender = <LAnnotation>(
 
 function WorkspaceImagePreview(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | undefined;
   readonly draft: boolean;
   readonly absolutePath: string;
   readonly workspaceRoot: string;
@@ -271,7 +282,7 @@ const htmlPreviewFrame = (
 
 export function WorkspaceBrowserPreview(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | undefined;
   readonly draft: boolean;
   readonly absolutePath: string;
   readonly workspaceRoot: string;
@@ -346,7 +357,7 @@ export function WorkspaceBrowserPreview(props: {
       </div>
     );
   }
-  const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
+  const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef?.threadId}:${props.absolutePath}`;
   return (
     <BrowserDocumentFrame
       src={`${url}${revisionSuffix}`}
@@ -410,7 +421,7 @@ function WorkspacePdfSaveAction(props: {
 
 function WorkspaceVideoPreview(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | undefined;
   readonly draft: boolean;
   readonly absolutePath: string;
   readonly workspaceRoot: string;
@@ -467,7 +478,7 @@ function WorkspaceVideoPreview(props: {
 
 function WorkspaceAudioPreview(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | undefined;
   readonly draft: boolean;
   readonly absolutePath: string;
   readonly workspaceRoot: string;
@@ -520,7 +531,7 @@ function WorkspaceAudioPreview(props: {
 
 function WorkspaceDocumentPreview(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | undefined;
   readonly draft: boolean;
   readonly document: boolean;
   readonly absolutePath: string;
@@ -529,8 +540,14 @@ function WorkspaceDocumentPreview(props: {
   readonly workspaceMutationId: string | null;
   readonly refreshRevision: number;
 }) {
-  const resource =
-    props.draft && props.document
+  // Outside a thread (the Tasks page's file window) files load through the workspace.
+  const resource = !props.document
+    ? hostFileDownloadResource({
+        threadRef: props.threadRef,
+        workspaceRoot: props.workspaceRoot,
+        absolutePath: props.absolutePath,
+      })
+    : props.draft || props.threadRef === undefined
       ? {
           _tag: "draft-workspace-file" as const,
           cwd: props.workspaceRoot,
@@ -540,7 +557,6 @@ function WorkspaceDocumentPreview(props: {
           _tag: "media-file" as const,
           threadId: props.threadRef.threadId,
           path: props.absolutePath,
-          ...(props.document ? {} : { disposition: "attachment" as const }),
         };
   const gt = useGT();
   // Drafts keep reloading on every workspace mutation, as before.
@@ -1197,6 +1213,7 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
+  onOpenFileLink,
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
@@ -1207,9 +1224,10 @@ function RenderedMarkdownSurface({
   | "onPostRender"
   | "onEditorChange"
 > & {
-  threadRef: ScopedThreadRef;
+  threadRef: ScopedThreadRef | undefined;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  onOpenFileLink: ((path: string, line?: number) => void) | undefined;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1224,7 +1242,7 @@ function RenderedMarkdownSurface({
         changeFileSaveSession(saveTarget, nextContents);
       };
 
-  return (
+  return threadRef !== undefined && onOpenFileLink === undefined ? (
     <ChunkedMarkdown
       {...splitMarkdown(contents)}
       cwd={cwd}
@@ -1234,6 +1252,19 @@ function RenderedMarkdownSurface({
       onKeyDown={selectRenderedContentOnSelectAll}
       onTaskListChange={onTaskListChange}
     />
+  ) : (
+    <ScrollArea className="min-h-0 flex-1" onKeyDown={selectRenderedContentOnSelectAll}>
+      <FileMarkdownPreview
+        text={contents}
+        cwd={cwd}
+        relativePath={relativePath}
+        threadRef={threadRef}
+        environmentId={environmentId}
+        onOpenFile={onOpenFileLink}
+        workspaceMutationId={workspaceMutationId}
+        onTaskListChange={onTaskListChange}
+      />
+    </ScrollArea>
   );
 }
 
@@ -1268,6 +1299,9 @@ export default function FilePreviewPanel({
   attachment,
   threadRef,
   composerDraftTarget,
+  onOpenFileLink,
+  fileExplorer = true,
+  markdownRenderedByDefault = false,
   keybindings,
   availableEditors,
   openInShortcutEnabled,
@@ -1282,7 +1316,7 @@ export default function FilePreviewPanel({
 }: FilePreviewPanelProps) {
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
-  const draft = typeof composerDraftTarget === "string";
+  const draft = threadRef === undefined || typeof composerDraftTarget === "string";
   const gt = useGT();
   const m = useMessages();
   const { resolvedTheme } = useTheme();
@@ -1351,12 +1385,14 @@ export default function FilePreviewPanel({
   const [explorerOpen, setExplorerOpen] = useState(initialExplorerOpen);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
-    explorerOpen,
+    explorerOpen: explorerOpen && fileExplorer,
     attachmentOpen: attachment !== undefined,
   });
   const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
-    RENDER_MARKDOWN_STORAGE_KEY,
-    false,
+    markdownRenderedByDefault
+      ? `${RENDER_MARKDOWN_STORAGE_KEY}.reader`
+      : RENDER_MARKDOWN_STORAGE_KEY,
+    markdownRenderedByDefault,
     Schema.Boolean,
   );
   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
@@ -1505,6 +1541,7 @@ export default function FilePreviewPanel({
         ? setRenderTablePreferred
         : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
+    threadRef !== undefined &&
     canOperatePreview &&
     previewPath !== null &&
     attachment === undefined &&
@@ -1565,7 +1602,14 @@ export default function FilePreviewPanel({
   };
 
   const handleOpenInBrowser = () => {
-    if (!canReadFiles || !canOperatePreview || !absolutePath || !environmentHttpBaseUrl) return;
+    if (
+      !threadRef ||
+      !canReadFiles ||
+      !canOperatePreview ||
+      !absolutePath ||
+      !environmentHttpBaseUrl
+    )
+      return;
     void (async () => {
       const result = await openFileInPreview({
         threadRef,
@@ -1583,7 +1627,7 @@ export default function FilePreviewPanel({
         stackedThreadToast({
           type: "error",
           title: gt("Unable to open file in browser"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          description: errorToastDescription(error),
         }),
       );
     })();
@@ -1689,6 +1733,7 @@ export default function FilePreviewPanel({
             <LargeFileActions
               environmentId={environmentId}
               threadRef={threadRef}
+              workspaceRoot={cwd}
               absolutePath={absolutePath}
               draftCwd={draft ? cwd : null}
               name={relativePath}
@@ -1703,7 +1748,7 @@ export default function FilePreviewPanel({
               <Globe2 className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
-          {!isHostFile && previewPath !== null ? (
+          {fileExplorer && !isHostFile && previewPath !== null ? (
             <FileSurfaceAction
               label={explorerOpen ? gt("Hide file explorer") : gt("Show file explorer")}
               pressed={explorerOpen}
@@ -1758,11 +1803,11 @@ export default function FilePreviewPanel({
               sizeBytes={attachment.sizeBytes}
               asset={{ environmentId, attachmentId: attachment.id }}
               htmlRender={attachment.htmlRender === true}
-              threadRef={threadRef}
+              {...(threadRef ? { threadRef } : {})}
             />
           ) : relativePath && isVideo && absolutePath ? (
             <WorkspaceVideoPreview
-              key={`${environmentId}:${threadRef.threadId}:${absolutePath}`}
+              key={`${environmentId}:${threadRef?.threadId}:${absolutePath}`}
               environmentId={environmentId}
               threadRef={threadRef}
               draft={draft}
@@ -1773,7 +1818,7 @@ export default function FilePreviewPanel({
             />
           ) : relativePath && isAudio && absolutePath ? (
             <WorkspaceAudioPreview
-              key={`${environmentId}:${threadRef.threadId}:${absolutePath}`}
+              key={`${environmentId}:${threadRef?.threadId}:${absolutePath}`}
               environmentId={environmentId}
               threadRef={threadRef}
               draft={draft}
@@ -1809,6 +1854,7 @@ export default function FilePreviewPanel({
               key={`${absolutePath}:${renderTable}:${renderMarkdown}:${fileRefreshRevision}`}
               environmentId={environmentId}
               threadRef={threadRef}
+              workspaceRoot={cwd}
               absolutePath={absolutePath}
               draftCwd={draft ? cwd : null}
               name={relativePath}
@@ -1888,8 +1934,14 @@ export default function FilePreviewPanel({
                 threadRef={threadRef}
                 contents={file.data.contents}
                 workspaceMutationId={workspaceMutationId}
-                readOnly={file.data.truncated || isHostFile || !canWriteFiles}
+                readOnly={
+                  file.data.truncated ||
+                  isHostFile ||
+                  !canWriteFiles ||
+                  composerDraftTarget === undefined
+                }
                 onPendingChange={onPendingChange}
+                onOpenFileLink={onOpenFileLink}
               />
             ) : tableDelimiter && renderTable ? (
               <DelimitedTablePreview
@@ -1898,7 +1950,10 @@ export default function FilePreviewPanel({
                 text={file.data.contents}
                 delimiter={tableDelimiter}
               />
-            ) : file.data.truncated || isHostFile || !canWriteFiles ? (
+            ) : file.data.truncated ||
+              isHostFile ||
+              !canWriteFiles ||
+              composerDraftTarget === undefined ? (
               <SourceFilePreview
                 name={relativePath}
                 text={file.data.contents}
@@ -1970,29 +2025,30 @@ export default function FilePreviewPanel({
 
 // A draft has no thread yet, so its download is scoped to the draft's workspace instead.
 function largeFileResource(
-  threadRef: ScopedThreadRef,
+  threadRef: ScopedThreadRef | undefined,
   absolutePath: string,
   draftCwd: string | null,
+  workspaceRoot: string,
 ): AssetResource {
-  return draftCwd === null
+  return draftCwd !== null
     ? {
-        _tag: "media-file",
-        threadId: threadRef.threadId,
-        path: absolutePath,
-        disposition: "attachment",
-      }
-    : {
         _tag: "draft-workspace-file",
         cwd: draftCwd,
         path: absolutePath,
         disposition: "attachment",
-      };
+      }
+    : hostFileDownloadResource({
+        threadRef,
+        workspaceRoot,
+        absolutePath,
+      });
 }
 
 /** Copy and save for a file past the 1 MB preview, which the panel holds only in its viewer. */
 function LargeFileActions(props: {
   environmentId: EnvironmentId;
-  threadRef: ScopedThreadRef;
+  threadRef: ScopedThreadRef | undefined;
+  workspaceRoot: string;
   absolutePath: string;
   draftCwd: string | null;
   name: string;
@@ -2005,7 +2061,7 @@ function LargeFileActions(props: {
   const [saving, setSaving] = useState(false);
   const refreshAssetUrl = useAssetUrlRefresh(
     props.environmentId,
-    largeFileResource(props.threadRef, props.absolutePath, props.draftCwd),
+    largeFileResource(props.threadRef, props.absolutePath, props.draftCwd, props.workspaceRoot),
   );
   const showError = (cause: unknown) => {
     toastManager.add({
@@ -2057,7 +2113,8 @@ function LargeFileActions(props: {
 
 export function WorkspaceLargeTextPreview(props: {
   environmentId: EnvironmentId;
-  threadRef: ScopedThreadRef;
+  threadRef: ScopedThreadRef | undefined;
+  workspaceRoot: string;
   absolutePath: string;
   /** The draft's workspace while the thread does not exist yet. */
   draftCwd: string | null;
@@ -2075,7 +2132,12 @@ export function WorkspaceLargeTextPreview(props: {
   revealRequestId: number;
   wordWrap: boolean;
 }) {
-  const resource = largeFileResource(props.threadRef, props.absolutePath, props.draftCwd);
+  const resource = largeFileResource(
+    props.threadRef,
+    props.absolutePath,
+    props.draftCwd,
+    props.workspaceRoot,
+  );
   const gt = useGT();
   const [revision, setRevision] = useState(0);
   const showError = (cause: unknown) => {

@@ -697,3 +697,17 @@ export function resolveChangesTotals(
         : null,
   };
 }
+
+/**
+ * Cue: whether the Git controls wait for their first status. Until it
+ * arrives neither the repository actions nor "Initialize Git" is known to
+ * apply, and a folder without Git showed Commit before Initialize Git.
+ * Upstream mounts them at once, as a repository.
+ */
+export function gitActionsWaitForFirstStatus(input: {
+  readonly surface: "upstream" | "cue";
+  readonly presentation: "toolbar" | "menu";
+  readonly statusKnown: boolean;
+}): boolean {
+  return input.surface === "cue" && input.presentation !== "menu" && !input.statusKnown;
+}

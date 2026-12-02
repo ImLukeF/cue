@@ -92,8 +92,11 @@ import {
 } from "@t3tools/provider-core/server/notification";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
+  makeNativeProviderFailure,
+  makeProviderCrashFailure,
   makeProviderFailure,
   makeProviderRetryTurnItem,
+  usageLimitMessage,
 } from "@t3tools/provider-core/server/failure";
 import {
   makeSubagentChildThread,
@@ -1077,29 +1080,28 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             ? { nativeConversationHeadRef: nativeRef(turn.nativeId) }
             : {}),
         });
-        yield* updateSession(disposition === "broken" ? "error" : "ready", detail ?? null);
-        active = undefined;
         if (status === "failed") {
           const usageLimited =
             disposition === "reusable" && (quota !== undefined || isMuseUsageLimitFailure(detail));
-          const failure = makeProviderFailure({
-            class:
-              disposition === "broken"
-                ? "transport_error"
-                : usageLimited
-                  ? "usage_limit"
-                  : "provider_error",
-            message: detail ?? "Muse turn failed.",
-            ...(usageLimited
-              ? {
-                  resetAt: museUsageLimitResetAt(
-                    latestSubscriptionUsage,
-                    DateTime.toEpochMillis(completedAt),
-                    { quota, message: detail },
-                  ),
-                }
-              : {}),
-          });
+          const failure =
+            disposition === "broken"
+              ? makeProviderCrashFailure({ driver: MUSE_PROVIDER, detail })
+              : usageLimited
+                ? makeProviderFailure({
+                    driver: MUSE_PROVIDER,
+                    class: "usage_limit",
+                    message: usageLimitMessage("Muse", detail),
+                    detail,
+                    resetAt: museUsageLimitResetAt(
+                      latestSubscriptionUsage,
+                      DateTime.toEpochMillis(completedAt),
+                      { quota, message: detail },
+                    ),
+                  })
+                : makeNativeProviderFailure({ driver: MUSE_PROVIDER, text: detail });
+          // The banner reads the same as the failure item.
+          yield* updateSession(disposition === "broken" ? "error" : "ready", failure.message);
+          active = undefined;
           const base = baseItem(turn, `failure:${turn.nativeId}`, completedAt);
           yield* emit({
             type: "turn_item.updated",
@@ -1125,6 +1127,8 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             threadDisposition: disposition,
           });
         } else {
+          yield* updateSession(disposition === "broken" ? "error" : "ready", detail ?? null);
+          active = undefined;
           yield* emit({
             type: "turn.terminal",
             driver: MUSE_PROVIDER,
@@ -2210,13 +2214,18 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 input: [
                   {
                     type: "text",
-                    text: buildRuntimeInstructions({
-                      agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
-                      harness: "Muse Code",
-                      model: session.model ?? undefined,
-                      reasoningEffort: effort,
-                      runtimePolicy: turnInput.runtimePolicy,
-                    }),
+                    text: [
+                      buildRuntimeInstructions({
+                        agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
+                        harness: "Muse Code",
+                        model: session.model ?? undefined,
+                        reasoningEffort: effort,
+                        runtimePolicy: turnInput.runtimePolicy,
+                      }),
+                      turnInput.turnInstructions,
+                    ]
+                      .filter((part) => part !== undefined && part.length > 0)
+                      .join("\n\n"),
                   },
                   ...parts,
                 ],
@@ -2518,7 +2527,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               driver: MUSE_PROVIDER,
               providerThreadId: args.providerThread.id,
               checkpointId: args.target.checkpointId,
-              cause: "Muse Code does not support conversation rollback in T3 Code.",
+              cause: "Muse Code does not support conversation rollback in Cue.",
             }),
           ),
         forkThread: (args) =>
@@ -2526,7 +2535,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             new ProviderAdapter.ProviderAdapterForkThreadError({
               driver: MUSE_PROVIDER,
               providerThreadId: args.sourceProviderThread.id,
-              cause: "Muse Code does not support native forks in T3 Code.",
+              cause: "Muse Code does not support native forks in Cue.",
             }),
           ),
       };

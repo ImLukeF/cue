@@ -283,6 +283,26 @@
       "types": "./src/keybindings.ts",
       "import": "./src/keybindings.ts"
     },
+    "./productFlags": {
+      "types": "./src/productFlags.ts",
+      "import": "./src/productFlags.ts"
+    },
+    "./cueV1Cutover": {
+      "types": "./src/cueV1Cutover.ts",
+      "import": "./src/cueV1Cutover.ts"
+    },
+    "./cueEnv": {
+      "types": "./src/cueEnv.ts",
+      "import": "./src/cueEnv.ts"
+    },
+    "./errorFingerprint": {
+      "types": "./src/errorFingerprint.ts",
+      "import": "./src/errorFingerprint.ts"
+    },
+    "./cueIdentity": {
+      "types": "./src/cueIdentity.ts",
+      "import": "./src/cueIdentity.ts"
+    },
     "./keybindingMatching": {
       "types": "./src/keybindingMatching.ts",
       "import": "./src/keybindingMatching.ts"
@@ -467,6 +487,10 @@
       "types": "./src/orchestrationV2BoundedSnapshot.ts",
       "import": "./src/orchestrationV2BoundedSnapshot.ts"
     },
+    "./threadHistoryCursor": {
+      "types": "./src/threadHistoryCursor.ts",
+      "import": "./src/threadHistoryCursor.ts"
+    },
     "./orchestrationV2DedupedBodies": {
       "types": "./src/orchestrationV2DedupedBodies.ts",
       "import": "./src/orchestrationV2DedupedBodies.ts"
@@ -474,6 +498,10 @@
     "./orchestrationV2Timeline": {
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
+    },
+    "./taskAgentRunInterrupt": {
+      "types": "./src/taskAgentRunInterrupt.ts",
+      "import": "./src/taskAgentRunInterrupt.ts"
     },
     "./t3McpToolPresentation": {
       "types": "./src/t3McpToolPresentation.ts",
@@ -678,6 +706,10 @@
     "./paletteSearchCopy": {
       "types": "./src/paletteSearchCopy.ts",
       "import": "./src/paletteSearchCopy.ts"
+    },
+    "./providerSignIn": {
+      "types": "./src/providerSignIn.ts",
+      "import": "./src/providerSignIn.ts"
     },
     "./markdownTaskEdits": {
       "types": "./src/markdownTaskEdits.ts",

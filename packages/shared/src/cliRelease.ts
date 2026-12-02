@@ -2,8 +2,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
+import { CUE_UPDATE_REPOSITORY } from "./cueIdentity.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+// Cue releases. CLI archives are not published there yet, so SSH
+// remotes and self-updates fail closed instead of running upstream builds.
+const CLI_RELEASE_REPOSITORY = CUE_UPDATE_REPOSITORY;
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";

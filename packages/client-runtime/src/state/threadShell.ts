@@ -779,7 +779,8 @@ export function createEnvironmentThreadShellAtoms(input: {
         if (
           thread.archivedAt !== null ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
-          hidden.has(threadKey({ environmentId, threadId: thread.id }))
+          hidden.has(threadKey({ environmentId, threadId: thread.id })) ||
+          thread.sidebarHidden === true
         ) {
           continue;
         }

@@ -1,0 +1,5 @@
+@img/sharp-libvips-darwin-arm64
+Copyright (c) Lovell Fuller and libvips contributors
+
+Licensed under the GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+Source: https://github.com/lovell/sharp-libvips

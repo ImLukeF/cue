@@ -53,6 +53,10 @@ export function useDesktopCliCommand() {
   };
 }
 
+/**
+ * Settings → `cue` command: puts the desktop app's bundled CLI on PATH, or takes
+ * it off again. Hidden where the desktop build has no launcher to install.
+ */
 export function CliCommandSettingsRow() {
   const searchableSetting = useSearchableSetting();
   const { state, busy, run } = useDesktopCliCommand();
@@ -62,12 +66,12 @@ export function CliCommandSettingsRow() {
   const installed = state.installedPath !== null;
   const description = state.shadowedBy
     ? resolve(
-        msg("Another t3 at {path} runs first in a new terminal. Remove it to use T3 Code's.", {
+        msg("Another up at {path} runs first in a new terminal. Remove it to use Cue's.", {
           path: state.shadowedBy,
         }),
       )
     : !installed
-      ? resolve(msg("Run T3 Code's CLI as `t3` from any terminal."))
+      ? resolve(msg("Run Cue's CLI as `cue` from any terminal."))
       : state.onPath
         ? resolve(
             msg("Installed at {path}. Open a new terminal to use it.", {

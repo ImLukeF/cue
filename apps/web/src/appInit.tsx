@@ -53,6 +53,7 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
+import { syncDocumentSidebarVibrancy } from "./sidebarVibrancy/sidebarVibrancy";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -269,6 +270,7 @@ export function startAppServices(): AppRouter {
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
     syncDocumentWindowControlsOverlayClass();
+    syncDocumentSidebarVibrancy(navigator.platform);
   }
 
   installDesktopPasteAsText(window.desktopBridge, window);

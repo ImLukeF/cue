@@ -17,7 +17,7 @@ import {
 } from "./versionSkew";
 
 const MISMATCH_HINT =
-  "Version mismatch. Try syncing the client and server to the same T3 Code version.";
+  "Version mismatch. Try syncing the client and server to the same Cue version.";
 
 describe("versionSkew", () => {
   it("updates only the proven install and safely quotes its paths", () => {
@@ -102,6 +102,17 @@ describe("versionSkew", () => {
   // regression: #7579 versions were compared as strings, not semver
   it("treats a nightly server built past the client as ahead, not skew", () => {
     expect(resolveVersionMismatch("0.0.35-nightly.20260818.1124")).toBeNull();
+  });
+
+  it("orders Cue builds by their stamp and treats stock T3 as behind", () => {
+    branding.APP_VERSION = "0.0.34-cue.202612021030";
+
+    expect(resolveVersionMismatch("0.0.34-cue.202612021030")).toBeNull();
+    expect(resolveVersionMismatch("0.0.34-cue.202612030900")).toBeNull();
+    expect(resolveVersionMismatch("0.0.34-cue.202612011200")?.serverVersion).toBe(
+      "0.0.34-cue.202612011200",
+    );
+    expect(resolveVersionMismatch("0.0.34")?.serverVersion).toBe("0.0.34");
   });
 
   it("still warns when a nightly client outruns the server by a release", () => {

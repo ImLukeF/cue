@@ -148,6 +148,10 @@ export interface VisitThreadInput extends ThreadCommandInput {
 
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
+export interface MoveThreadProjectInput extends ThreadCommandInput {
+  readonly projectId: ProjectId;
+}
+
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
@@ -156,6 +160,9 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly worktreePath?: string | null;
   readonly regenerateTitle?: boolean;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
+  /** Add or remove the thread's linked projects. */
+  readonly linkProjectIds?: ReadonlyArray<import("@t3tools/contracts").ProjectId>;
+  readonly unlinkProjectIds?: ReadonlyArray<import("@t3tools/contracts").ProjectId>;
   readonly expectedEmpty?: boolean;
 }
 
@@ -714,6 +721,18 @@ export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread"
   });
 });
 
+/** The server only moves an idle thread without a worktree, within its environment. */
+export const moveThreadProject = Effect.fn("EnvironmentCommands.moveThreadProject")(function* (
+  input: MoveThreadProjectInput,
+) {
+  return yield* dispatch({
+    type: "thread.project.move",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    projectId: input.projectId,
+  });
+});
+
 export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadMetadata")(
   function* (input: UpdateThreadMetadataInput) {
     const commandId = yield* allocateCommandId(input);
@@ -724,7 +743,9 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
+      input.limitRecovery !== undefined ||
+      input.linkProjectIds !== undefined ||
+      input.unlinkProjectIds !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
@@ -739,6 +760,10 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
+        ...(input.linkProjectIds === undefined ? {} : { linkProjectIds: input.linkProjectIds }),
+        ...(input.unlinkProjectIds === undefined
+          ? {}
+          : { unlinkProjectIds: input.unlinkProjectIds }),
       });
     }
     if (input.modelSelection !== undefined) {

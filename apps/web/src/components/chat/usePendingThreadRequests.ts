@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import { threadActionErrorText } from "../ChatView.logic";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -380,7 +380,7 @@ export function usePendingThreadRequests(input: {
       const error = squashAtomCommandFailure(result);
       setThreadError(
         activeThreadId,
-        thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
+        threadActionErrorText(error, "send your approval", "Try again."),
       );
     }
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
@@ -488,7 +488,7 @@ export function usePendingThreadRequests(input: {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           activeThreadId,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
+          threadActionErrorText(error, "send your answer", "Try again."),
         );
       }
       return result;
@@ -513,7 +513,7 @@ export function usePendingThreadRequests(input: {
       const error = squashAtomCommandFailure(result);
       setThreadError(
         activeThreadId,
-        thrownErrorMessage(error, m) ?? m(msg("Failed to dismiss the question.")),
+        threadActionErrorText(error, "dismiss the question", "Try again."),
       );
     }
     setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));

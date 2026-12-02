@@ -41,6 +41,7 @@ import {
   RelayEnvironmentConnectNotAuthorizedError,
   RelayEnvironmentEndpointTimedOutError,
   RelayEnvironmentEndpointUnavailableError,
+  RelayEnvironmentKeyMismatchError,
   RelayEnvironmentLinkFailedError,
   RelayEnvironmentLinkProofExpiredError,
   RelayEnvironmentLinkProofInvalidError,
@@ -52,6 +53,7 @@ import {
   RelayManagedEndpointRecoveryProofPayload,
   type RelayDpopAccessTokenScope,
   RelayInternalError,
+  RelayWebPushSubscriptionConflictError,
 } from "@t3tools/contracts/relay";
 import {
   normalizeRelayIssuer,
@@ -588,7 +590,21 @@ export const verifyEnvironmentTunnelRecoveryProof = Effect.fn(
     typ: RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
     issuer: `t3-env:${input.environmentId}`,
     audience: normalizeRelayIssuer(config.relayIssuer),
-  }).pipe(Effect.mapError(() => new HttpApiError.Unauthorized({})));
+  }).pipe(
+    Effect.catch(
+      (
+        error,
+      ): Effect.Effect<never, RelayEnvironmentKeyMismatchError | HttpApiError.Unauthorized> =>
+        // The host's credential matched, so a signature its linked key rejects means its key changed.
+        EnvironmentConnector.classifyEnvironmentProofFailure(error) === "key_mismatch"
+          ? Effect.flatMap(currentTraceId, (traceId) =>
+              Effect.fail(
+                new RelayEnvironmentKeyMismatchError({ code: "environment_key_mismatch", traceId }),
+              ),
+            )
+          : Effect.fail(new HttpApiError.Unauthorized({})),
+    ),
+  );
 
   if (
     verified.environmentId !== input.environmentId ||
@@ -755,15 +771,25 @@ export const layerMobileApi = HttpApiBuilder.group(
     return handlers
       .handle(
         "registerDevice",
-        Effect.fn("relay.api.mobile.registerDevice")(function* (args) {
-          const { payload } = args;
-          const { userId, token } = yield* RelayClientPrincipal;
-          const proofKeyThumbprint = yield* requireDpopPrincipalScope("mobile:registration");
-          yield* requireDpopThumbprint(proofKeyThumbprint, {
-            expectedAccessToken: token,
-          }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
-          return yield* registrations.registerDevice({ userId, payload });
-        }, mapRelayCommonApiErrors("invalid_dpop")),
+        Effect.fn("relay.api.mobile.registerDevice")(
+          function* (args) {
+            const { payload } = args;
+            const { userId, token } = yield* RelayClientPrincipal;
+            const proofKeyThumbprint = yield* requireDpopPrincipalScope("mobile:registration");
+            yield* requireDpopThumbprint(proofKeyThumbprint, {
+              expectedAccessToken: token,
+            }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
+            return yield* registrations.registerDevice({ userId, payload });
+          },
+          mapRelayCommonApiErrors("invalid_dpop"),
+          mapErrorTags({
+            WebPushSubscriptionConflictError: (_error, traceId) =>
+              new RelayWebPushSubscriptionConflictError({
+                code: "web_push_subscription_conflict",
+                traceId,
+              }),
+          }),
+        ),
       )
       .handle(
         "registerLiveActivity",
@@ -1143,10 +1169,11 @@ export const layerDpopClientApi = HttpApiBuilder.group(
                 code: "environment_endpoint_timed_out",
                 traceId,
               }),
-            EnvironmentMintResponseInvalid: (_error, traceId) =>
+            EnvironmentMintResponseInvalid: (error, traceId) =>
               new RelayEnvironmentEndpointUnavailableError({
                 code: "environment_endpoint_unavailable",
                 reason: "endpoint_response_invalid",
+                ...(error.proofFailure ? { proofFailure: error.proofFailure } : {}),
                 traceId,
               }),
           }),
@@ -1188,10 +1215,11 @@ export const layerDpopClientApi = HttpApiBuilder.group(
                 code: "environment_endpoint_timed_out",
                 traceId,
               }),
-            EnvironmentMintResponseInvalid: (_error, traceId) =>
+            EnvironmentMintResponseInvalid: (error, traceId) =>
               new RelayEnvironmentEndpointUnavailableError({
                 code: "environment_endpoint_unavailable",
                 reason: "endpoint_response_invalid",
+                ...(error.proofFailure ? { proofFailure: error.proofFailure } : {}),
                 traceId,
               }),
           }),
@@ -1334,6 +1362,12 @@ export const layerServerApi = HttpApiBuilder.group(
               traceId,
             }),
           FcmDeliveryError: (_error, traceId) =>
+            new RelayInternalError({
+              code: "internal_error",
+              reason: "upstream_unavailable",
+              traceId,
+            }),
+          WebPushDeliveryError: (_error, traceId) =>
             new RelayInternalError({
               code: "internal_error",
               reason: "upstream_unavailable",

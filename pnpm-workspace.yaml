@@ -23,6 +23,9 @@ allowBuilds:
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false
+  onnxruntime-node: false
+  open-computer-use: false
+  protobufjs: false
   "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.19-3757a449.tgz": true
   sharp: true
   utf-8-validate: false
@@ -113,7 +116,7 @@ overrides:
   expo-audio: 58.0.12
   expo-network: 58.0.5
   "@clerk/expo-native-components": 0.4.8
-  "@cursor/sdk": 1.5.0
+  "@cursor/sdk": 1.5.3
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
   "@ff-labs/fff-node": 0.11.0
@@ -229,6 +232,9 @@ packageExtensions:
     dependencies:
       vite-plus: "catalog:"
 
+# The mobile-only patches stay for upstream syncs while apps/mobile is excluded.
+allowUnusedPatches: true
+
 patchedDependencies:
   # Mobile's GB18030 TextDecoder polyfill imports these typings; their unused Node reference would
   # give the React Native program Node's globals.
@@ -271,7 +277,7 @@ patchedDependencies:
   # before that frame is drawn, instead of a frame later.
   expo-modules-core@58.1.0: patches/expo-modules-core@58.1.0.patch
   # Observe the owned host exit independently of descendants retaining its stdio.
-  "@muse-code/sdk@1.4.6": patches/@muse-code__sdk@1.4.6.patch
+  "@muse-code/sdk@1.4.25": patches/@muse-code__sdk@1.4.25.patch
   app-builder-lib@26.16.1: patches/app-builder-lib@26.16.1.patch
   # The spawner takes an injected spawn function (and uses it for taskkill) so Windows launches
   # can run on worker threads: apps/server/src/process/SpawnWorker.ts.
@@ -281,7 +287,7 @@ patchedDependencies:
   electron-updater@6.8.9: patches/electron-updater@6.8.9.patch
   # Local agents expose agent.resume() (the protocol's ResumeAction), report startup progress,
   # offer background shells to the host, and refresh a cached model list on a miss.
-  "@cursor/sdk@1.5.0": patches/@cursor__sdk@1.5.0.patch
+  "@cursor/sdk@1.5.3": patches/@cursor__sdk@1.5.3.patch
   # A failed Artifacts.cached effect hangs every later caller: https://github.com/alchemy-run/alchemy/issues/2981
   alchemy@2.0.0-beta.85: patches/alchemy@2.0.0-beta.85.patch
   # Android: a marker orient other than "auto" or a number (auto-start-reverse) no longer throws.
@@ -337,15 +343,15 @@ minimumReleaseAgeExclude:
   - "@effect/tsgo-win32-arm64@0.67.1"
   - "@effect/tsgo-win32-x64@0.67.1"
   - "@effect/tsgo@0.67.1"
-  - "@anthropic-ai/claude-agent-sdk@0.3.321"
+  - "@anthropic-ai/claude-agent-sdk@0.3.333"
   - "@pierre/diffs@1.7.0-beta.4"
   - "@pierre/highlights@0.5.0"
-  - "@cursor/sdk-darwin-arm64@1.5.0"
-  - "@cursor/sdk-darwin-x64@1.5.0"
-  - "@cursor/sdk-linux-arm64@1.5.0"
-  - "@cursor/sdk-linux-x64@1.5.0"
-  - "@cursor/sdk-win32-x64@1.5.0"
-  - "@cursor/sdk@1.5.0"
+  - "@cursor/sdk-darwin-arm64@1.5.3"
+  - "@cursor/sdk-darwin-x64@1.5.3"
+  - "@cursor/sdk-linux-arm64@1.5.3"
+  - "@cursor/sdk-linux-x64@1.5.3"
+  - "@cursor/sdk-win32-x64@1.5.3"
+  - "@cursor/sdk@1.5.3"
   - "@effect/atom-react@4.1.5"
   - "@effect/graphql-generator@4.1.5"
   - "@effect/openapi-generator@4.1.5"

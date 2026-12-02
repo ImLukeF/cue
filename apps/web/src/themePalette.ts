@@ -18,6 +18,10 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
+  CUE_THEME,
+  CUE_BRAND_THEMES,
+  CUE_DARK_THEME_ID,
+  CUE_LIGHT_THEME_ID,
   type ThemeAppearance,
   type ThemeColorRole,
   type ThemeColors,
@@ -36,7 +40,18 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
+export {
+  EMBER_THEME,
+  GROVE_THEME,
+  IRIS_THEME,
+  OCEAN_THEME,
+  T3_CHAT_THEME,
+  THEME_COLOR_ROLES,
+  CUE_THEME,
+  CUE_BRAND_THEMES,
+  CUE_DARK_THEME_ID,
+  CUE_LIGHT_THEME_ID,
+};
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
@@ -55,6 +70,12 @@ const LEGACY_T3_CHAT_DARK_THEME_ID = "t3-chat-dark";
 
 export const ThemePreference = Schema.String;
 export type ThemePreference = typeof ThemePreference.Type;
+
+/**
+ * What a client with no stored (or no longer resolvable) preference wears.
+ * Choosing the stock look stores "system", "light" or "dark" explicitly.
+ */
+export const DEFAULT_THEME_PREFERENCE: ThemePreference = CUE_THEME.id;
 
 const THEME_COLOR_ROLE_SET: ReadonlySet<string> = new Set(THEME_COLOR_ROLES);
 export type ThemeColorOverrides = Readonly<Partial<Record<ThemeColorRole, string>>>;
@@ -407,6 +428,8 @@ export function subscribeToCustomThemes(listener: () => void): () => void {
 }
 
 const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = {
+  [CUE_LIGHT_THEME_ID]: CUE_THEME.id,
+  [CUE_DARK_THEME_ID]: CUE_THEME.id,
   [LEGACY_T3_CHAT_DARK_THEME_ID]: T3_CHAT_THEME_ID,
   "t3-grove": GROVE_THEME_ID,
   "t3-ocean": OCEAN_THEME_ID,
@@ -1226,7 +1249,11 @@ export function updateThemeColorFamily(
   }
 }
 
-const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
+const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
+  CUE_THEME,
+  ...CUE_BRAND_THEMES,
+  ...BUILT_IN_THEMES,
+];
 
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);

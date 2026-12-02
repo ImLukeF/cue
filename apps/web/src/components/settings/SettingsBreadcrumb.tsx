@@ -9,15 +9,20 @@ import { SETTINGS_SECTION_LABELS } from "./settingsSearch";
 
 const SETTINGS_LABEL = msg("Settings");
 
+// Section labels are read at render in settingsBreadcrumbLabel, not spread here.
 const SETTINGS_BREADCRUMB_LABELS: Readonly<Record<string, string>> = {
-  ...SETTINGS_SECTION_LABELS,
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/open-source-licenses": msg("Open source licenses"),
 };
 
 function settingsBreadcrumbLabel(pathname: string): string | null {
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
-  return SETTINGS_BREADCRUMB_LABELS[normalizedPathname] ?? null;
+  // Read at render: some section labels depend on the product flags.
+  return (
+    (SETTINGS_SECTION_LABELS as Readonly<Record<string, string>>)[normalizedPathname] ??
+    SETTINGS_BREADCRUMB_LABELS[normalizedPathname] ??
+    null
+  );
 }
 
 export function SettingsBreadcrumb({ pathname }: { pathname: string }) {

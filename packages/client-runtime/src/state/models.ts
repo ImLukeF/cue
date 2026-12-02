@@ -200,6 +200,10 @@ export interface EnvironmentThreadShell {
   readonly snoozedAt: string | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
   readonly pinnedAt: string | null;
+  /** Kept out of thread lists, still opens by link. */
+  readonly sidebarHidden?: boolean;
+  /** Other projects this thread also shows under. */
+  readonly linkedProjectIds?: ReadonlyArray<import("@t3tools/contracts").ProjectId>;
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;
   readonly activeOrderKey: string | null;
@@ -359,6 +363,10 @@ export function presentThreadShell(
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
+    ...(thread.sidebarHidden === true ? { sidebarHidden: true } : {}),
+    ...(thread.linkedProjectIds === undefined || thread.linkedProjectIds.length === 0
+      ? {}
+      : { linkedProjectIds: thread.linkedProjectIds }),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
     pinOrderKey: thread.pinOrderKey ?? null,
     activeOrderKey: thread.activeOrderKey ?? null,
@@ -378,6 +386,7 @@ export function presentThreadShell(
   };
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function scopeThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,

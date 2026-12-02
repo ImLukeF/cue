@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -51,6 +50,7 @@ import { cn } from "~/lib/utils";
 import {
   buildMenuItems,
   formatGitActionElapsed,
+  gitActionsWaitForFirstStatus,
   GIT_ACTION_SUCCESS_VISIBLE_MS,
   hasUsableGitMenuContent,
   type GitActionProgressPresentation,
@@ -70,6 +70,7 @@ import {
   resolveQuickAction,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
+import { productSurface } from "../product/productFlags";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
 import { Button } from "~/components/ui/button";
@@ -137,6 +138,8 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
+import { plainErrorSentence } from "@t3tools/client-runtime/errors";
 
 /** The folder a Git actions control acts on: a thread's own folder or a tracked repository. */
 export interface GitActionsTarget {
@@ -213,6 +216,14 @@ type RefreshVcsStatus = (target: {
   readonly environmentId: ScopedThreadRef["environmentId"];
   readonly input: { readonly cwd: string };
 }) => Promise<unknown>;
+
+const GIT_ACTION_FAILURE_TITLES: Record<GitStackedAction, string> = {
+  commit: msg("Commit failed"),
+  push: msg("Push failed"),
+  create_pr: msg("Couldn't create the pull request"),
+  commit_push: msg("Commit and push failed"),
+  commit_push_pr: msg("Commit, push and pull request failed"),
+};
 
 function requestVcsStatusRefresh(
   refresh: RefreshVcsStatus,
@@ -584,7 +595,7 @@ export function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
-          setPublishError(thrownErrorMessage(error, m) ?? gt("An error occurred."));
+          setPublishError(plainErrorSentence(error));
         }
         return;
       }
@@ -1261,8 +1272,8 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Action failed"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          title: messages(GIT_ACTION_FAILURE_TITLES[action]),
+          description: errorToastDescription(error),
           timeout: errorToastTiming.timeout,
           ...(scopedToastData !== undefined ? { data: scopedToastData } : {}),
         }),
@@ -1344,8 +1355,8 @@ function CheckoutGitActionsControl({
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt("Pull failed"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: gt("Couldn't pull"),
+              description: errorToastDescription(error),
               timeout: errorToastTiming.timeout,
               ...(threadToastData !== undefined ? { data: threadToastData } : {}),
             }),
@@ -1419,8 +1430,8 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Unable to open file"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          title: gt("Couldn't open the file"),
+          description: errorToastDescription(error),
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );
@@ -1457,8 +1468,9 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Git initialization failed"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          title: gt("Couldn't set up Git"),
+          description: errorToastDescription(error),
+          timeout: resolveGitActionResultToastTiming("error").timeout,
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );
@@ -1540,6 +1552,15 @@ function CheckoutGitActionsControl({
   );
 
   if (!gitCwd) return null;
+  if (
+    gitActionsWaitForFirstStatus({
+      surface: productSurface("composerContextRow"),
+      presentation: "toolbar",
+      statusKnown: gitStatus !== null || Boolean(gitStatusError),
+    })
+  ) {
+    return null;
+  }
 
   return (
     <>

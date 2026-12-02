@@ -37,7 +37,9 @@ import { useSearchableSetting } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
+import { ThreadListSettingsRow } from "../../sidebarThreadRow/ThreadListSettingsRow";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
+import { RightPanelSurfacesSettingsSection } from "../../product/RightPanelSurfacesSettingsSection";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -270,6 +272,34 @@ export function AppearanceSettingsPanel() {
         />
 
         <SettingsRow
+          {...searchableSetting("thread-details")}
+          description={gt(
+            "Show the thread details button with the environment, Open in and Git actions. Turn off to hide the button and its card.",
+          )}
+          resetAction={
+            settings.threadDetailsEnabled !== DEFAULT_UNIFIED_SETTINGS.threadDetailsEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset thread details button to default")}
+                onClick={() =>
+                  updateSettings({
+                    threadDetailsEnabled: DEFAULT_UNIFIED_SETTINGS.threadDetailsEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.threadDetailsEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ threadDetailsEnabled: Boolean(checked) })
+              }
+              aria-label={gt("Show thread details")}
+            />
+          }
+        />
+
+        <SettingsRow
           {...searchableSetting("chat-width")}
           description={gt("Set how wide messages and the composer can grow on large screens.")}
           resetAction={
@@ -343,6 +373,7 @@ export function AppearanceSettingsPanel() {
             </div>
           }
         />
+        <ThreadListSettingsRow />
         <ThreadDetailsItemsRow />
         <SettingsRow
           {...searchableSetting("effort-display")}
@@ -543,6 +574,8 @@ export function AppearanceSettingsPanel() {
           />
         </AdvancedSettings>
       </SettingsSection>
+
+      <RightPanelSurfacesSettingsSection />
 
       <TypographySection />
     </SettingsPageContainer>

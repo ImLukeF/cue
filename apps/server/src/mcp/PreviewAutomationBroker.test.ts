@@ -707,6 +707,112 @@ it.effect("prefers the live tab owner for new sessions without moving existing l
   }),
 );
 
+it.effect("serves from a server-side host only while no desktop host takes the call", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    let preferred = false;
+    const answer = (clientId: string, events: Stream.Stream<PreviewAutomationStreamEvent>) =>
+      Stream.runForEach(requestsFrom(events), (request) =>
+        broker.respond({
+          clientId,
+          connectionId: request.connectionId,
+          requestId: request.requestId,
+          ok: true,
+          result: clientId,
+        }),
+      ).pipe(Effect.forkScoped);
+    const session = (providerSessionId: string) => ({ ...scope, providerSessionId });
+    const status = (providerSessionId: string) =>
+      broker.invoke<string>({
+        scope: session(providerSessionId),
+        operation: "status",
+        input: {},
+      });
+
+    yield* answer(
+      "server",
+      yield* broker.connect(makeHost({ clientId: "server" }), {
+        serverHost: { preferred: () => Effect.sync(() => preferred) },
+      }),
+    );
+    yield* Effect.yieldNow;
+    expect(yield* status("session-1")).toBe("server");
+
+    // A desktop host serves new sessions even when the server host connected later.
+    yield* answer("desktop", yield* broker.connect(makeHost({ clientId: "desktop" })));
+    yield* answer(
+      "server",
+      yield* broker.connect(makeHost({ clientId: "server" }), {
+        serverHost: { preferred: () => Effect.sync(() => preferred) },
+      }),
+    );
+    yield* Effect.yieldNow;
+    expect(yield* status("session-2")).toBe("desktop");
+
+    // While preferred, the server host claims every call, also from sessions on the desktop.
+    preferred = true;
+    expect(yield* status("session-2")).toBe("server");
+    expect(yield* status("session-3")).toBe("server");
+  }),
+);
+
+it.effect("serves from the environment browser, and from Chrome while it is preferred", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    let alwaysUseChrome = false;
+    let openedTabs = 0;
+    // Each host reuses the tab the broker names, or opens a new one.
+    const answer = (clientId: string, events: Stream.Stream<PreviewAutomationStreamEvent>) =>
+      Stream.runForEach(requestsFrom(events), (request) =>
+        broker.respond({
+          clientId,
+          connectionId: request.connectionId,
+          requestId: request.requestId,
+          ok: true,
+          result: { tabId: request.tabId ?? `${clientId}-${++openedTabs}` },
+        }),
+      ).pipe(Effect.forkScoped);
+    const call = (operation: "open" | "status", providerSessionId = "session-1") =>
+      broker
+        .invoke<{ readonly tabId: string }>({
+          scope: { ...scope, thread: { ...scope.thread, providerSessionId } },
+          operation,
+          input: {},
+        })
+        .pipe(Effect.map((result) => result.tabId));
+
+    yield* answer(
+      "chrome",
+      yield* broker.connect(makeHost({ clientId: "chrome" }), {
+        serverHost: { preferred: () => Effect.sync(() => alwaysUseChrome) },
+      }),
+    );
+    yield* answer("desktop", yield* broker.connect(makeHost({ clientId: "desktop" })));
+    yield* answer(
+      "environment-browser",
+      yield* broker.connect(makeHost({ clientId: "environment-browser" }), { preferred: true }),
+    );
+    yield* Effect.yieldNow;
+    expect(yield* call("open")).toBe("environment-browser-1");
+
+    alwaysUseChrome = true;
+    expect(yield* call("open")).toBe("chrome-2");
+
+    // Turned off, the Chrome tab serves its session until the next open, which
+    // returns to the session's environment browser tab.
+    alwaysUseChrome = false;
+    expect(yield* call("status")).toBe("chrome-2");
+    expect(yield* call("open", "session-2")).toBe("environment-browser-3");
+    expect(yield* call("open")).toBe("environment-browser-1");
+    expect(yield* call("status")).toBe("environment-browser-1");
+
+    alwaysUseChrome = true;
+    expect(yield* call("open")).toBe("chrome-2");
+    alwaysUseChrome = false;
+    expect(yield* call("open")).toBe("environment-browser-1");
+  }),
+);
+
 it.effect("routes resize to a capable host instead of a newer legacy connection", () =>
   Effect.gen(function* () {
     const broker = yield* makeBroker;

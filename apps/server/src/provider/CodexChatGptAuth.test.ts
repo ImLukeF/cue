@@ -236,8 +236,16 @@ const makeHarnessFor = Effect.fnUntraced(function* (
             analyticsEvents.push({ event, properties });
             return true;
           }),
+    recordMilestone: () => Effect.void,
     flush: Effect.void,
     recordOwners: () => Effect.void,
+    enabled: true,
+    sessionId: undefined,
+    internalDevice: Effect.succeed(false),
+    setInternalDevice: (enabled) => Effect.succeed(enabled),
+    preference: Effect.succeed({ enabled: true, lockedBy: null }),
+    setUserEnabled: (enabled) => Effect.succeed({ enabled, lockedBy: null }),
+    sendNow: () => Effect.succeed(true),
   });
   const auth = yield* makeCodexChatGptAuth({
     instanceId,
@@ -602,7 +610,7 @@ it.effect(
           "state",
         ]);
         assert.strictEqual(first.searchParams.get("client_id"), "dynamic_agent_client");
-        assert.strictEqual(first.searchParams.get("agent_name_hint"), "T3 Code");
+        assert.strictEqual(first.searchParams.get("agent_name_hint"), "Cue");
         assert.strictEqual(first.searchParams.get("response_type"), "code");
         assert.strictEqual(
           first.searchParams.get("scope"),

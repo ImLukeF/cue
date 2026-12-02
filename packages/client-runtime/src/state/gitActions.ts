@@ -51,6 +51,7 @@ export function changeRequestTerminologyFor(
   return sourceControlClients.get(gitStatus?.sourceControlProvider?.kind).changeRequest;
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
@@ -118,6 +119,7 @@ export function buildMenuItems(
   ];
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function resolveQuickAction(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
@@ -308,6 +310,7 @@ export function resolveQuickAction(
   };
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function getGitActionDisabledReason(
   input: {
     item: GitActionMenuItem;
@@ -413,6 +416,7 @@ function changeRequestKind(
   }
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function requiresDefaultBranchConfirmation(
   action: GitStackedAction,
   isDefaultBranch: boolean,
@@ -426,6 +430,7 @@ export function requiresDefaultBranchConfirmation(
   );
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function resolveDefaultBranchActionDialogCopy(
   input: {
     action: DefaultBranchConfirmableAction;

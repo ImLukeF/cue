@@ -1,11 +1,11 @@
 import { T, msg, useGT } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
   type RunId,
 } from "@t3tools/contracts";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
@@ -186,7 +186,7 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
           action === "resume"
             ? m(msg("Could not change auto-resume"))
             : m(msg("Could not snooze thread")),
-        description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
+        description: errorToastDescription(cause),
       });
     }
     setPending(false);

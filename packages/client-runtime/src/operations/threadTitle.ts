@@ -33,6 +33,7 @@ function attachedImagesTitle(count: number, resolve: MFunctionType): string {
   return count === 1 ? resolve(msg("Attached image")) : resolve(msg("Attached images"));
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function threadTitleTextFromPrompt(
   value: string,
   resolve: MFunctionType = mFallback,

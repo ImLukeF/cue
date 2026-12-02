@@ -3,7 +3,11 @@ import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
+import {
+  type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2ProviderTurn,
+  type RunAttemptId,
+} from "@t3tools/contracts";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
@@ -16,10 +20,14 @@ import {
   usageLimitRunPresentedAsLatest,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Option from "effect/Option";
+import {
+  describeError,
+  plainErrorSentence,
+  sanitizeThreadErrorMessage,
+} from "@t3tools/client-runtime/errors";
 import type { SetStateAction } from "react";
 import { applyClaudePromptEffortPrefix, resolvePromptInjectedEffort } from "@t3tools/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
-import { sanitizeThreadErrorMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThread, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -78,6 +86,8 @@ import {
   type DraftThreadState,
 } from "../composerDraftStore";
 import * as Schema from "effect/Schema";
+import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import { showsCueComposerContextRow } from "../composerContextRow/composerContextRowSurface";
 import { threadHasStarted } from "../lib/chatThreadActions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails } from "../state/threads";
@@ -105,6 +115,8 @@ import type { PreviewMiniPlayerSource } from "../previewMiniPlayerStore";
 import type { DesktopPreviewOverlay } from "../previewStateStore";
 import type { RightPanelSurface } from "../rightPanelStore";
 import {
+  isProviderInstanceHealthy,
+  isProviderInstanceRunnable,
   NO_PROVIDER_MODEL_SELECTION,
   resolveSelectableProviderInstanceEntry,
   type ProviderInstanceEntry,
@@ -500,6 +512,8 @@ export function resolveComposerProviderSelection(input: {
   candidateInstanceIds: ReadonlyArray<ProviderInstanceId | null | undefined>;
   lockedProvider: ProviderDriverKind | null;
   lockedInstanceId: ProviderInstanceId | null | undefined;
+  /** True for unstarted drafts with no explicit user pick, so sticky/default candidates cannot pick an unrunnable provider over a ready one. */
+  preferRunnableCandidate?: boolean;
 }) {
   const requestedInstanceId = input.candidateInstanceIds.find(
     (candidate) => candidate != null && candidate !== NO_PROVIDER_MODEL_SELECTION.instanceId,
@@ -524,19 +538,29 @@ export function resolveComposerProviderSelection(input: {
       (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey) &&
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
-  const selectedProviderEntry =
+  const findCandidate = (requireRunnable: boolean) =>
     input.candidateInstanceIds
       .map((candidate) =>
         compatibleEntries.find(
-          (entry) => entry.instanceId === candidate && entry.enabled && entry.isAvailable,
+          (entry) =>
+            entry.instanceId === candidate &&
+            entry.enabled &&
+            entry.isAvailable &&
+            (!requireRunnable || isProviderInstanceRunnable(entry)),
         ),
       )
-      .find((entry) => entry !== undefined) ??
-    resolveSelectableProviderInstanceEntry(
-      compatibleEntries.filter((entry) => entry.driverKind === requestedDriverKind),
-      undefined,
-    ) ??
+      .find((entry) => entry !== undefined);
+  const driverEntries = compatibleEntries.filter(
+    (entry) => entry.driverKind === requestedDriverKind,
+  );
+  const runnableFallback =
+    driverEntries.find(isProviderInstanceHealthy) ??
+    compatibleEntries.find(isProviderInstanceHealthy) ??
+    resolveSelectableProviderInstanceEntry(driverEntries, undefined) ??
     resolveSelectableProviderInstanceEntry(compatibleEntries, undefined);
+  const selectedProviderEntry = input.preferRunnableCandidate
+    ? (findCandidate(true) ?? runnableFallback ?? findCandidate(false))
+    : (findCandidate(false) ?? runnableFallback);
   const unavailableProviderInstanceId = selectedProviderEntry
     ? undefined
     : input.lockedProvider
@@ -853,7 +877,26 @@ export function isBranchMismatchDismissedForSession(key: string | null): boolean
 }
 
 // Remember non-Git checkouts to avoid flashing the branch strip before delayed Git status arrives.
+// Cue: the memory outlives the session, so a relaunch paints the strip
+// as it was instead of mounting and dropping it. Upstream keeps it per session.
 const sessionCheckoutIsRepo = new Map<string, boolean>();
+const CHECKOUT_IS_REPO_STORAGE_KEY = "cue:checkout-is-repo:v1";
+const CHECKOUT_IS_REPO_LIMIT = 200;
+const PersistedCheckoutIsRepo = Schema.Record(Schema.String, Schema.Boolean);
+let persistedCheckoutIsRepoLoaded = false;
+
+function loadPersistedCheckoutIsRepo(): void {
+  if (persistedCheckoutIsRepoLoaded || !showsCueComposerContextRow()) return;
+  persistedCheckoutIsRepoLoaded = true;
+  try {
+    const persisted = getLocalStorageItem(CHECKOUT_IS_REPO_STORAGE_KEY, PersistedCheckoutIsRepo);
+    for (const [key, isRepo] of Object.entries(persisted ?? {})) {
+      if (!sessionCheckoutIsRepo.has(key)) sessionCheckoutIsRepo.set(key, isRepo);
+    }
+  } catch {
+    // An unreadable memory only costs the first paint its guess.
+  }
+}
 
 function checkoutIsRepoKey(environmentId: EnvironmentId, cwd: string): string {
   return JSON.stringify([environmentId, cwd]);
@@ -864,16 +907,38 @@ export function rememberCheckoutIsRepo(
   cwd: string,
   isRepo: boolean,
 ): void {
-  sessionCheckoutIsRepo.set(checkoutIsRepoKey(environmentId, cwd), isRepo);
+  const key = checkoutIsRepoKey(environmentId, cwd);
+  if (!showsCueComposerContextRow()) {
+    sessionCheckoutIsRepo.set(key, isRepo);
+    return;
+  }
+  loadPersistedCheckoutIsRepo();
+  if (sessionCheckoutIsRepo.get(key) === isRepo) return;
+  // Re-inserting keeps the map in recency order, so the oldest entries go first.
+  sessionCheckoutIsRepo.delete(key);
+  sessionCheckoutIsRepo.set(key, isRepo);
+  for (const oldest of sessionCheckoutIsRepo.keys()) {
+    if (sessionCheckoutIsRepo.size <= CHECKOUT_IS_REPO_LIMIT) break;
+    sessionCheckoutIsRepo.delete(oldest);
+  }
+  try {
+    setLocalStorageItem(
+      CHECKOUT_IS_REPO_STORAGE_KEY,
+      Object.fromEntries(sessionCheckoutIsRepo),
+      PersistedCheckoutIsRepo,
+    );
+  } catch {
+    // The memory still serves this session.
+  }
 }
 
 export function recallCheckoutIsRepo(
   environmentId: EnvironmentId,
   cwd: string | null,
 ): boolean | undefined {
-  return cwd === null
-    ? undefined
-    : sessionCheckoutIsRepo.get(checkoutIsRepoKey(environmentId, cwd));
+  if (cwd === null) return undefined;
+  loadPersistedCheckoutIsRepo();
+  return sessionCheckoutIsRepo.get(checkoutIsRepoKey(environmentId, cwd));
 }
 
 // Imported history lacks a session until its first prompt; resolve its instance before locking the driver.
@@ -1245,8 +1310,20 @@ export type LocalThreadErrorEntry = {
   readonly at: number;
 };
 
+/** Cue: a plain sentence in the active language. */
 export function chatActionErrorMessage(error: unknown, resolve: MessageResolver = m): string {
-  return thrownErrorMessage(error, resolve) ?? resolve(msg("An error occurred."));
+  return plainErrorSentence(error, undefined, resolve);
+}
+
+export const SEND_FAILURE_TAIL = "Your text is still in the composer, so try again.";
+
+/** Thread banner text for a failed send, approval or answer; the raw error stays in the console. */
+export function threadActionErrorText(error: unknown, action: string, tail: string): string {
+  const { reason, detail } = describeError(error);
+  if (detail !== undefined) console.warn(`Couldn't ${action}:`, detail);
+  return reason === undefined
+    ? m(msg("Cue couldn't {action}. {tail}", { action, tail }))
+    : m(msg("Cue couldn't {action}: {reason}. {tail}", { action, reason, tail }));
 }
 
 /** A local copy of the runtime's error shares the runtime's key, so one dismissal covers both. */
@@ -1258,6 +1335,17 @@ function threadErrorIsServerRuntime(input: {
   return (
     input.isServerThread &&
     (input.localServerError === null || input.localServerError === input.runtimeError)
+  );
+}
+
+/** Cue: a run's failure has its own card in the timeline, so a banner would only repeat it. */
+export function threadErrorBannerRepeatsFailureCard(input: {
+  readonly error: string | null;
+  readonly runtimeError: string | null;
+  readonly runtimeErrorClass: OrchestrationV2ProviderFailureClass | null;
+}): boolean {
+  return (
+    input.error !== null && input.error === input.runtimeError && input.runtimeErrorClass !== null
   );
 }
 

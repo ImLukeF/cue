@@ -2,43 +2,47 @@
 import Layout from "../layouts/Layout.astro";
 ---
 
-<Layout title="Page not found | T3 Code" description="This page does not exist on t3.codes." noindex>
-  <section class="not-found container">
-    <p class="eyebrow">404</p>
-    <h1 class="display">This page does not exist.</h1>
-    <p class="not-found-lede">
-      t3.codes is the only official T3 Code website. Download builds from this site, GitHub releases,
-      or the app stores.
-    </p>
-    <div class="not-found-actions">
-      <a class="btn btn-primary btn-lg" href="/download">Download T3 Code</a>
-      <a class="btn btn-ghost btn-lg" href="/">Home</a>
+<Layout title="Page not found · Cue" description="The requested Cue page was not found.">
+  <section class="not-found">
+    <p class="code">404</p>
+    <h1>Page not found</h1>
+    <p>The page may have moved or the address may be incorrect.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="/">Go home</a>
+      <a class="btn btn-ghost" href="/download">Get Cue</a>
     </div>
   </section>
 </Layout>
 
 <style>
   .not-found {
-    padding-top: 18vh;
-    padding-bottom: 18vh;
-    max-width: 720px;
+    width: min(680px, calc(100% - 40px));
+    min-height: 70vh;
+    margin: 0 auto;
+    padding: 180px 0 100px;
   }
 
-  .not-found h1 {
-    margin: 14px 0 18px;
-    font-size: clamp(2.25rem, 5vw, 3.5rem);
+  .code {
+    color: var(--warn);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
   }
 
-  .not-found-lede {
+  h1 {
+    margin: 12px 0;
+    font-size: clamp(2.5rem, 8vw, 5rem);
+    font-weight: 500;
+    letter-spacing: -0.05em;
+  }
+
+  .not-found > p:not(.code) {
     color: var(--fg-muted);
-    font-size: 1.05rem;
-    line-height: 1.7;
   }
 
-  .not-found-actions {
+  .actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 32px;
+    gap: 10px;
+    margin-top: 28px;
   }
 </style>

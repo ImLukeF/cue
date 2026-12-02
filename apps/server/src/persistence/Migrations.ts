@@ -10,6 +10,9 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
+import { reconcileCueV1Migrations } from "./reconcileCueV1Migrations.ts";
+import { runExperimentalFeatureMigrations } from "../product/FeatureMigrations.ts";
+import { CORE_FEATURE_MIGRATIONS } from "./CoreFeatureMigrations.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
@@ -131,7 +134,7 @@ import Migration0117 from "./Migrations/117_WorkflowMailSender.ts";
 import Migration0118 from "./Migrations/118_WorkflowPools.ts";
 import Migration0119 from "./Migrations/119_WorkflowRunSubject.ts";
 
-const migrationEntries = [
+export const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
   [2, "OrchestrationCommandReceipts", Migration0002],
   [3, "CheckpointDiffBlobs", Migration0003],
@@ -306,7 +309,8 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
   if (skipped.length === 0) return;
   return yield* new Migrator.MigrationError({
     kind: "BadState",
-    message: `This database's migration history would skip required schema migrations: ${skipped.join(", ")}. The migrator skips every id up to the highest recorded id (${latestRecordedId}), regardless of name. It was probably written by a different build. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
+    // The person reads the first sentence; the rest is for the report they send.
+    message: `Your Cue data was saved by a different version, and this version can't open it safely. Install the version you used last, or contact support. Details: the migration history would skip ${skipped.join(", ")} (highest recorded id ${latestRecordedId}).`,
   });
 });
 
@@ -342,6 +346,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   // The desktop waits past its readiness budget until the finished line follows this one.
   const hasPending = yield* hasPendingMigrations();
   if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
+  // A V1 ledger stops at 37, so it always has pending migrations; the reconcile takes the write lock.
+  const cueV1Migrations =
+    hasPending && (toMigrationInclusive === undefined || toMigrationInclusive >= 37)
+      ? yield* reconcileCueV1Migrations()
+      : [];
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
@@ -366,7 +375,10 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   );
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
-  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  const executedMigrations: Array<readonly [id: number, name: string]> = [
+    ...cueV1Migrations,
+    ...previewMigrations,
+  ];
   yield* Effect.gen(function* () {
     for (const [index, [id, name]] of pending.entries()) {
       if (Option.isSome(progress)) {
@@ -387,6 +399,12 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   }).pipe(
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
+  if (toMigrationInclusive === undefined) {
+    // A ledger this build does not recognize cannot be repaired here; stop startup.
+    yield* runExperimentalFeatureMigrations([CORE_FEATURE_MIGRATIONS]).pipe(
+      Effect.catchTags({ FeatureMigrationError: Effect.die }),
+    );
+  }
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")

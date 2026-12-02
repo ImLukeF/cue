@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { HostPowerSnapshot } from "./background.ts";
+import { DesktopProductEvent } from "./errorTelemetry.ts";
 import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./ipc.ts";
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
@@ -300,6 +301,22 @@ export const DesktopUpdateStatusReport = Schema.Struct({
 });
 export type DesktopUpdateStatusReport = typeof DesktopUpdateStatusReport.Type;
 
+/**
+ * The desktop app quitting. On Windows a child process kill is TerminateProcess,
+ * so the server cannot see a SIGTERM there; this asks it to stop the same way.
+ */
+export const DesktopShutdownRequest = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("desktopShutdownRequest"),
+});
+
+export const DesktopProductEventMessage = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("desktopProductEvent"),
+  event: DesktopProductEvent,
+});
+export type DesktopProductEventMessage = typeof DesktopProductEventMessage.Type;
+
 export const ShellEnvironmentPatch = Schema.Struct({
   PATH: Schema.optionalKey(Schema.NullOr(Schema.String)),
   ANDROID_HOME: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -349,6 +366,8 @@ export const DesktopHostTelemetryMessage = Schema.Union([
   DesktopShellEnvironmentSnapshot,
   DesktopHostTelemetrySnapshot,
   DesktopUpdateStatusReport,
+  DesktopShutdownRequest,
+  DesktopProductEventMessage,
 ]);
 export type DesktopHostTelemetryMessage = typeof DesktopHostTelemetryMessage.Type;
 

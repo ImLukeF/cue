@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type EnvironmentId,
   type ProjectId,
@@ -6,6 +5,7 @@ import {
   type ThreadLinkedPullRequest,
   type VcsStatusResult,
 } from "@t3tools/contracts";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -93,7 +93,7 @@ export function useThreadLinkedPullRequest(input: {
         stackedThreadToast({
           type: "error",
           title: m(msg("Unable to update the thread pull request")),
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
     });

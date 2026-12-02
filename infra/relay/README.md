@@ -20,7 +20,8 @@ The relay currently owns:
 - Provisioning and tracking managed environment endpoints.
 - Issuing short-lived credentials used to connect clients to linked environments.
 - Listing linked environments and registered mobile devices for an account.
-- Registering mobile notification preferences and APNs or FCM tokens.
+- Registering mobile notification preferences and APNs or FCM tokens, and browser web push
+  subscriptions.
 - Receiving published agent activity and delivering notifications or Live Activity updates.
 - Persisting relay state and exposing relay-specific traces for diagnostics.
 
@@ -86,15 +87,17 @@ vp run --filter t3code-relay deploy
 The stack provisions the Cloudflare Worker and queues, managed endpoint resources, database
 connectivity, and relay tracing resources. Copy [`infra/relay/.env.example`](./.env.example) to
 `infra/relay/.env` and fill in the deployment-specific values before deploying. Alchemy loads that
-file from the relay directory. Runtime secrets include Clerk, APNs, and optional FCM credentials. Set
-`APNS_ENABLED=false` for an Android-only development deployment without Apple credentials. Production adopts
-the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
-the production-owned zones.
+file from the relay directory. Runtime secrets include Clerk and optional FCM and APNs credentials.
+APNs is off unless `APNS_ENABLED=true`; only then are the `APNS_*` values required. Production adopts the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages
+reference the production-owned zones. Set `RELAY_API_ZONE_NAME` and `RELAY_TUNNEL_ZONE_NAME` to your own
+domains (for example `example.com` and `tunnel.example.com`); see
+[Cue Connect setup](../../docs/operations/cue-connect-setup.md).
 
 The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay for
-stable and nightly clients. Every other stage references that database and provisions an isolated
-PlanetScale branch and runtime role for local development, so deploy `prod` before creating
-developer stages:
+stable and nightly clients. Cue runs it as `cuerelay`, a single `PS_5` node on AWS
+ARM in `eu-central` (Frankfurt), set in [`src/db.ts`](./src/db.ts). Every other stage references
+that database and provisions an isolated PlanetScale branch and runtime role for local development,
+so deploy `prod` before creating developer stages:
 
 ```sh
 vp run --filter t3code-relay deploy -- --stage prod
@@ -118,7 +121,8 @@ one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it 
 ### Deployment CI
 
 The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` deploys
-the shared Alchemy `prod` stage on every push to `main`. Stable and nightly release builds both
+the shared Alchemy `prod` stage on every push to `main` of `ImLukeF/cue`, once the repository
+variable `RELAY_API_ZONE_NAME` (or `RELAY_DOMAIN`) is set. Stable and nightly release builds both
 resolve their static public config from the same
 `production` GitHub environment. Labeling a same-repository PR `relay:preview` deploys a `pr-<number>`
 stage, and the cleanup workflow tears it down; see
@@ -138,11 +142,13 @@ The repository must define these Actions secrets shared by relay deployments:
 - `PLANETSCALE_API_TOKEN`
 - `AXIOM_TOKEN`
 
+`RELAY_API_ZONE_NAME` and `RELAY_DOMAIN` (only when overriding the derived production relay
+domain) must be repository variables: the deploy job's condition cannot read environment-scoped
+variables.
+
 The `production` GitHub environment must define these Actions variables:
 
-- `RELAY_API_ZONE_NAME`
 - `RELAY_TUNNEL_ZONE_NAME`
-- `RELAY_DOMAIN` if overriding the derived production relay domain
 - `RELAY_ALERT_NOTIFIER_ID`, the Axiom notifier that relay alerts page. Without it the deployment
   creates no monitors or health dashboard. See
   [Relay alerts](../../docs/operations/05_relay-observability.md#alerts).
@@ -150,16 +156,17 @@ The `production` GitHub environment must define these Actions variables:
 - `CLERK_PUBLISHABLE_KEY`
 - `CLERK_JWT_AUDIENCE`
 - `CLERK_JWT_TEMPLATE`
-- `APNS_ENVIRONMENT`
-- `APNS_TEAM_ID`
-- `APNS_KEY_ID`
-- `APNS_BUNDLE_ID`
+- `APNS_ENABLED` set to `true`, plus `APNS_ENVIRONMENT`, `APNS_TEAM_ID`, `APNS_KEY_ID` and
+  `APNS_BUNDLE_ID`, only when APNs is enabled
+- `WEB_PUSH_ENABLED` set to `true`, plus `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_SUBJECT`, only
+  when web push is enabled
 
 The `production` GitHub environment must define these Actions secrets:
 
 - `CLERK_SECRET_KEY`
-- `APNS_PRIVATE_KEY`
+- `APNS_PRIVATE_KEY` when APNs is enabled
 - `FCM_SERVICE_ACCOUNT` when Android push is enabled
+- `WEB_PUSH_VAPID_PRIVATE_KEY` when web push is enabled
 - `T3CHAT_LINK_SECRET`, optional, shared with T3 Chat's `T3CODE_LINK_SECRET`. Without it the
   T3 Chat account link is off. Local and preview stages can set `T3CHAT_URL` to point
   at another T3 Chat deployment; production uses `https://t3.chat`.

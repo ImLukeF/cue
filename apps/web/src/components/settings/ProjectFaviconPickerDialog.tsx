@@ -1,5 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
@@ -22,6 +20,7 @@ import { useProjectFilePickerQuery } from "../files/projectFilesQueryState";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "../ui/command";
 import { toastManager } from "../ui/toast";
 import { ProjectFaviconThumbnail } from "./ProjectFaviconThumbnail";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 
 function emptyMessage(
   query: string,
@@ -119,10 +118,7 @@ export function ProjectFaviconPickerDialog(props: {
                         toastManager.add({
                           type: "error",
                           title: gt("Could not open image picker"),
-                          description:
-                            error instanceof Error
-                              ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-                              : gt("An error occurred."),
+                          description: errorToastDescription(error),
                         });
                       })
                       .finally(() => setIsPickingExternal(false));

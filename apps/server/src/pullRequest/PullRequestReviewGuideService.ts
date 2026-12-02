@@ -28,6 +28,7 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 
 import * as ServerConfig from "../config.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
+import { isProductFeatureShown } from "../product/ServerProduct.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -439,6 +440,13 @@ const make = Effect.gen(function* () {
   const generate: PullRequestReviewGuideService["Service"]["generate"] = Effect.fn(
     "PullRequestReviewGuideService.generate",
   )(function* (input) {
+    // Guides belong to pull requests, so a product that hides them never spends a model run here.
+    if (!(yield* isProductFeatureShown("pullRequests"))) {
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail: "Review guides are not available in this build.",
+      });
+    }
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(
         (cause) =>

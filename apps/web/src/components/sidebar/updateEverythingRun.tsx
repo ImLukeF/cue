@@ -31,6 +31,7 @@ import {
   type UpdateEverythingResult,
   type UpdateEverythingRun,
   type UpdateRunMachine,
+  withoutRecoveredMachines,
 } from "./updateEverything.logic";
 
 const updateEverythingRunAtom = Atom.make<UpdateEverythingRun | null>(null).pipe(
@@ -38,8 +39,20 @@ const updateEverythingRunAtom = Atom.make<UpdateEverythingRun | null>(null).pipe
   Atom.withLabel("update-everything-run"),
 );
 
+export const visibleUpdateEverythingRunAtom = Atom.make((get) => {
+  const run = get(updateEverythingRunAtom);
+  return (
+    run &&
+    withoutRecoveredMachines(
+      run,
+      (environmentId) =>
+        get(serverEnvironment.configValueAtom(environmentId))?.environment.serverVersion ?? null,
+    )
+  );
+}).pipe(Atom.withLabel("update-everything-run-visible"));
+
 export function useUpdateEverythingRun(): UpdateEverythingRun | null {
-  return useAtomValue(updateEverythingRunAtom);
+  return useAtomValue(visibleUpdateEverythingRunAtom);
 }
 
 export function setUpdateEverythingRun(
@@ -138,12 +151,12 @@ export function retryFailedUpdateRunServers(
     void update(target, { quiet: true }).then((outcome) =>
       settleUpdateRunMachine(
         target.environmentId,
-        outcome.status === "updated"
+        outcome.status === "updated" || outcome.status === "current"
           ? providerFailure
           : outcome.status === "failed"
             ? outcome.message
             : m(msg("Could not start the update")),
-        { serverUpdated: outcome.status === "updated" },
+        { serverUpdated: outcome.status === "updated" || outcome.status === "current" },
       ),
     );
   }
@@ -444,10 +457,13 @@ export function startDesktopUpdateLaunchNotice(): () => void {
           type: "error",
           title: m(msg("Update did not apply")),
           description: m(
-            msg("T3 Code is still on {current}. Install {version} again from the update button.", {
-              current: APP_VERSION,
-              version: notAppliedVersion,
-            }),
+            msg(
+              "Cue is still on {current}. Install {version} again from the update button.",
+              {
+                current: APP_VERSION,
+                version: notAppliedVersion,
+              },
+            ),
           ),
         }),
       );

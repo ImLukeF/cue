@@ -25,7 +25,7 @@ export default function LargeFilePreview(props: {
   readonly delimiter: "," | "\t" | null;
   /** Renders the file as Markdown resolving links against this workspace; null shows source. */
   readonly markdownCwd: string | null;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | undefined;
   readonly workspaceMutationId: string | null;
   readonly copyContents: RefObject<(() => Promise<string>) | null>;
   readonly onRetry: () => void;
@@ -57,8 +57,13 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
   return (
     <>
       <CopyText copyContents={props.copyContents} text={file.done ? file.text : null} />
-      {props.markdownCwd !== null ? (
-        <MarkdownText {...props} markdownCwd={props.markdownCwd} file={file} />
+      {props.markdownCwd !== null && props.threadRef !== undefined ? (
+        <MarkdownText
+          {...props}
+          markdownCwd={props.markdownCwd}
+          threadRef={props.threadRef}
+          file={file}
+        />
       ) : (
         <SourceFilePreview
           name={props.name}
@@ -75,6 +80,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
 function MarkdownText(
   props: Parameters<typeof LargeFilePreview>[0] & {
     readonly markdownCwd: string;
+    readonly threadRef: ScopedThreadRef;
     readonly file: { readonly text: string; readonly done: boolean };
   },
 ) {

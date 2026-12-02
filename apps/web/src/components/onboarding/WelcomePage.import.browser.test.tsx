@@ -52,6 +52,7 @@ const state = vi.hoisted(() => ({
   openTerminal: vi.fn(),
   writeTerminal: vi.fn(),
   closeTerminal: vi.fn(),
+  getTelemetryPreference: vi.fn(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -112,6 +113,7 @@ vi.mock(import("../../state/server"), async (original) => {
       providersValueAtom: (() => state.providers) as never,
       configValueAtom: (() => state.config) as never,
       refreshProviders: "refreshProviders" as never,
+      getTelemetryPreference: "getTelemetryPreference" as never,
     },
   };
 });
@@ -177,6 +179,15 @@ vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
   ...(await original()),
   TerminalViewport: () => <div />,
 }));
+// Cue hides the phone section (`mobileApp`); these cases cover upstream's page.
+vi.mock(import("../../product/productFlags"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    isProductFeatureShown: ((flag: Parameters<typeof actual.isProductFeatureShown>[0]) =>
+      flag === "mobileApp" || actual.isProductFeatureShown(flag)) as never,
+  };
+});
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((
@@ -186,8 +197,10 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "refreshProviders"
       | "openTerminal"
       | "writeTerminal"
-      | "closeTerminal",
-  ) => state[command]) as never,
+      | "closeTerminal"
+      | "getTelemetryPreference",
+    // Cue: the page also records onboarding events, which these cases ignore.
+  ) => state[command] ?? (async () => ({ _tag: "Success", value: undefined }))) as never,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
@@ -367,6 +380,9 @@ function setup() {
   for (const command of [state.openTerminal, state.writeTerminal, state.closeTerminal]) {
     command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   }
+  state.getTelemetryPreference
+    .mockReset()
+    .mockResolvedValue({ _tag: "Success", value: { enabled: true, lockedBy: null } });
   localStorage.removeItem(welcomeImportSelectionKey(primaryId));
   return now;
 }
@@ -569,7 +585,7 @@ it("stays busy while setup saves after an import with nothing to open", async ()
   expect(state.createProject).toHaveBeenCalledOnce();
 });
 
-it("leaves projects already in T3 Code out of the default import, unless the box is checked", async () => {
+it("leaves projects already in Cue out of the default import, unless the box is checked", async () => {
   using _now = setup();
   const existing = ProjectId.make("existing");
   const justAdded = ProjectId.make("just-added");
@@ -742,6 +758,20 @@ it("opens the list of agents to add once the checks find none, even after a wron
   expect(fold()?.getAttribute("aria-expanded")).toBe("true");
 });
 
+it.each([
+  [null, "Anonymous usage data is off."],
+  ["environment", "Anonymous usage data is turned off by the CUE_TELEMETRY_ENABLED"],
+] as const)("says usage data is off when it is (locked by %s)", async (lockedBy, notice) => {
+  using _now = setup();
+  state.getTelemetryPreference.mockResolvedValue({
+    _tag: "Success",
+    value: { enabled: false, lockedBy },
+  });
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => expect(pageText()).toContain(notice));
+  expect(pageText()).not.toContain("collects anonymous usage data");
+});
+
 it("starts without importing when this connection cannot import projects", async () => {
   using _now = setup();
   setGrant(primaryId, false);
@@ -763,12 +793,12 @@ it("says the phone is set up only once this computer is shared with the signed-i
       session([AuthOrchestrationOperateScope, AuthRelayReadScope, AuthRelayWriteScope]),
     ),
   );
-  state.linkError = "Could not read T3 Connect link state.";
+  state.linkError = "Could not read Cue Connect link state.";
   await using _screen = await mountWelcome();
   await click("Set up");
   // A failed read says so instead of asking to share the computer again.
-  await vi.waitFor(() => expect(pageText()).toContain("Could not check T3 Connect."));
-  expect(pageText()).not.toContain("Set up T3 Connect");
+  await vi.waitFor(() => expect(pageText()).toContain("Could not check Cue Connect."));
+  expect(pageText()).not.toContain("Set up Cue Connect");
 
   state.linkError = null;
   await act(async () =>
@@ -781,7 +811,7 @@ it("says the phone is set up only once this computer is shared with the signed-i
     }),
   );
   // Signed in, but "Not now" on the share step left this computer unreachable.
-  await vi.waitFor(() => expect(pageText()).toContain("Set up T3 Connect"));
+  await vi.waitFor(() => expect(pageText()).toContain("Set up Cue Connect"));
 
   const share = (reachability: EnvironmentCloudLinkStateResult["reachability"]) =>
     act(async () =>
@@ -805,12 +835,12 @@ it("says the phone is set up only once this computer is shared with the signed-i
     cause: "connector_not_running",
     reason: "The tunnel is not running.",
     hint: null,
-    fix: "Turn T3 Connect off and on.",
+    fix: "Turn Cue Connect off and on.",
   });
-  await vi.waitFor(() => expect(pageText()).toContain("Check T3 Connect"));
+  await vi.waitFor(() => expect(pageText()).toContain("Check Cue Connect"));
   expect(pageText()).not.toContain("Your phone can reach this computer.");
 
   await share({ status: "reachable", checkedAt, readyConnections: 4, protocol: "quic" });
   await vi.waitFor(() => expect(pageText()).toContain("Your phone can reach this computer."));
-  expect(pageText()).not.toContain("Check T3 Connect");
+  expect(pageText()).not.toContain("Check Cue Connect");
 });

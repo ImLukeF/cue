@@ -1,5 +1,4 @@
 import { msg } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
   type EnvironmentId,
@@ -34,6 +33,8 @@ import {
   deriveComposerSendTitle,
   type makeThreadErrorSetter,
   withMessageContext,
+  SEND_FAILURE_TAIL,
+  threadActionErrorText,
 } from "../ChatView.logic";
 import {
   draftFanoutSelectionsAtom,
@@ -244,7 +245,10 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     if (sendResult._tag === "Failure") {
       const error = squashAtomCommandFailure(sendResult);
       failedSelections.push(...selections);
-      setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg("Failed to send messages.")));
+      setThreadError(
+        threadId,
+        threadActionErrorText(error, "send your messages", SEND_FAILURE_TAIL),
+      );
     }
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);

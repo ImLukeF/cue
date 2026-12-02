@@ -12,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -176,6 +177,43 @@ it.effect.each(["0.156.0", "0.156.1", "0.156.2", "0.157.0"])(
       expect((yield* h.installation.state).source).toBe("local");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+it.effect("does not wait on a hung local Codex while starting and probes it once", () =>
+  Effect.gen(function* () {
+    let spawns = 0;
+    const spawned = yield* Queue.unbounded<void>();
+    const h = yield* makeHarness({
+      local: { version: "0.156.1" },
+      spawner: ChildProcessSpawner.make(() =>
+        Effect.sync(() => {
+          spawns++;
+        }).pipe(Effect.andThen(Queue.offer(spawned, undefined)), Effect.andThen(Effect.never)),
+      ),
+    });
+    // Construction returned before the probe even spawned: startup does not wait on it.
+    expect(spawns).toBe(0);
+    expect(yield* h.installation.state).toMatchObject({ phase: "idle", installedVersion: null });
+    const resolving = yield* h.installation.resolve().pipe(Effect.exit, Effect.forkChild);
+    yield* Queue.take(spawned);
+    yield* TestClock.adjust("19 seconds");
+    expect(spawns).toBe(1);
+    yield* TestClock.adjust("1 second");
+    expect(Exit.isFailure(yield* Fiber.join(resolving))).toBe(true);
+    expect(spawns).toBe(1);
+    expect(yield* h.installation.state).toMatchObject({ phase: "idle", installedVersion: null });
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+it.effect("publishes a local Codex found after startup", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness({ local: { version: "0.156.1" } });
+    expect(
+      yield* h.installation.changes.pipe(
+        Stream.filter((state) => state.source === "local"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      ),
+    ).toMatchObject({ phase: "succeeded", installedVersion: "0.156.1" });
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 it.effect.each([
   { version: "0.128.9" },
   { version: "0.145.0" },
@@ -333,6 +371,9 @@ it.effect.each([
 ])("preserves the invoked name of $kind $name launcher symlinks", ({ kind, name }) =>
   Effect.gen(function* () {
     const h = yield* makeHarness({ local: { version: "0.156.1" } });
+    // Cue probes the local CLI in the background at startup; replacing it
+    // mid-probe caches a missing command for the TestClock's frozen lifetime.
+    yield* h.installation.resolve();
     const launcher = `${h.baseDir}/${name}`;
     if (kind === "native") {
       const payload = `${h.baseDir}/codex.js`;

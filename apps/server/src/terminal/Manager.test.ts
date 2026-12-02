@@ -2474,7 +2474,8 @@ it.layer(
         type: "snapshot",
         snapshot: {
           status: "error",
-          error: expect.stringContaining("Failed to spawn PTY process"),
+          // Cue: PtySpawnError words the failure in plain language.
+          error: expect.stringContaining("couldn't start a terminal"),
         },
       };
       const record = (events: TerminalAttachStreamEvent[]) => (event: TerminalAttachStreamEvent) =>
@@ -2965,7 +2966,7 @@ it.layer(
       runtimeEnv: { Term_Program: "", term_program_version: "custom-version" },
     },
   ] as const)(
-    "identifies as T3 Code unless the terminal env overrides it on $platform",
+    "identifies as Cue unless the terminal env overrides it on $platform",
     ({ platform, parentEnv, runtimeEnv }) =>
       Effect.gen(function* () {
         const originalEnv = { ...parentEnv };

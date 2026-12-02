@@ -65,8 +65,16 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
+import {
+  isFreeZenModel,
+  servedZenModel,
+  ZEN_PROVIDER_ID,
+  type ZenModel,
+} from "../automaticModels.ts";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { currentFreeAgentSetupBlock } from "@t3tools/provider-core/server/freeAgentSetup";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
@@ -92,8 +100,11 @@ import {
 } from "@t3tools/provider-core/server/notification";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
+  makeNativeProviderFailure,
+  makeProviderCrashFailure,
   makeProviderFailure,
   makeProviderRetryTurnItem,
+  usageLimitMessage,
 } from "@t3tools/provider-core/server/failure";
 import {
   makeSubagentChildThread,
@@ -102,7 +113,12 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
-import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
+import {
+  OPENCODE_PROVIDER,
+  OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS,
+  openCodePermissionRequestKind,
+  openCodeT3McpHeaders,
+} from "../adapter.ts";
 import {
   openCodeCodeModeHtmlRenders,
   openCodeCodeModeSentMessages,
@@ -443,7 +459,11 @@ export const t3McpServerName = Effect.fn("t3McpServerName")(function* (threadId:
   return `t3-code-${Hex.encode(digest).slice(0, 16)}`;
 });
 
-// Last match wins: deny all threads' T3 servers, then allow only this thread's.
+/**
+ * The rules that keep T3's MCP servers to their own thread, after the mode's:
+ * the last matching rule wins, so every thread's T3 server is denied and then
+ * this thread's own is allowed again, in every mode.
+ */
 const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
   mcpServerName === null
     ? []
@@ -699,7 +719,7 @@ class OpenCode2ServerExitedError extends Schema.TaggedError<OpenCode2ServerExite
   {},
 ) {}
 const LOST_BACKGROUND =
-  "T3 Code lost its connection to OpenCode while this subagent ran, so its result is not shown.";
+  "Cue lost its connection to OpenCode while this subagent ran, so its result is not shown.";
 const INVENTORY_TIMEOUT = "5 seconds";
 const MCP_TOOL_RELOAD_SETTLE = "250 millis";
 const ACTIVE_CHECK_TIMEOUT = "5 seconds";
@@ -757,7 +777,7 @@ const boundaryAfter = (
       new ProviderAdapter.ProviderAdapterProtocolError({
         driver: OPENCODE_PROVIDER,
         detail:
-          "This OpenCode conversation has turns from an earlier T3 Code version, so it can't be cut there.",
+          "This OpenCode conversation has turns from an earlier Cue version, so it can't be cut there.",
       }),
     );
   }
@@ -887,8 +907,19 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const directoryOf = (cwd: string | null | undefined) => cwd ?? host.paths.cwd;
     const windowOf = (cwd: string | null | undefined, model: string) =>
       contextWindows.get(directoryOf(cwd))?.get(model);
-    const listedModelRef = (selection: ModelSelection, cwd: string | null | undefined) =>
-      modelRef(selection, modelVariants.get(directoryOf(cwd))?.get(selection.model));
+    const zenModels = new Map<string, ReadonlyArray<ZenModel>>();
+    const listedModelRef = (selection: ModelSelection, cwd: string | null | undefined) => {
+      const zen = zenModels.get(directoryOf(cwd));
+      // OpenCode 2 names no defaults; an unread catalog keeps the selection.
+      const model =
+        zen === undefined || zen.length === 0
+          ? selection.model
+          : servedZenModel(selection.model, zen, undefined);
+      return modelRef(
+        model === selection.model ? selection : { ...selection, model },
+        modelVariants.get(directoryOf(cwd))?.get(model),
+      );
+    };
     const now = yield* DateTime.now;
     let session: OrchestrationV2ProviderSession = {
       id: input.providerSessionId,
@@ -2559,7 +2590,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* finishTurn(state, {
         status: "failed",
         failure: makeProviderFailure({
-          message: "OpenCode is waiting on a request T3 Code couldn't answer.",
+          message: "OpenCode is waiting on a request Cue couldn't answer.",
           class: "provider_error",
         }),
       });
@@ -2804,7 +2835,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         );
       }
       // Cancel reports user Stop; record failure here and skip that execution end.
-      yield* Effect.logWarning("Declined an OpenCode form T3 Code cannot show.", {
+      yield* Effect.logWarning("Declined an OpenCode form Cue cannot show.", {
         reason: mapped.unsupported,
       });
       const cancelled = yield* deliver(
@@ -2817,7 +2848,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* finishTurn(asker, {
         status: "failed",
         failure: makeProviderFailure({
-          message: `OpenCode asked for ${mapped.unsupported}, which T3 Code can't show. The question was declined.`,
+          message: `OpenCode asked for ${mapped.unsupported}, which Cue can't show. The question was declined.`,
           class: "provider_error",
         }),
       });
@@ -3081,14 +3112,25 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           return yield* endExecution(state, turn, { status: "interrupted" });
         case "session.execution.failed": {
           const { type, message, status, response } = event.data.error;
+          const claudeLimit = claudeUsageLimit(message);
+          const usageLimit = isUsageLimit(event.data.error);
+          const readable = readableProviderErrorMessage(message, status, response?.body);
           return yield* endExecution(state, turn, {
             status: "failed",
-            failure: makeProviderFailure({
-              message: readableProviderErrorMessage(message, status, response?.body),
-              code: type,
-              class: isUsageLimit(event.data.error) ? "usage_limit" : "provider_error",
-              resetAt: claudeUsageLimit(message)?.resetAt ?? null,
-            }),
+            failure: usageLimit
+              ? makeProviderFailure({
+                  driver: OPENCODE_PROVIDER,
+                  message: usageLimitMessage("OpenCode", readable),
+                  code: type,
+                  class: "usage_limit",
+                  resetAt: claudeLimit?.resetAt ?? null,
+                  detail: readable,
+                })
+              : makeNativeProviderFailure({
+                  driver: OPENCODE_PROVIDER,
+                  text: readable,
+                  code: type,
+                }),
           });
         }
         default:
@@ -3525,8 +3567,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               : {
                   status: "failed",
                   failure: makeProviderFailure({
-                    message: "OpenCode ended the turn with an error this version cannot read.",
+                    driver: OPENCODE_PROVIDER,
                     class: "provider_error",
+                    detail: "OpenCode ended the turn with an error this version cannot read.",
                   }),
                 },
         );
@@ -3652,7 +3695,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       streamFailure = message;
       yield* Deferred.succeed(reconnected, undefined);
       for (const state of threads.values()) {
-        const failure = makeProviderFailure({ message, class: "transport_error" });
+        const failure = makeProviderCrashFailure({
+          driver: OPENCODE_PROVIDER,
+          reason: "it lost its connection to Cue",
+          detail: message,
+        });
         yield* finishTurn(state, { status: "failed", failure }, "broken");
       }
       for (const state of threads.values()) {
@@ -3857,9 +3904,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   ? {
                       status: "failed",
                       failure: makeProviderFailure({
-                        message:
-                          "OpenCode ended the turn with an error while T3 Code was reconnecting.",
+                        driver: OPENCODE_PROVIDER,
                         class: "provider_error",
+                        detail:
+                          "OpenCode ended the turn with an error while Cue was reconnecting.",
                       }),
                     }
                   : { status: "interrupted" };
@@ -4119,6 +4167,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 windows.set(slug, model.limit.input ?? model.limit.context);
                 variants.set(slug, new Set(model.variants.map((variant) => variant.id)));
               }
+              zenModels.set(
+                directory,
+                models.data
+                  .filter((model) => model.providerID === ZEN_PROVIDER_ID)
+                  .map((model) => ({
+                    slug: `${ZEN_PROVIDER_ID}/${model.id}`,
+                    free: isFreeZenModel(model.id, model.cost),
+                    live: model.status !== "deprecated",
+                  })),
+              );
             }),
           ),
           Effect.ignore({ log: true }),
@@ -4477,7 +4535,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             config: new Mcp.RemoteConfig({
               type: "remote",
               url: mcpSession!.endpoint,
-              headers: { Authorization: wanted.credential },
+              headers: openCodeT3McpHeaders(wanted.credential),
               oauth: false,
             }),
           })
@@ -4485,7 +4543,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             Effect.timeout(INVENTORY_TIMEOUT),
             Effect.as(true),
             Effect.catchCause((cause) =>
-              Effect.logWarning("Could not add T3 Code's MCP server to OpenCode.", cause).pipe(
+              Effect.logWarning("Could not add Cue's MCP server to OpenCode.", cause).pipe(
                 Effect.as(false),
               ),
             ),
@@ -4503,10 +4561,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: turnInput.modelSelection.model,
           runtimePolicy: turnInput.runtimePolicy,
         }),
-        t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
+        t3OrchestrationSystemPrompt(
+          mcpAvailable && McpProviderSession.wantsOrchestrationInstructions(mcpSession),
+          mcpSession?.capabilities?.has("device") === true,
+        ),
+        mcpAvailable ? OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS : undefined,
         mcpAvailable
           ? "To wait for a background shell you started (tests, a build), call `t3_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs."
           : undefined,
+        currentFreeAgentSetupBlock(turnInput.modelSelection.model),
+        turnInput.turnInstructions,
       ]
         .filter((part) => part !== undefined && part.length > 0)
         .join("\n\n");
@@ -5149,7 +5213,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                     if (!CLEAR_PROMPT_REJECTIONS.has(cause._tag)) markUnsettled(state);
                     yield* finishTurn(state, {
                       status: "failed",
-                      failure: makeProviderFailure({ cause, class: "provider_error" }),
+                      failure: makeProviderFailure({
+                        cause,
+                        class: "provider_error",
+                        driver: OPENCODE_PROVIDER,
+                      }),
                     });
                   })
                 : Effect.void,

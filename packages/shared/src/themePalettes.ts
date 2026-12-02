@@ -1,3 +1,13 @@
+import { CUE_DARK_THEME_ID, CUE_LIGHT_THEME_ID, CUE_THEME_ID } from "./cueTheme.ts";
+
+export {
+  CUE_DARK_THEME_ID,
+  CUE_LIGHT_THEME_ID,
+  CUE_THEME,
+  CUE_THEME_ID,
+} from "./cueTheme.ts";
+export { CUE_BRAND_THEMES } from "./cueBrandThemes.ts";
+
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
@@ -10,6 +20,11 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "light",
   "dark",
   ...BUILT_IN_THEME_IDS,
+  CUE_THEME_ID,
+  CUE_LIGHT_THEME_ID,
+  CUE_DARK_THEME_ID,
+  "cue-electric",
+  "cue-ocean",
   "t3-chat-dark",
   "t3-grove",
   "t3-ocean",
@@ -237,7 +252,7 @@ export const T3_CODE_DARK_THEME_COLORS: ThemeColors = {
 
 export const T3_CHAT_THEME: ThemeDefinition = {
   id: "t3-chat",
-  label: "T3 Chat",
+  label: "Rose",
   appearance: "light",
   colors: {
     canvas: "oklch(0.982446 0.010114 325.653)",
@@ -918,6 +933,7 @@ export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
   IRIS_THEME,
 ];
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function getThemeColorsForAppearance(
   theme: ThemeDefinition,
   appearance: ThemeAppearance,

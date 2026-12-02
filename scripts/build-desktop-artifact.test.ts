@@ -67,6 +67,9 @@ import {
   WSL_RUNTIME_ARCHIVE_HASH_NAME,
   WSL_RUNTIME_ARCHIVE_NAME,
   wslRuntimeArchiveStem,
+  parseDeveloperIdApplicationIdentity,
+  hasMacPasskeySigningConfiguration,
+  usesLocalMacSigning,
 } from "./build-desktop-artifact.ts";
 import {
   ReleasePackageManifestError,
@@ -542,15 +545,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepStrictEqual(release.publish, [
         {
           provider: "github",
-          owner: "pingdotgg",
-          repo: "t3code",
+          owner: "ImLukeF",
+          repo: "cue",
           releaseType: "release",
         },
       ]);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "ImLukeF/cue" } }),
         ),
       ),
     ),
@@ -568,7 +571,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
-      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+      // Cue: the executable and WM class are `cue` (docs/branding.md).
+      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "cue");
     }),
   );
 
@@ -1414,6 +1418,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.instanceOf(error, WindowsPackagedPayloadValidationError);
         assert.equal(error.reason, "file-limit-exceeded");
         assert.isAbove(error.fileCount ?? 0, 2);
+        assert.include(error.message, NodePath.join("resources", WINDOWS_SERVER_ASAR_RESOURCE));
       }),
     ),
   );
@@ -1587,6 +1592,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it("signs macOS builds without passkey entitlements until a profile is configured", () => {
+    assert.isFalse(hasMacPasskeySigningConfiguration({}));
+    assert.isFalse(hasMacPasskeySigningConfiguration({ T3CODE_MACOS_PROVISIONING_PROFILE: " " }));
+    assert.isTrue(
+      hasMacPasskeySigningConfiguration({
+        T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/cue.provisionprofile",
+      }),
+    );
+  });
   it("derives macOS passkey signing configuration from the Clerk publishable key", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
       T3CODE_APPLE_TEAM_ID: "abc1234567",
@@ -1595,7 +1609,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.t3tools.t3code",
+      appId: "app.cue.desktop",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -1618,7 +1632,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.t3tools.t3code</string>");
+    assert.include(entitlements, "<string>ABC1234567.app.cue.desktop</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
@@ -1769,6 +1783,81 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.notInclude(error.message, secret);
   });
 
+  it.effect("signs macOS release, local test and unsigned builds differently", () =>
+    Effect.gen(function* () {
+      const release = (yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        true,
+        false,
+        undefined,
+        undefined,
+      )).mac as Record<string, unknown>;
+      assert.match(String(release.sign), /[\\/]scripts[\\/]sign-macos\.ts$/);
+      assert.notProperty(release, "identity");
+      assert.notProperty(release, "notarize");
+
+      const localTest = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.33-localtest.10",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+        "Example Dev (ABCDE12345)",
+      );
+      const localTestMac = localTest.mac as Record<string, unknown>;
+      assert.equal(localTest.appId, "app.cue.desktop.localtest");
+      assert.match(String(localTestMac.sign), /[\\/]scripts[\\/]sign-macos\.ts$/);
+      assert.equal(localTestMac.identity, "Example Dev (ABCDE12345)");
+      assert.isFalse(localTestMac.notarize);
+      assert.notProperty(localTestMac, "entitlements");
+
+      const unsigned = (yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.33-localtest.10",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+      )).mac as Record<string, unknown>;
+      assert.notProperty(unsigned, "sign");
+      assert.notProperty(unsigned, "identity");
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
+  it("signs only unsigned macOS local builds with the keychain identity", () => {
+    assert.isTrue(
+      usesLocalMacSigning({ platform: "mac", signed: false, version: "0.0.33-localtest.10" }),
+    );
+    assert.isFalse(
+      usesLocalMacSigning({ platform: "mac", signed: true, version: "0.0.33-localtest.10" }),
+    );
+    assert.isFalse(usesLocalMacSigning({ platform: "mac", signed: false, version: "0.0.33" }));
+    assert.isFalse(
+      usesLocalMacSigning({ platform: "linux", signed: false, version: "0.0.33-localtest.10" }),
+    );
+  });
+
+  it("finds the Developer ID Application identity in security find-identity output", () => {
+    const hash = (digit: string) => digit.repeat(40);
+    const output = [
+      `  1) ${hash("A")} "Apple Development: Example Dev (ZZZZZ99999)"`,
+      `  2) ${hash("B")} "Developer ID Application: Example Dev (ABCDE12345)"`,
+      `  3) ${hash("C")} "Developer ID Application: Example Dev (ABCDE12345)"`,
+      "     3 valid identities found",
+    ].join("\n");
+
+    assert.equal(parseDeveloperIdApplicationIdentity(output), "Example Dev (ABCDE12345)");
+    assert.isUndefined(parseDeveloperIdApplicationIdentity("     0 valid identities found\n"));
+  });
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
       const signedWinConfig = (hostPlatform: string) =>

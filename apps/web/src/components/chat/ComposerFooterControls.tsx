@@ -11,6 +11,7 @@ import { focusRequestedPermission, useComposerMenuProps } from "./composerEventS
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ComposerFooterModelPicker } from "../../composerFooter/ComposerFooterModelPicker";
 import { resolveRuntimeModeOption, runtimeModeConfig } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
 import {
@@ -69,6 +70,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
                   // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
                   className="ps-1.5"
                   aria-label={gt("Permissions: {mode}", { mode: runtimeModeOption.label })}
+                  data-track="composer.runtime_mode"
                 />
               }
             />
@@ -326,7 +328,7 @@ export function ComposerModelPicker({
     }
   };
   return (
-    <ProviderModelPicker
+    <ComposerFooterModelPicker
       {...pickerProps}
       {...(multipleModelsEnabled
         ? {

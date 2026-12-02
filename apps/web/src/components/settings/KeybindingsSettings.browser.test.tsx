@@ -6,6 +6,10 @@ import { act, render } from "../../../test/render";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import * as atomCommands from "../../state/use-atom-command";
 
+// Upstream's cases use the terminal shortcuts, which the Cue product hides.
+vi.mock(import("../../product/productEntry"), async () => ({
+  WEB_PRODUCT: (await import("../../product/WebProduct")).composeExperimentalWebFeatures([]),
+}));
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => true,

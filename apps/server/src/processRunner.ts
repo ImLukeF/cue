@@ -9,7 +9,8 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isMacDeveloperToolStub, resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   collectUint8StreamText,
   decodeUtf8,
@@ -265,6 +266,16 @@ function finalizeRunProcess<R>(
 
 const commandName = (command: string) => command.replace(/^.*[\\/]/, "");
 
+/** Reads as the tool not being installed, which is how callers already degrade. */
+export const missingMacDeveloperTools = (command: string) =>
+  PlatformError.systemError({
+    _tag: "NotFound",
+    module: "ChildProcess",
+    method: "spawn",
+    pathOrDescriptor: command,
+    description: `${commandName(command)} needs the Xcode Command Line Tools, which are not installed.`,
+  });
+
 const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   input: ProcessRunInput,
@@ -279,6 +290,24 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
     input.args,
     input.env === undefined ? {} : { env: input.env, extendEnv },
   );
+  // The child's own PATH and DEVELOPER_DIR decide whether it gets Apple's stub.
+  const childEnv =
+    input.env === undefined ? undefined : { ...(yield* HostProcess.Environment), ...input.env };
+  if (
+    yield* isMacDeveloperToolStub(
+      spawnCommand.command,
+      childEnv === undefined ? {} : { env: childEnv },
+    )
+  ) {
+    return yield* new ProcessSpawnError({
+      command: input.command,
+      argumentCount: input.args.length,
+      cwd: input.cwd,
+      spawnCwd: input.spawnCwd,
+      resolvedCommand: spawnCommand.command,
+      cause: missingMacDeveloperTools(spawnCommand.command),
+    });
+  }
 
   const toSpawnError = (cause: unknown) =>
     new ProcessSpawnError({

@@ -59,10 +59,19 @@ export interface ProviderTurnAnalyticsContext {
   readonly restartContinuation?: boolean;
 }
 
+/** Why a turn did not complete: the adapter's failure class, or `interrupted`. */
+export interface ProviderTurnFailureAnalytics {
+  readonly failureClass: string;
+  readonly retryable?: boolean;
+}
+
 export interface ProviderTurnReport {
   readonly driver: string;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   readonly context?: ProviderTurnAnalyticsContext;
+  /** When the turn's first model output arrived, for its time to first token. */
+  readonly firstOutputAt?: DateTime.Utc;
+  readonly failure?: ProviderTurnFailureAnalytics;
 }
 
 export interface RunSettledReport {
@@ -202,6 +211,15 @@ export function providerTurnProperties(
               DateTime.toEpochMillis(providerTurn.startedAt),
           )
         : undefined,
+    ttftMs:
+      providerTurn.startedAt && report.firstOutputAt
+        ? Math.max(
+            0,
+            DateTime.toEpochMillis(report.firstOutputAt) -
+              DateTime.toEpochMillis(providerTurn.startedAt),
+          )
+        : undefined,
+    ...report.failure,
   });
 }
 
@@ -418,6 +436,11 @@ export const layer = Layer.effect(
           "provider.turn.completed",
           providerTurnProperties(report, yield* labeler),
         );
+        if (report.providerTurn.status === "completed") {
+          yield* analytics.recordMilestone("app.first_turn_completed", {
+            provider: report.driver,
+          });
+        }
       }),
       runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
         const properties = ledger.settle(report, yield* labeler);

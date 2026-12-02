@@ -44,12 +44,14 @@ export function ZoomableImage({
   name,
   mimeType,
   onError,
+  onLoad,
   ref,
 }: {
   src: string;
   name: string;
   mimeType?: string | undefined;
   onError: () => void;
+  onLoad?: (() => void) | undefined;
   ref?: Ref<ZoomableImageHandle>;
 }) {
   const gt = useGT();
@@ -253,6 +255,7 @@ export function ZoomableImage({
               width: event.currentTarget.naturalWidth,
               height: event.currentTarget.naturalHeight,
             });
+            onLoad?.();
           }}
           onError={onError}
         />

@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { PreviewViewportSetting, ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -85,7 +85,7 @@ async function resizeBrowserViewport(
     toastManager.add({
       type: "error",
       title: m(msg("Unable to resize browser viewport")),
-      description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+      description: errorToastDescription(error),
     });
     throw error;
   }

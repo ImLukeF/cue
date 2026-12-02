@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedProjectRef } from "@t3tools/contracts";
@@ -11,6 +10,7 @@ import { waitForProjectRemoval } from "../state/entities";
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { m } from "../i18n/messages";
 
 export function useRemoveClonedProject() {
@@ -30,7 +30,7 @@ export function useRemoveClonedProject() {
         stackedThreadToast({
           type: "error",
           title: m(msg("Failed to remove project")),
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
       return false;

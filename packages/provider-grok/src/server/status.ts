@@ -33,6 +33,7 @@ import {
   providerModelsFromSettings,
   spawnAndCollect,
   type ServerProviderDraft,
+  VERSION_PROBE_TIMEOUT_MS,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
@@ -59,7 +60,6 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
 });
 
-const VERSION_PROBE_TIMEOUT_MS = 10_000;
 // Grok writes the initialize result only after startup work (settings,
 // skill discovery, file watching). From a home directory that work measured
 // 9-14s on CLI 1.0.52, so an 8s cap records a healthy CLI as a failed probe.
@@ -92,7 +92,7 @@ export const buildInitialGrokProviderSnapshot = Effect.fn(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Grok is disabled in T3 Code settings.",
+        message: "Grok is disabled in Cue settings.",
       },
     });
   }
@@ -102,6 +102,7 @@ export const buildInitialGrokProviderSnapshot = Effect.fn(
     enabled: true,
     checkedAt,
     models,
+    statusPending: true,
     probe: {
       installed: true,
       version: null,
@@ -418,7 +419,7 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Grok is disabled in T3 Code settings.",
+        message: "Grok is disabled in Cue settings.",
       },
     });
   }
@@ -453,8 +454,8 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
         status: "error",
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
-          ? "Grok CLI (`grok`) is not installed or not on PATH."
-          : "Failed to execute Grok CLI health check.",
+          ? "Grok isn't installed on this computer, or Cue can't find it. Install it, or set its path in Settings."
+          : "Grok is installed but couldn't be started. Reinstall or update it, then refresh.",
       },
     });
   }
@@ -470,7 +471,8 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: "Grok CLI is installed but timed out while running `grok --version`.",
+        message:
+          "Grok is installed but didn't respond in time. Open a terminal and run `grok --version` to see what's wrong, then refresh.",
       },
     });
   }
@@ -493,7 +495,8 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
         version,
         status: "error",
         auth: { status: "unknown" },
-        message: "Grok CLI is installed but failed to run.",
+        message:
+          "Grok is installed but didn't respond. Open a terminal and run `grok --version` to see what's wrong, then refresh.",
       },
     });
   }
@@ -544,9 +547,9 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
       : fallbackModels;
   // The registry replaces cached models on a ready probe, so a fallback-only list must not be ready.
   const incompleteMessage = acpFailed
-    ? "Grok CLI is installed but ACP initialize failed. Model options may be incomplete."
+    ? "Grok is installed but didn't report its models. Some model choices may be missing; refresh to try again."
     : discoveredModels.length === 0
-      ? "Grok CLI did not list any models. Model options may be incomplete."
+      ? "Grok didn't list any models. Some model choices may be missing; refresh to try again."
       : undefined;
 
   if (auth.status === "unauthenticated") {
@@ -561,7 +564,7 @@ export const checkGrokProviderStatus = Effect.fn("checkGrokProviderStatus")(func
         version,
         status: "error",
         auth,
-        message: "Grok CLI is installed but not logged in. Run `grok login`.",
+        message: "Grok isn't signed in. Run `grok login` in a terminal, then refresh.",
       },
     });
   }

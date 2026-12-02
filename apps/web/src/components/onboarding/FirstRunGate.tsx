@@ -1,9 +1,10 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { toastManager } from "~/components/ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   ensureClientSettingsHydrated,
@@ -11,6 +12,17 @@ import {
   useClientSettingsHydrationStatus,
 } from "../../hooks/useSettings";
 import { completeOnboarding } from "../../onboarding/firstRun";
+import { useFirstRunAgentStarterEnvironment } from "../../onboardingSurface/FirstRunAgent";
+import {
+  FirstRunAgentSetup,
+  NoAgentFirstMessageReporter,
+} from "../../onboardingSurface/NoAgentFirstRun";
+import {
+  asksAgainForAgent,
+  readNoAgentScreenRecord,
+} from "../../onboardingSurface/noAgentScreenRecord";
+import { firstRunWorkspaceProjects } from "../../onboardingSurface/cueOnboarding.logic";
+import { productSurface } from "../../product/productFlags";
 import {
   isFirstRunWorkspaceProvenanceAuthoritative,
   isFreshFirstRunWorkspace,
@@ -25,9 +37,13 @@ import { environmentProjects } from "../../state/projects";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
+import { BootSplash } from "../BootSplash";
 import { Button } from "../ui/button";
 
-/** Pending blocks all rendering, including EventRouter welcome navigation. */
+/**
+ * Only the boot splash renders while pending: no shell, no EventRouter (whose
+ * welcome payload would otherwise navigate into a thread), no dialogs.
+ */
 
 const FIRST_RUN_DECISION_TIMEOUT_MS = 4_000;
 
@@ -74,6 +90,7 @@ export function FirstRunGate({
   readonly hostedStatic: boolean;
   readonly children: React.ReactNode;
 }) {
+  const gt = useGT();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const hydrationStatus = useClientSettingsHydrationStatus();
@@ -81,10 +98,15 @@ export function FirstRunGate({
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const { isReady: environmentCatalogReady } = useEnvironments();
-  const projects = useProjects();
+  const allProjects = useProjects();
   const threadCount = useAtomValue(threadCountAtom);
   const soleThread = useAtomValue(soleThreadAtom);
   const serverConfig = useAtomValue(primaryServerConfigAtom);
+  // Cue: the scratch project home opens for a new user is not their workspace.
+  const projects = firstRunWorkspaceProjects(allProjects, {
+    environmentId: serverConfig?.environment.environmentId ?? null,
+    scratchWorkspaceRoot: serverConfig?.scratchWorkspaceRoot,
+  });
   const serverWelcome = useAtomValue(primaryServerWelcomeAtom);
   const primaryShellLive = useAtomValue(primaryShellLiveAtom);
   const workspaceEvidenceLive = useAtomValue(workspaceEvidenceLiveAtom);
@@ -141,13 +163,38 @@ export function FirstRunGate({
     if (transitioned !== gateState) setGateState(transitioned);
   }
 
+  const warnSetupNotSaved = useEffectEvent(() =>
+    toastManager.add({
+      type: "warning",
+      title: gt("Setup wasn't saved"),
+      description: gt(
+        "Cue couldn't save that setup is finished, so you might see it again. Your projects are not affected.",
+      ),
+    }),
+  );
+
+  // Cue: a new user lands in the app while it sets up OpenCode, or on
+  // the no-agent screen, which also comes back on a launch after the user left
+  // it without a working agent. The Welcome page stays at /welcome.
+  const [noAgentScreen] = useState(readNoAgentScreenRecord);
+  const installsFirstAgent =
+    (decision === "wizard" ||
+      (decision === "app" && enabled && asksAgainForAgent(noAgentScreen))) &&
+    !hostedStatic &&
+    primaryEnvironmentId !== null &&
+    productSurface("onboarding") === "cue";
+  const firstAgentEnvironmentId = useFirstRunAgentStarterEnvironment(
+    installsFirstAgent ? primaryEnvironmentId : null,
+  );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists onboarding completion to settings once the gate settles on skipping the wizard
   useEffect(() => {
-    if (decision === "wizard" || !hydrated) return;
+    // Cue: a running first-agent setup completes onboarding itself, with its events.
+    if (decision === "wizard" || !hydrated || firstAgentEnvironmentId !== null) return;
     if (persistCompletion && onboardingCompletedAt === null) {
-      void completeOnboarding().catch(() => undefined);
+      void completeOnboarding().catch(() => warnSetupNotSaved());
     }
-  }, [decision, hydrated, onboardingCompletedAt, persistCompletion]);
+  }, [decision, firstAgentEnvironmentId, hydrated, onboardingCompletedAt, persistCompletion]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timer gives up on a pending first-run decision after the timeout
   useEffect(() => {
@@ -164,21 +211,44 @@ export function FirstRunGate({
   const wizardOwnsRoute = pathname === "/";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates from the home route to /welcome when the gate decides on the wizard
   useEffect(() => {
-    if (decision === "wizard" && wizardOwnsRoute) {
+    if (decision === "wizard" && !installsFirstAgent && wizardOwnsRoute) {
       void navigate({ to: "/welcome", replace: true });
     }
-  }, [decision, navigate, wizardOwnsRoute]);
+  }, [decision, installsFirstAgent, navigate, wizardOwnsRoute]);
 
+  // Cue: the first message after the no-agent screen, on whichever launch it comes.
+  const firstMessageReporter =
+    primaryEnvironmentId !== null && productSurface("onboarding") === "cue" ? (
+      <NoAgentFirstMessageReporter environmentId={primaryEnvironmentId} />
+    ) : null;
   if (settingsReadFailed) {
     return <FirstRunRecovery reason="settings" retrying={hydrationStatus === "retrying"} />;
+  }
+  if (firstAgentEnvironmentId !== null) {
+    return (
+      <>
+        {firstMessageReporter}
+        <FirstRunAgentSetup
+          environmentId={firstAgentEnvironmentId}
+          askAgain={asksAgainForAgent(noAgentScreen)}
+        >
+          {children}
+        </FirstRunAgentSetup>
+      </>
+    );
   }
   if (decision === "wizard" && !wizardOwnsRoute) {
     return children;
   }
   if (decision !== "app") {
-    return stalled ? <FirstRunRecovery reason="connection" /> : null;
+    return stalled ? <FirstRunRecovery reason="connection" /> : <BootSplash />;
   }
-  return children;
+  return (
+    <>
+      {firstMessageReporter}
+      {children}
+    </>
+  );
 }
 
 function FirstRunRecovery({
@@ -188,18 +258,24 @@ function FirstRunRecovery({
   readonly reason: "settings" | "connection";
   readonly retrying?: boolean;
 }) {
-  const settingsReadFailed = reason === "settings";
   const gt = useGT();
+  const settingsReadFailed = reason === "settings";
   return (
     <main className="flex h-dvh min-h-0 items-center justify-center bg-background px-6 text-foreground">
       <div className="flex max-w-sm flex-col items-center text-center">
         <h1 className="text-lg font-semibold">
-          {settingsReadFailed ? gt("Could not read settings") : gt("Still connecting")}
+          {settingsReadFailed
+            ? gt("Couldn't read your settings")
+            : gt("Cue is taking too long to start")}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {settingsReadFailed
-            ? gt("Your saved settings could not be loaded.")
-            : gt("T3 Code could not confirm this workspace.")}
+            ? gt(
+                "Your saved settings couldn't be loaded. Try again, and restart the app if it keeps happening.",
+              )
+            : gt(
+                "Cue on this computer hasn't answered yet. Reload, and if it keeps happening, restart the app.",
+              )}
         </p>
         <Button
           className="mt-5"

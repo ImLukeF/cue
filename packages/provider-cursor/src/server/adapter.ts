@@ -51,6 +51,7 @@ import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresen
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { CursorTransportFailure } from "./transportFailure.ts";
+import { cursorRunFailure, cursorTransportFailure } from "./runFailure.ts";
 import { cursorContextWindowTokens, cursorSdkModelSelection } from "./sdkModel.ts";
 import {
   appendCursorInvokedSkills,
@@ -334,7 +335,7 @@ export function makeCursorAgentOptions(input: {
   const mcpServers = cursorMcpServers(input.mcpSession);
   return {
     model: cursorSdkModelSelection(input.modelSelection, input.models, input.sdkModels),
-    name: `T3 Code ${input.threadId}`,
+    name: `Cue ${input.threadId}`,
     mode: input.runtimePolicy.interactionMode === "plan" ? "plan" : "agent",
     ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
     local: {
@@ -2675,7 +2676,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     `terminal-failure:${input.context.providerTurnId}`,
                   ),
                   status: input.status,
-                  failure: input.failure ?? makeProviderFailure({ class: "provider_error" }),
+                  failure:
+                    input.failure ??
+                    makeProviderFailure({ class: "provider_error", driver: CURSOR_DRIVER_KIND }),
                   threadDisposition,
                   ...(promptDropped ? { promptDropped: true as const } : {}),
                 }
@@ -2870,7 +2873,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         );
         const resolveUserMessage = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
-          mcpServers: Record<string, McpServerConfig> | undefined,
+          mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
           hasDeviceTools: boolean,
           delivered: {
             readonly orchestration: boolean;
@@ -2894,7 +2897,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               resolveAttachmentPath: host.resolveAttachmentPath,
               resolveExtractedTextPath: host.resolveExtractedTextPath,
             }),
-            hasT3Mcp: mcpServers !== undefined,
+            hasT3Mcp: McpProviderSession.wantsOrchestrationInstructions(mcpSession),
             hasDeviceTools,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
@@ -2941,18 +2944,24 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             });
           }
           const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
+            agentFeedback:
+              cursorMcpServers(mcpSession) === undefined
+                ? "off"
+                : (turnInput.agentFeedback ?? "off"),
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
-          const text = sendRuntimeInstructions
-            ? userText.length === 0
-              ? runtimeInstructions
-              : `${userText}\n\n${runtimeInstructions}`
-            : userText;
+          const turnInstructions = turnInput.turnInstructions?.trim();
+          const text = [
+            userText,
+            sendRuntimeInstructions ? runtimeInstructions : "",
+            turnInstructions ?? "",
+          ]
+            .filter((part) => part.length > 0)
+            .join("\n\n");
           return {
             message: images.length === 0 ? text : ({ text, images } satisfies SDKUserMessage),
             prompt: userText,
@@ -3038,7 +3047,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     }
                   : yield* resolveUserMessage(
                       turnInput,
-                      mcpServers,
+                      mcpSession,
                       hasDeviceTools,
                       delivered,
                       dropped?.text,
@@ -3201,20 +3210,19 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                       status,
                       ...(status === "failed"
                         ? {
-                            failure:
-                              transportFailure === undefined
-                                ? makeProviderFailure({
-                                    cause: result.error,
-                                    // makeProviderFailure never reads a cause's own text.
-                                    message: result.error?.message,
-                                    class: CursorAgentSdk.isCursorUsageLimitError(result.error)
-                                      ? "usage_limit"
-                                      : "provider_error",
-                                  })
-                                : makeProviderFailure({
-                                    message: transportFailure,
-                                    class: "transport_error",
-                                  }),
+                            failure: cursorRunFailure({
+                              reason:
+                                transportFailure === undefined
+                                  ? result.error
+                                  : { message: transportFailure },
+                              model: turnInput.modelSelection.model,
+                              class:
+                                transportFailure !== undefined
+                                  ? "transport_error"
+                                  : CursorAgentSdk.isCursorUsageLimitError(result.error)
+                                    ? "usage_limit"
+                                    : "provider_error",
+                            }),
                           }
                         : {}),
                     });
@@ -3230,15 +3238,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                       ...(context.interrupted
                         ? {}
                         : {
-                            failure: makeProviderFailure({
-                              cause,
-                              message: CursorAgentSdk.isCursorAgentSdkRunnerError(cause)
-                                ? CursorAgentSdk.cursorSdkFailureMessage(cause)
-                                : undefined,
-                              class: CursorAgentSdk.isCursorUsageLimitError(cause)
-                                ? "usage_limit"
-                                : "transport_error",
-                            }),
+                            failure: cursorTransportFailure(cause, turnInput.modelSelection.model),
                           }),
                     });
                   }

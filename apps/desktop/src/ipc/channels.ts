@@ -155,3 +155,7 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+export const GROK_BOT_START_CHANNEL = "desktop:grok-bot-start";
+export const GROK_BOT_STOP_CHANNEL = "desktop:grok-bot-stop";
+export const GROK_BOT_INPUT_CHANNEL = "desktop:grok-bot-input";
+export const GROK_BOT_FRAME_CHANNEL = "desktop:grok-bot-frame";

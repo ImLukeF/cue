@@ -3234,7 +3234,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           operation: "GitVcsDriver.test.worktreeAddConflict",
           reason: "branch_checked_out_in_worktree",
         });
-        assert.include(error.message, "(branch_checked_out_in_worktree)");
+        assert.include(error.message, "That branch is open in another worktree");
         assert.notInclude(error.message, firstWorktree);
       }),
     );
@@ -3259,7 +3259,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           operation: "GitVcsDriver.test.notARepository",
           reason: "not_a_repository",
         });
-        assert.include(error.message, "(not_a_repository)");
+        assert.include(error.message, "This folder isn't a Git repository");
       }),
     );
 
@@ -3306,7 +3306,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
                   .pipe(Effect.flip);
 
           assert.deepInclude(error, { _tag: "GitCommandError", detail, reason: "ref_not_found" });
-          assert.include(error.message, `${detail} (ref_not_found)`);
+          assert.equal(
+            error.message,
+            "Git couldn't find that branch or commit. Check the name, then try again.",
+          );
           assert.notInclude(error.message, refName);
           assert.notInclude(yield* encodeGitCommandError(error), refName);
           assert.deepEqual(locales, ["C"]);
@@ -3476,31 +3479,31 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         label: "a refused key",
         sshMessage: "git@example.invalid: Permission denied (publickey).",
         expectedReason: "authentication_failed" as const,
-        expectedText: "(authentication_failed)",
+        expectedText: "couldn't sign in to the remote",
       },
       {
         label: "a refused key among several methods",
         sshMessage: "git@example.invalid: Permission denied (publickey,password).",
         expectedReason: "authentication_failed" as const,
-        expectedText: "(authentication_failed)",
+        expectedText: "couldn't sign in to the remote",
       },
       {
         label: "a refused keyboard-interactive attempt",
         sshMessage: "git@example.invalid: Permission denied (keyboard-interactive).",
         expectedReason: "authentication_failed" as const,
-        expectedText: "(authentication_failed)",
+        expectedText: "couldn't sign in to the remote",
       },
       {
         label: "a rejected password",
         sshMessage: "Permission denied, please try again.",
         expectedReason: "authentication_failed" as const,
-        expectedText: "(authentication_failed)",
+        expectedText: "couldn't sign in to the remote",
       },
       {
         label: "an untrusted host key",
         sshMessage: "Host key verification failed.",
         expectedReason: "host_key_unverified" as const,
-        expectedText: "(host_key_unverified)",
+        expectedText: "doesn't trust the Git host",
       },
     ])(
       "names $label rather than an unreachable remote",
@@ -3563,7 +3566,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           })
           .pipe(Effect.flip);
 
-        assert.notInclude(error.message, "(authentication_failed)");
+        assert.notInclude(error.message, "couldn't sign in to the remote");
       }),
     );
 
@@ -8373,7 +8376,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const results = yield* Ref.get(finished);
         assert.lengthOf(results, 1);
         assert.isFalse(results[0]!.ok);
-        assert.include(results[0]!.detail, "GitVcsDriver.createWorktree.updateSubmodules");
+        assert.include(results[0]!.detail, "Git couldn't check out the submodules");
         // A submodule that did clone must not be left as a bare gitdir that reads as modified.
         assert.equal(yield* git(worktreePath, ["status", "--porcelain"]), "");
       }).pipe(withGitFileProtocol),

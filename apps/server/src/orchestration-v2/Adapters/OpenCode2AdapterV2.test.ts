@@ -40,15 +40,18 @@ import * as Stream from "effect/Stream";
 import * as Exit from "effect/Exit";
 import { TestClock } from "effect/testing";
 
+import { usageLimitMessage } from "@t3tools/provider-core/server/failure";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   OPENCODE_2_STILL_STOPPING,
   OPENCODE_PROVIDER,
+  OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS,
   t3McpServerName,
 } from "@t3tools/provider-opencode/testing";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
@@ -632,6 +635,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  const openCodeFailureMessage = (failureClass: string, text: string) =>
+    failureClass === "usage_limit"
+      ? usageLimitMessage("OpenCode", text)
+      : `OpenCode reported an error: ${text.replace(/^./u, (first) => first.toLowerCase()).replace(/\.$/u, "")}. Send the message again.`;
+
   // regression: #18315 OpenCode Go quota stops were not shown as usage limits
   it.effect.each([
     ["provider.quota", "usage_limit"],
@@ -654,8 +662,9 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.deepEqual(ended?.failure, {
         class: failureClass,
         code,
-        message: "Provider rejected the request",
+        message: openCodeFailureMessage(failureClass, "Provider rejected the request"),
         retryable: null,
+        detail: "Provider rejected the request",
       });
     }),
   );
@@ -751,8 +760,9 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.deepEqual(ended?.failure, {
         class: failureClass,
         code: error.type,
-        message: error.message,
+        message: openCodeFailureMessage(failureClass, error.message),
         retryable: null,
+        detail: error.message,
       });
     }),
   );
@@ -779,8 +789,9 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         assert.deepEqual(ended?.failure, {
           class: "usage_limit",
           code: "provider.unknown",
-          message,
+          message: openCodeFailureMessage("usage_limit", message),
           retryable: null,
+          detail: message,
           resetAt: "2026-11-02T20:00:00.000Z",
         });
       }),
@@ -2741,7 +2752,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const [first, second] = yield* Fiber.join(ended);
       assert.equal(first?.status, "interrupted");
       assert.equal(second?.status, "failed");
-      assert.equal(second?.failure?.message, "second turn failed");
+      assert.equal(second?.failure?.detail, "second turn failed");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
@@ -2771,18 +2782,23 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
   it.effect("still checks the server when a failed prompt's execution starts late", () =>
     Effect.gen(function* () {
       const offered = yield* Deferred.make<void>();
-      const { runtime, thread } = yield* resumed([
-        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
-        reply("session.prompt", {
-          status: 502,
-          body: { _tag: "UnknownError", message: "bad gateway" },
-        }),
-        event("session.execution.started", { sessionID: SESSION }),
-        out("session.active"),
-        reply("session.active", { data: { [SESSION]: { type: "running" } } }),
-        out("session.interrupt", { sessionID: SESSION }),
-        reply("session.interrupt", { interrupted: true }),
-      ]).pipe(
+      // Hold the start until the prompt's failure lands, so it really arrives late.
+      const gate = makeProviderReplayGate(["late-start"]);
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          reply("session.prompt", {
+            status: 502,
+            body: { _tag: "UnknownError", message: "bad gateway" },
+          }),
+          event("session.execution.started", { sessionID: SESSION }, "late-start"),
+          out("session.active"),
+          reply("session.active", { data: { [SESSION]: { type: "running" } } }),
+          out("session.interrupt", { sessionID: SESSION }),
+          reply("session.interrupt", { interrupted: true }),
+        ],
+        { replayGate: gate },
+      ).pipe(
         Effect.provideService(ProviderContinuationRequests.ProviderContinuationRequests, {
           offer: () => Deferred.succeed(offered, undefined).pipe(Effect.asVoid),
           take: Effect.never,
@@ -2790,6 +2806,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       );
       const ended = yield* terminals(runtime, 2);
       yield* runtime.startTurn(turnInput(thread)).pipe(Effect.ignore);
+      gate.release("late-start");
       yield* Deferred.await(offered);
       yield* runtime.startTurn(secondTurn(thread));
       const [first, second] = yield* Fiber.join(ended);
@@ -3187,7 +3204,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.equal(ended?.status, "failed");
       assert.equal(
         ended?.status === "failed" ? ended.failure.message : undefined,
-        "OpenCode is waiting on a request T3 Code couldn't answer.",
+        "OpenCode is waiting on a request Cue couldn't answer.",
       );
     }),
   );
@@ -5831,7 +5848,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         config: {
           type: "remote",
           url: "http://127.0.0.1:3773/mcp",
-          headers: { Authorization: "Bearer thread-credential" },
+          headers: { Authorization: "Bearer thread-credential", "t3-tool-exposure": "core" },
           oauth: false,
         },
       });
@@ -5913,7 +5930,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           config: {
             type: "remote",
             url: "http://127.0.0.1:3773/mcp",
-            headers: { Authorization: "Bearer thread-credential" },
+            headers: { Authorization: "Bearer thread-credential", "t3-tool-exposure": "core" },
             oauth: false,
           },
         }),
@@ -5958,6 +5975,126 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       assert.equal(names[0], "t3-code-63abb5df2b188bdd");
       assert.equal(yield* t3McpServerName(threadId), "t3-code-thread_opencode2-adapter");
     }).pipe(Effect.provide(NodeCrypto.layer)),
+  );
+
+  it.effect.each([true, false])(
+    "writes the orchestration block into the instructions entry only when wanted (%s)",
+    (orchestrationInstructions) =>
+      Effect.gen(function* () {
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* mcpSessions.set({
+          environmentId: EnvironmentId.make("environment:opencode2-adapter"),
+          threadId,
+          providerSessionId: "mcp:opencode2-adapter",
+          providerInstanceId: instanceId,
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorizationHeader: "Bearer thread-credential",
+          browserToolsAvailable: false,
+          orchestrationInstructions,
+        });
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const runtimeInstructions = buildRuntimeInstructions({
+          harness: "OpenCode",
+          model: bigPickle.model,
+        });
+        const runtime = yield* openCode2ReplayRuntime([
+          ...opening,
+          out("session.get", { sessionID: SESSION }),
+          replyData("session.get", sessionInfo()),
+          ...noOpenRequests,
+          out("mcp.add", "<any>"),
+          reply("mcp.add", null),
+          out("session.instructions.entry.put", {
+            sessionID: SESSION,
+            key: "t3-code",
+            // Upstream's background-wait hint follows whenever the session has MCP tools.
+            value: [
+              runtimeInstructions,
+              ...(orchestrationInstructions ? [T3_CODE_ORCHESTRATION_INSTRUCTIONS] : []),
+              OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS,
+              "To wait for a background shell you started (tests, a build), call `t3_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs.",
+            ].join("\n\n"),
+          }),
+          reply("session.instructions.entry.put", null),
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+          out("mcp.remove", "<any>"),
+          reply("mcp.remove", null),
+        ]);
+        const thread = yield* runtime.resumeThread({
+          providerThread: providerThread(yield* DateTime.now),
+          threadId,
+          modelSelection: bigPickle,
+          runtimePolicy: policy(),
+        });
+        const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+        // The MCP registration settles on the test clock before the prompt goes out.
+        const started = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("250 millis");
+        yield* Fiber.join(started);
+        assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+        yield* runtime.unloadThread!({ providerThread: thread });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "sends per-turn instructions in session instructions on turn 1 and clears them on turn 2",
+    () =>
+      Effect.gen(function* () {
+        const note =
+          "[Cue onboarding note: this is the user's first conversation. Make the one-time onboarding offer from your instructions in this reply.]";
+        const runtimeInstructions = buildRuntimeInstructions({
+          harness: "OpenCode",
+          model: bigPickle.model,
+        });
+        const runtime = yield* openCode2ReplayRuntime([
+          ...opening,
+          out("session.get", { sessionID: SESSION }),
+          replyData("session.get", sessionInfo()),
+          ...noOpenRequests,
+          out("session.instructions.entry.put", {
+            sessionID: SESSION,
+            key: "t3-code",
+            value: [runtimeInstructions, note].join("\n\n"),
+          }),
+          reply("session.instructions.entry.put", null),
+          out("session.prompt", { sessionID: SESSION, text: "hi" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+          out("session.instructions.entry.put", {
+            sessionID: SESSION,
+            key: "t3-code",
+            value: runtimeInstructions,
+          }),
+          reply("session.instructions.entry.put", null),
+          out("session.prompt", { sessionID: SESSION, text: "second" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+        ]);
+        const thread = yield* runtime.resumeThread({
+          providerThread: providerThread(yield* DateTime.now),
+          threadId: ThreadId.make("thread:opencode2-onboarding"),
+          modelSelection: bigPickle,
+          runtimePolicy: policy(),
+        });
+        for (const [index, text, turnInstructions] of [
+          [1, "hi", note],
+          [2, "second", undefined],
+        ] as const) {
+          const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+          const base = turnInput(thread);
+          yield* runtime.startTurn({
+            ...base,
+            runOrdinal: index,
+            providerTurnOrdinal: index,
+            attemptId: RunAttemptId.make(`attempt:opencode2-onboarding:${index}`),
+            message: { ...base.message, text },
+            ...(turnInstructions === undefined ? {} : { turnInstructions }),
+          });
+          assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+        }
+      }).pipe(Effect.scoped),
   );
 
   it.effect.each([
@@ -6568,7 +6705,13 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ],
         gate,
       );
-      const failed = { ...retrying, retryable: null };
+      const failed = {
+        ...retrying,
+        class: "usage_limit" as const,
+        message: usageLimitMessage("OpenCode", retrying.message),
+        retryable: null,
+        detail: retrying.message,
+      };
       const lastRetry = { attempt: 2, maxAttempts: null, retryDelayMs: 4_000 };
       const rows = errorRows(seen);
       assert.deepEqual(
@@ -6597,7 +6740,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           {
             id: rows[0]!.id,
             status: "failed",
-            title: "Usage limit reached",
+            title: "OpenCode usage limit reached",
             failure: failed,
             retry: lastRetry,
           },
@@ -6695,9 +6838,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
               time: { created: 2 },
               type: "compaction",
               status: "completed",
-              reason: "auto",
+              reason: "scheduled",
               summary: "First turn summary",
-              recent: 42,
             },
             { id: "msg_dropped", time: { created: 3 }, text: "second", type: "user" },
           ],
@@ -6729,7 +6871,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         })
         .pipe(Effect.flip);
       assert.equal(failure._tag, "ProviderAdapterRollbackThreadError");
-      assert.include(Cause.pretty(Cause.fail(failure)), '["recent"]');
+      assert.include(Cause.pretty(Cause.fail(failure)), '["reason"]');
     }),
   );
 
@@ -7441,7 +7583,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       yield* runtime.startTurn(secondTurn(thread));
       const [first, second] = yield* Fiber.join(ended);
       assert.equal(first?.status, "interrupted");
-      assert.equal(second?.failure?.message, "second turn failed");
+      // Cue wraps the provider's words in its plain-language sentence.
+      assert.equal(
+        second?.failure?.message,
+        "OpenCode reported an error: second turn failed. Send the message again.",
+      );
     }),
   );
 

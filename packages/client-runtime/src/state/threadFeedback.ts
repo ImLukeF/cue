@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "../errors/translatable.ts";
+import { errorI18nMessage, resolveMarkedText } from "../errors/translatable.ts";
 import { MessageId, type ProviderUploadFeedbackResult } from "@t3tools/contracts";
 
 import {
@@ -6,6 +6,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "./runtime.ts";
+import { plainErrorSentence } from "../errors/plainError.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -119,13 +120,15 @@ export async function submitCodexFeedback<E>(
     input.onUpdate({ ...input.submission, status: "interrupted" });
   } else {
     const error = squashAtomCommandFailure(result);
+    // Marked text is already written for people; anything else gets the plain sentence.
+    const markedText = errorI18nMessage(error);
     input.onUpdate({
       ...input.submission,
       status: "failed",
       errorMessage:
-        error instanceof Error
-          ? (thrownErrorMessage(error, resolve) ?? error.message)
-          : resolve(msg("An error occurred.")),
+        markedText === undefined
+          ? plainErrorSentence(error)
+          : resolveMarkedText(markedText, resolve),
     });
   }
 

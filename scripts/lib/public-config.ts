@@ -4,6 +4,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
+import { applyCueEnvAliases } from "@t3tools/shared/cueEnv";
+
 export interface T3CodePublicConfig {
   readonly clerkPublishableKey: string | undefined;
   readonly clerkJwtTemplate: string | undefined;
@@ -15,6 +17,7 @@ export interface T3CodePublicConfig {
   readonly relayClientOtlpTracesUrl: string | undefined;
   readonly relayClientOtlpTracesDataset: string | undefined;
   readonly relayClientOtlpTracesToken: string | undefined;
+  readonly webPushVapidPublicKey: string | undefined;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -28,14 +31,27 @@ export function loadRepoEnv({
   readonly baseEnv?: Environment;
   readonly repoRoot?: string;
 } = {}): Record<string, string | undefined> {
-  const rootEnv = readEnvFile(NodePath.join(repoRoot, ".env"));
-  const localEnv = readEnvFile(NodePath.join(repoRoot, ".env.local"));
-  const config = resolvePublicConfig(baseEnv, localEnv, rootEnv);
+  // Linked worktrees (including temp deploy checkouts) do not have gitignored .env.local copies,
+  // so inherit the main checkout's env files underneath any worktree-local overrides.
+  const mainRepoRoot = resolveMainCheckoutRoot(repoRoot);
+  const mainRootEnv = mainRepoRoot
+    ? applyCueEnvAliases(readEnvFile(NodePath.join(mainRepoRoot, ".env")))
+    : {};
+  const mainLocalEnv = mainRepoRoot
+    ? applyCueEnvAliases(readEnvFile(NodePath.join(mainRepoRoot, ".env.local")))
+    : {};
+  // Each source maps its own CUE_ names, so precedence between sources holds.
+  const rootEnv = applyCueEnvAliases(readEnvFile(NodePath.join(repoRoot, ".env")));
+  const localEnv = applyCueEnvAliases(readEnvFile(NodePath.join(repoRoot, ".env.local")));
+  const processEnv = applyCueEnvAliases({ ...baseEnv });
+  const config = resolvePublicConfig(processEnv, localEnv, rootEnv, mainLocalEnv, mainRootEnv);
 
   return {
+    ...mainRootEnv,
+    ...mainLocalEnv,
     ...rootEnv,
     ...localEnv,
-    ...baseEnv,
+    ...processEnv,
     ...(config.clerkPublishableKey
       ? {
           T3CODE_CLERK_PUBLISHABLE_KEY: config.clerkPublishableKey,
@@ -98,6 +114,12 @@ export function loadRepoEnv({
           VITE_RELAY_OTLP_TRACES_TOKEN: config.relayClientOtlpTracesToken,
         }
       : {}),
+    ...(config.webPushVapidPublicKey
+      ? {
+          T3CODE_WEB_PUSH_VAPID_PUBLIC_KEY: config.webPushVapidPublicKey,
+          VITE_WEB_PUSH_VAPID_PUBLIC_KEY: config.webPushVapidPublicKey,
+        }
+      : {}),
   };
 }
 
@@ -151,6 +173,11 @@ function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicCo
       "T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN",
       "VITE_RELAY_OTLP_TRACES_TOKEN",
     ),
+    webPushVapidPublicKey: firstNonEmpty(
+      sources,
+      "T3CODE_WEB_PUSH_VAPID_PUBLIC_KEY",
+      "VITE_WEB_PUSH_VAPID_PUBLIC_KEY",
+    ),
   };
 }
 
@@ -168,4 +195,22 @@ function firstNonEmpty(sources: readonly Environment[], ...names: readonly strin
 
 function readEnvFile(path: string): Record<string, string | undefined> {
   return NodeFS.existsSync(path) ? NodeUtil.parseEnv(NodeFS.readFileSync(path, "utf8")) : {};
+}
+
+function resolveMainCheckoutRoot(repoRoot: string): string | null {
+  try {
+    const dotGit = NodePath.join(repoRoot, ".git");
+    if (!NodeFS.existsSync(dotGit) || !NodeFS.statSync(dotGit).isFile()) return null;
+    const match = /^gitdir:\s*(.+)$/m.exec(NodeFS.readFileSync(dotGit, "utf8"));
+    if (!match?.[1]) return null;
+    const gitDir = NodePath.resolve(repoRoot, match[1].trim());
+    const commonDirFile = NodePath.join(gitDir, "commondir");
+    const commonGitDir = NodeFS.existsSync(commonDirFile)
+      ? NodePath.resolve(gitDir, NodeFS.readFileSync(commonDirFile, "utf8").trim())
+      : NodePath.dirname(NodePath.dirname(gitDir));
+    const mainRoot = NodePath.dirname(commonGitDir);
+    return mainRoot !== NodePath.resolve(repoRoot) && NodeFS.existsSync(mainRoot) ? mainRoot : null;
+  } catch {
+    return null;
+  }
 }

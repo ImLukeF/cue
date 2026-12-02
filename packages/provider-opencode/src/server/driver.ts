@@ -114,6 +114,17 @@ function isOpenCodeNativeCommandPath(commandPath: string): boolean {
   );
 }
 
+/**
+ * Cue: the OpenCode the app installs for a new user, at
+ * `<home>/tools/opencode/<version>/opencode`, is pinned and moves only with app
+ * releases. `opencode upgrade` cannot replace it in place: it installs another
+ * copy through whichever package manager or install script it detects, or waits
+ * on a prompt, so this copy offers no update.
+ */
+function isManagedOpenCodeBinaryPath(binaryPath: string): boolean {
+  return /\/tools\/opencode\/[^/]+\/opencode(?:\.exe)?$/.test(normalizeCommandPath(binaryPath));
+}
+
 function openCodeNativeHome(commandPath: string): string | null {
   const slashed = commandPath.replaceAll("\\", "/");
   const match = /\/\.opencode\/bin\/opencode(?:\.exe)?$/i.exec(slashed);
@@ -334,7 +345,7 @@ export const OpenCodeDriver: ProviderDriver<
         Effect.map((result) => result.generation),
         Effect.option,
         Effect.flatMap((generation) =>
-          Option.isNone(generation)
+          Option.isNone(generation) || isManagedOpenCodeBinaryPath(effectiveConfig.binaryPath)
             ? Effect.succeed(noUpdate)
             : resolveProviderMaintenanceCapabilitiesEffect(openCodeUpdateFor(generation.value), {
                 binaryPath: effectiveConfig.binaryPath,

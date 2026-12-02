@@ -128,13 +128,15 @@ function shouldIncludeModelPickerOption(input: {
   );
 }
 
-function shouldOfferModelPickerSetup(
+export function shouldOfferModelPickerSetup(
   entry: ProviderInstanceEntry,
   options: ReadonlyArray<ModelEsque>,
 ): boolean {
   return (
     entry.enabled &&
     entry.status !== "disabled" &&
+    // Cue: a provider still being checked has not shown that it needs setup.
+    entry.snapshot.statusPending !== true &&
     hasProviderSetup(entry.snapshot) &&
     (!isProviderInstancePickerReady(entry) ||
       !entry.installed ||

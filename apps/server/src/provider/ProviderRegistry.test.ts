@@ -703,11 +703,12 @@ it.layer(
         assert.strictEqual(status.auth.status, "unauthenticated");
         assert.strictEqual(
           status.message,
-          "Codex CLI is not authenticated. Run `codex login` and try again.",
+          "Codex isn't signed in. Run `codex login` in a terminal, or sign in from the Welcome page.",
         );
         assert.deepStrictEqual(status.usageLimits?.unavailable, {
           reason: "probeFailed",
-          message: "Codex CLI is not authenticated. Run `codex login` and try again.",
+          message:
+            "Codex isn't signed in. Run `codex login` in a terminal, or sign in from the Welcome page.",
         });
       }),
     );
@@ -853,7 +854,7 @@ it.layer(
         assert.strictEqual(status.status, "error");
         assert.strictEqual(status.installed, true);
         assert.strictEqual(status.version, "0.1.4161006");
-        assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
+        assert.match(status.message ?? "", /^Codex quit while starting\. /);
         const classified = withBundledCompatibility({
           ...status,
           instanceId: ProviderInstanceId.make("codex"),
@@ -900,7 +901,7 @@ it.layer(
         assert.strictEqual(status.status, "error");
         assert.strictEqual(status.installed, true);
         assert.strictEqual(status.version, null);
-        assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
+        assert.match(status.message ?? "", /^Codex quit while starting\. /);
       }),
     );
 
@@ -929,7 +930,7 @@ it.layer(
         assert.strictEqual(status.version, null);
         assert.strictEqual(status.status, "error");
         assert.strictEqual(status.installed, true);
-        assert.match(status.message ?? "", /^Codex app-server provider probe failed: /);
+        assert.match(status.message ?? "", /^Codex quit while starting\. /);
         assert.isTrue(yield* Deferred.isDone(released));
       }),
     );
@@ -1723,7 +1724,7 @@ it.layer(
         checkedAt: "2026-10-03T00:02:00.000Z",
         status: "ready",
         version: "1.0.0",
-        message: "Pi is available, but T3 Code could not refresh its models and commands.",
+        message: "Pi is available, but Cue could not refresh its models and commands.",
       } satisfies ServerProvider;
 
       it("retains Pi inventories during incomplete probes without restoring removed custom models", () => {
@@ -4085,7 +4086,7 @@ it.layer(
             status: "unchanged",
             finishedAt: "2026-04-14T00:01:30.000Z",
             message:
-              "Update command completed, but T3 Code still detects an outdated provider version.",
+              "Update command completed, but Cue still detects an outdated provider version.",
           } as const;
           yield* registry.setProviderMaintenanceActionState({
             instanceId: claudeInstanceId,
@@ -4952,7 +4953,7 @@ it.layer(
           if (configDir === undefined) {
             assert.strictEqual(
               status.message,
-              "Claude Code is not authenticated. Run `claude auth login` and try again.",
+              "Claude Code isn't signed in. Sign in from Settings → Providers → Connect your agents, or run `claude auth login` in a terminal.",
             );
           } else {
             // A home path is resolved to a native path; an inherited value is kept literal.

@@ -40,12 +40,19 @@ import {
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
-import { PlusIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { productSurface } from "../../product/productFlags";
+import { BotIcon, PlusIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
+import {
+  isManagedOpenCodeBinaryPath,
+  providerRowCanUpdateAll,
+  withoutManagedOpenCodeNote,
+} from "./providerStatus";
 import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
@@ -222,7 +229,7 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-const T3_CONNECT_NAME = "T3 Connect";
+const T3_CONNECT_NAME = "Cue Connect";
 
 function providerEnvironmentDetail(
   environment: EnvironmentPresentation,
@@ -584,6 +591,13 @@ export function EnvironmentProviderSettings({
   const canAddProvider =
     !readOnly && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  // Cue: the agent table a new user no longer sees on first launch.
+  // It sets up agents on the primary environment only.
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const connectAgentsAvailable =
+    !readOnly &&
+    environmentId === primaryEnvironmentId &&
+    productSurface("onboarding") === "cue";
   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const updateModelPreferences = useUpdateEnvironmentModelPreferences(environmentId);
@@ -997,8 +1011,15 @@ export function EnvironmentProviderSettings({
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
-        liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
+        liveProvider={withoutManagedOpenCodeNote(
+          serverProviders.find((candidate) => candidate.instanceId === row.instanceId),
+          configuredBinaryPath(row.explicitInstance?.config),
+        )}
         isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}
+        canUpdateAll={providerRowCanUpdateAll(
+          serverProviders.find((candidate) => candidate.instanceId === row.instanceId),
+          serverProviders,
+        )}
         showProjectOverride={showProjectOverride}
         projectOverrideValue={
           showProjectOverride
@@ -1037,6 +1058,7 @@ export function EnvironmentProviderSettings({
                   variant="ghost-muted"
                   onClick={() => setIsAddInstanceDialogOpen(true)}
                   aria-label={gt("Add provider")}
+                  data-track="settings.providers.add"
                 >
                   <PlusIcon />
                 </Button>
@@ -1118,10 +1140,20 @@ export function EnvironmentProviderSettings({
                     type="button"
                     className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
                     onClick={() => setIsAddInstanceDialogOpen(true)}
+                    data-track="settings.providers.add"
                   >
                     <PlusIcon className="size-4 shrink-0" />
                     <T>Add provider</T>
                   </button>
+                ) : null}
+                {connectAgentsAvailable ? (
+                  <Link
+                    to="/welcome"
+                    className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
+                  >
+                    <BotIcon className="size-4 shrink-0" />
+                    {gt("Connect your agents")}
+                  </Link>
                 ) : null}
               </div>
             </ScrollArea>
@@ -1302,6 +1334,7 @@ function ProviderInstanceRow({
   canWriteSettings,
   liveProvider,
   isUpdateDispatching,
+  canUpdateAll,
   showProjectOverride,
   projectOverrideValue,
   projectOverrideEffectiveEnabled,
@@ -1322,6 +1355,7 @@ function ProviderInstanceRow({
   readonly canWriteSettings: boolean;
   readonly liveProvider: ServerProvider | undefined;
   readonly isUpdateDispatching: boolean;
+  readonly canUpdateAll: boolean;
   readonly showProjectOverride: boolean;
   readonly projectOverrideValue: boolean | undefined;
   readonly projectOverrideEffectiveEnabled: boolean;
@@ -1454,6 +1488,15 @@ function ProviderInstanceRow({
               "Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.",
             )}
           />
+        ) : mode === "editor" &&
+          driver === "opencode" &&
+          isManagedOpenCodeBinaryPath(configuredBinaryPath(instance.config)) ? (
+          <SettingsRow
+            title={gt("Managed by Cue")}
+            description={gt(
+              "Cue installed this OpenCode and updates it with app releases.",
+            )}
+          />
         ) : null
       }
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
@@ -1463,7 +1506,12 @@ function ProviderInstanceRow({
           : undefined
       }
       headerAction={
-        mode === "editor" && isDefault && isDirty ? (
+        // Resetting the app-installed OpenCode drops its binary path and its opt-in
+        // (OpenCode is off by default), which leaves a new user with no agent.
+        mode === "editor" &&
+        isDefault &&
+        isDirty &&
+        !isManagedOpenCodeBinaryPath(configuredBinaryPath(instance.config)) ? (
           <SettingResetButton
             ariaLabel={gt("Reset {provider} provider settings to default", {
               provider: resetLabel,
@@ -1517,6 +1565,7 @@ function ProviderInstanceRow({
           : undefined
       }
       isUpdating={isInstanceUpdateRunning}
+      canUpdateAll={canUpdateAll}
     />
   );
 }

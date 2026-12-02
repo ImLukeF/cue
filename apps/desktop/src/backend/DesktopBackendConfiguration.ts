@@ -1,6 +1,7 @@
 import * as NodeOS from "node:os";
 
 import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serverSettings";
+import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { currentDesktopBootstrapToken } from "@t3tools/shared/desktopBootstrapToken";
 import {
   DESKTOP_READINESS_CHALLENGE_PARAM,
@@ -8,6 +9,7 @@ import {
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveCueBuildKind } from "@t3tools/shared/cueIdentity";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -31,6 +33,7 @@ import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopSessionState from "../telemetry/DesktopSessionState.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 
@@ -250,6 +253,33 @@ interface SharedBootstrapInput {
   readonly bootstrapSecret: string;
   readonly observabilitySettings: BackendObservabilitySettings;
   readonly hostScope: string;
+}
+
+/**
+ * Product telemetry fields for the primary backend. An unpackaged app reports
+ * Electron's own version from `app.getVersion()`, so dev builds report the
+ * workspace version instead. Only builds with an update feed have a channel.
+ */
+function desktopTelemetryEnv(input: {
+  readonly isPackaged: boolean;
+  readonly appVersion: string;
+  readonly sessionId: string | undefined;
+}) {
+  const buildKind = resolveCueBuildKind({
+    packaged: input.isPackaged,
+    version: input.appVersion,
+  });
+  // Preview builds are packaged without a feed, like local builds.
+  const hasUpdateFeed =
+    buildKind !== "dev" && buildKind !== "localtest" && !/-preview\./.test(input.appVersion);
+  return {
+    T3CODE_DESKTOP_VERSION: input.isPackaged ? input.appVersion : serverPackageJson.version,
+    T3CODE_DESKTOP_RELEASE_CHANNEL: hasUpdateFeed
+      ? desktopUpdateChannelOf(input.appVersion)
+      : undefined,
+    T3CODE_DESKTOP_BUILD_KIND: buildKind,
+    T3CODE_DESKTOP_SESSION_ID: input.sessionId,
+  };
 }
 
 // Matches the server's DESKTOP_HOST_SCOPE_ENV.
@@ -530,6 +560,8 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       readonly resourceMonitorPath: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
+      readonly desktopStartup: "launch" | "restart";
+      readonly telemetrySessionId: string | undefined;
       readonly desktopAppUpdate: boolean;
     },
   ): Effect.fn.Return<
@@ -580,6 +612,13 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
+        // Product telemetry tells app launches from backend restarts and builds apart.
+        ...desktopTelemetryEnv({
+          isPackaged: environment.isPackaged,
+          appVersion: environment.appVersion,
+          sessionId: input.telemetrySessionId,
+        }),
+        T3CODE_DESKTOP_STARTUP: input.desktopStartup,
         [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
       },
       extendEnv: true,
@@ -791,6 +830,8 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   // Random generation yields; serialize it so concurrent backends cannot capture distinct bootstrap secrets.
   const secretRef = yield* SynchronizedRef.make(Option.none<string>());
+  const primaryStarts = yield* Ref.make(0);
+  const { sessionId: telemetrySessionId } = yield* DesktopSessionState.DesktopSessionState;
   const hostScope = yield* Effect.cached(
     readOrCreateHostScope.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -874,11 +915,14 @@ export const make = Effect.gen(function* () {
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
     const shellEnvironmentPrepared = yield* shellEnvironment.installIntoProcess;
+    const previousStarts = yield* Ref.getAndUpdate(primaryStarts, (count) => count + 1);
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
       cliPath,
       shellEnvironmentPrepared,
+      desktopStartup: previousStarts === 0 ? "launch" : "restart",
+      telemetrySessionId,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),

@@ -14,7 +14,8 @@ import {
 import { usePreviewBridge } from "~/components/preview/usePreviewBridge";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
 import { useViewportSize } from "~/hooks/useViewportSize";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn, isMacPlatform, isWindowsPlatform } from "~/lib/utils";
+import { useHiddenBrowserBackdrop } from "~/sidebarVibrancy/hiddenBrowserBackdrop";
 
 import { resolveBrowserSurfacePanelRect, useBrowserSurfaceStore } from "./browserSurfaceStore";
 import { useActiveBrowserRecordingTabIds } from "./browserRecording";
@@ -323,6 +324,9 @@ export function HostedBrowserWebview(props: {
     return () => withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, false));
   }, [clientSettingsHydrated, runtimeTabId, serverDriven, shown]);
 
+  const renderingActive = active || backgroundActivity || pictureInPicture || recordingActive;
+  const hiddenBackdrop = useHiddenBrowserBackdrop(renderingActive && !active);
+
   // Captures copy the guest's raster, which a scaled guest only keeps at full detail on request.
   const fullDetail = backgroundActivity || pictureInPicture || recordingActive;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the desktop host once the guest is drawn at full detail, so its screenshot waits for that frame
@@ -348,7 +352,6 @@ export function HostedBrowserWebview(props: {
     else void previewBridge?.goForward(runtimeTabId);
   };
 
-  const renderingActive = active || backgroundActivity || pictureInPicture || recordingActive;
   // Electron clips a guest's native surface at the window edge, so a hidden guest draws scaled to fit.
   const fitScale =
     active && lastRect
@@ -362,12 +365,15 @@ export function HostedBrowserWebview(props: {
   const wrapperStyle = resolveHostedBrowserWebviewWrapperStyle({
     active,
     renderingActive,
-    // Electron 43 can permanently blank a macOS webview after `visibility: hidden`.
-    keepPaintableWhenInactive: isMacPlatform(navigator.platform),
+    // Electron 43 can permanently blank a macOS webview after `visibility: hidden`; Windows guests
+    // hidden that way missed agent screenshots taken while their thread was off screen.
+    keepPaintableWhenInactive:
+      isMacPlatform(navigator.platform) || isWindowsPlatform(navigator.platform),
     cornerRadius: presentation.cornerRadius,
     zIndex: presentation.zIndex,
     rect: lastRect,
     hiddenSize: { width: hiddenWidth, height: hiddenHeight },
+    hiddenBackdrop,
   });
 
   return (

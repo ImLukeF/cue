@@ -19,6 +19,22 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { applyCueEnvAliases } from "@t3tools/shared/cueEnv";
+import { CUE_PRODUCT_FLAGS } from "@t3tools/shared/productFlags";
+import {
+  resolveCueLocalBuildIdentity,
+  CUE_APP_ID,
+  CUE_DESKTOP_PRODUCT_NAME,
+  CUE_DEVELOPMENT_PROTOCOL_SCHEME,
+  CUE_EXECUTABLE_NAME,
+  CUE_NIGHTLY_DESKTOP_PRODUCT_NAME,
+  CUE_PRODUCT_NAME,
+  CUE_PROTOCOL_SCHEME,
+  CUE_PUBLISHER_NAME,
+  CUE_SITE_URL,
+  CUE_SUPPORT_EMAIL,
+  CUE_UPDATE_REPOSITORY,
+} from "@t3tools/shared/cueIdentity";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
@@ -36,6 +52,7 @@ import {
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
+import { verifyWindowsComputerUseSidecar } from "./lib/windows-computer-use-sidecar.ts";
 import {
   findInlinedExternalPackages,
   selectCliRuntimeExternalDependencies,
@@ -63,7 +80,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "com.t3tools.t3code";
+const DESKTOP_APP_ID = CUE_APP_ID;
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -763,12 +780,16 @@ export class WindowsPackagedPayloadValidationError extends Schema.TaggedError<Wi
     missingFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     fileCount: Schema.optionalKey(Schema.Int),
     fileLimit: Schema.optionalKey(Schema.Int),
+    payloadFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
     if (this.reason === "file-limit-exceeded") {
-      return `Windows packaged payload contains ${String(this.fileCount)} files; expected at most ${String(this.fileLimit)}.`;
+      return [
+        `Windows packaged payload contains ${String(this.fileCount)} files; expected at most ${String(this.fileLimit)}.`,
+        ...(this.payloadFiles ?? []),
+      ].join("\n  ");
     }
     if (this.reason === "unpacked-native-missing") {
       return `Windows server sidecar is missing ${String(this.missingFiles?.length ?? 0)} unpacked native files.`;
@@ -1259,6 +1280,13 @@ function normalizePasskeyRpDomain(value: string): string {
   return parsed.hostname;
 }
 
+/** Passkey entitlements need an Associated Domains provisioning profile. */
+export function hasMacPasskeySigningConfiguration(
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  return (env.T3CODE_MACOS_PROVISIONING_PROFILE?.trim() ?? "").length > 0;
+}
+
 export function resolveMacPasskeySigningConfiguration(
   env: Readonly<Record<string, string | undefined>>,
 ): MacPasskeySigningConfiguration {
@@ -1409,6 +1437,83 @@ ${associatedDomains}
 </plist>
 `;
 }
+
+/** Standard Hardened Runtime entitlements for signed macOS builds without passkeys. */
+export function renderMacBaseEntitlements(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <!-- Without device.audio-input under Hardened Runtime, macOS silently feeds
+         zeros to getUserMedia and blocks microphone access with no TCC prompt. -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>
+`;
+}
+
+const DEVELOPER_ID_APPLICATION_PREFIX = "Developer ID Application: ";
+
+/**
+ * Picks the Developer ID Application identity from `security find-identity`
+ * output. Returns the name without its prefix, the form electron-builder's
+ * `mac.identity` accepts; it then signs by certificate hash, so duplicate
+ * certificates under one name are fine.
+ */
+export function parseDeveloperIdApplicationIdentity(
+  findIdentityOutput: string,
+): string | undefined {
+  for (const line of findIdentityOutput.split("\n")) {
+    const name = /^\s*\d+\)\s+[0-9A-F]{40}\s+"([^"]+)"/u.exec(line)?.[1];
+    if (name?.startsWith(DEVELOPER_ID_APPLICATION_PREFIX)) {
+      return name.slice(DEVELOPER_ID_APPLICATION_PREFIX.length);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Local test and demo builds sign with the Developer ID in the login keychain,
+ * without notarization. A stable signature keeps their macOS permissions across
+ * updates, and the re-signed computer use helper matches the TCC grant the
+ * signed Alpha app already holds for the same helper bundle id.
+ */
+export function usesLocalMacSigning(options: {
+  readonly platform: typeof BuildPlatform.Type;
+  readonly signed: boolean;
+  readonly version: string;
+}): boolean {
+  return options.platform === "mac" && !options.signed;
+}
+
+const resolveLocalMacSigningIdentity = Effect.fn("resolveLocalMacSigningIdentity")(function* () {
+  const result = yield* spawnAndCollectOutput(
+    ChildProcess.make("security", ["find-identity", "-v", "-p", "codesigning"]),
+  ).pipe(Effect.orElseSucceed(() => undefined));
+  const identity =
+    result?.exitCode === 0 ? parseDeveloperIdApplicationIdentity(result.stdout) : undefined;
+  if (identity) {
+    yield* Effect.log(
+      `[desktop-artifact] Signing local build with "${DEVELOPER_ID_APPLICATION_PREFIX}${identity}" (no notarization).`,
+    );
+  } else {
+    yield* Effect.logWarning(
+      "[desktop-artifact] No Developer ID Application identity in the keychain; building this local build unsigned. macOS permissions will not survive updates.",
+    );
+  }
+  return identity;
+});
 
 export function resolveFffNativeDependencies(
   platform: typeof BuildPlatform.Type,
@@ -2577,8 +2682,8 @@ export const stageDesktopDmgBackground = Effect.fn("stageDesktopDmgBackground")(
   }
 
   for (const output of [
-    { suffix: "", width: 640, height: 432 },
-    { suffix: "@2x", width: 1280, height: 864 },
+    { suffix: "", width: 960, height: 432 },
+    { suffix: "@2x", width: 1920, height: 864 },
   ] as const) {
     const targetPath = path.join(
       stageResourcesDir,
@@ -2738,7 +2843,7 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   const rawRepo = (
     Option.getOrUndefined(env.updateRepository)?.trim() ||
     Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
+    CUE_UPDATE_REPOSITORY
   ).trim();
   if (!rawRepo) return undefined;
 
@@ -2798,10 +2903,62 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(version: string): string {
+  const localBuild = resolveCueLocalBuildIdentity(version);
+  if (localBuild) return localBuild.appName;
   return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "T3 Code (Nightly)"
-    : (desktopPackageJson.productName ?? "T3 Code");
+    ? CUE_NIGHTLY_DESKTOP_PRODUCT_NAME
+    : (desktopPackageJson.productName ?? CUE_DESKTOP_PRODUCT_NAME);
 }
+
+// Electron finds its helper apps by the raw CFBundleName, so that stays the
+// product name; the macOS menu bar shows this localized one instead.
+export function resolveMacMenuBarInfoPlistStrings(version: string): string | undefined {
+  const localBuild = resolveCueLocalBuildIdentity(version);
+  if (!localBuild || localBuild.menuBarName === localBuild.appName) return undefined;
+  return `"CFBundleName" = ${JSON.stringify(localBuild.menuBarName)};\n`;
+}
+
+const MAC_MENU_BAR_NAME_EXTRA_RESOURCE = {
+  from: "apps/desktop/prod-resources/mac-menu-bar-name",
+  to: "en.lproj",
+} as const;
+
+// A local test or demo build gets its own bundle id and no update feed or URL
+// schemes, so it can never replace or intercept the installed Alpha app.
+export function resolveDesktopAppId(version: string): string {
+  return resolveCueLocalBuildIdentity(version)?.appId ?? DESKTOP_APP_ID;
+}
+
+const DESKTOP_PROTOCOLS = [
+  {
+    name: CUE_PRODUCT_NAME,
+    schemes: [CUE_PROTOCOL_SCHEME, CUE_DEVELOPMENT_PROTOCOL_SCHEME],
+  },
+];
+
+function resolveDesktopProtocols(version: string) {
+  return resolveCueLocalBuildIdentity(version) ? [] : DESKTOP_PROTOCOLS;
+}
+
+// Upstream offers the macOS app as the default web browser, which opens each
+// link in a new thread's browser panel. The product's `defaultBrowser` flag
+// decides it. macOS lists an app under Default web browser only when it opens
+// web pages as documents as well as http and https links.
+const MAC_DEFAULT_BROWSER = CUE_PRODUCT_FLAGS.defaultBrowser
+  ? {
+      protocols: [{ name: "Web site URL", schemes: ["http", "https"], role: "Viewer" }],
+      extendInfo: {
+        CFBundleDocumentTypes: [
+          {
+            CFBundleTypeName: "Web page",
+            CFBundleTypeRole: "Viewer",
+            LSHandlerRank: "Alternate",
+            LSItemContentTypes: ["public.html", "public.xhtml"],
+          },
+        ],
+      },
+    }
+  : { protocols: [], extendInfo: {} };
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
@@ -2818,12 +2975,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  // Keychain identity for an unnotarized local build; see usesLocalMacSigning.
+  macLocalSigningIdentity?: string,
+  // Base Hardened Runtime entitlements (camera/microphone/apple-events) when passkey signing is not used.
+  macBaseEntitlementsPath?: string,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
-    appId: DESKTOP_APP_ID,
+    appId: resolveDesktopAppId(version),
     productName: resolveDesktopProductName(version),
-    artifactName: "T3-Code-${version}-${arch}.${ext}",
+    artifactName: "Cue-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2846,7 +3007,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     // Disable smart unpack so native packages' JS/metadata stay archived and avoid slowing NSIS with loose files.
     ...(platform === "win"
       ? { asar: { smartUnpack: false }, asarUnpack: [WINDOWS_NATIVE_ASAR_UNPACK_GLOB] }
-      : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
+      : {
+          asarUnpack: [
+            "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
+            "**/node_modules/onnxruntime-node/**/*",
+          ],
+        }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
@@ -2854,12 +3020,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
+      ...(platform === "mac" && resolveMacMenuBarInfoPlistStrings(version)
+        ? [MAC_MENU_BAR_NAME_EXTRA_RESOURCE]
+        : []),
     ],
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
+  if (!isDesktopPreviewVersion(version) && !resolveCueLocalBuildIdentity(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
@@ -2884,52 +3053,41 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "T3 Code connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
-        NSCalendarsUsageDescription:
-          "Commands you run in T3 Code may need access to your calendars.",
+          "Cue connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+        NSCalendarsUsageDescription: "Commands you run in Cue may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in T3 Code may need to read and write your calendar events.",
+          "Commands you run in Cue may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in T3 Code may need to add events to your calendars.",
+          "Commands you run in Cue may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "T3 Code captures the active window when you use the window capture shortcut.",
+          "Cue captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents use the camera.",
+          "Cue lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents use the microphone.",
+          "Cue lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents control other apps.",
+          "Cue lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "T3 Code transcribes your dictation on this Mac when you choose Apple Speech.",
-        // macOS lists an app under Default web browser only when it opens web
-        // pages as documents as well as http and https links (see protocols).
-        CFBundleDocumentTypes: [
-          {
-            CFBundleTypeName: "Web page",
-            CFBundleTypeRole: "Viewer",
-            LSHandlerRank: "Alternate",
-            LSItemContentTypes: ["public.html", "public.xhtml"],
-          },
-        ],
+          "Cue transcribes your dictation on this Mac when you choose Apple Speech.",
+        ...MAC_DEFAULT_BROWSER.extendInfo,
       },
-      protocols: [
-        {
-          name: "T3 Code",
-          schemes: ["t3code", "t3code-dev"],
-        },
-        {
-          name: "Web site URL",
-          schemes: ["http", "https"],
-          role: "Viewer",
-        },
-      ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      protocols: [...resolveDesktopProtocols(version), ...MAC_DEFAULT_BROWSER.protocols],
+      ...(signed || macLocalSigningIdentity
+        ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") }
+        : {}),
+      ...(macLocalSigningIdentity ? { identity: macLocalSigningIdentity, notarize: false } : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
+            entitlementsInherit: macPasskeySigning.entitlementsPath,
             provisioningProfile: macPasskeySigning.provisioningProfilePath,
           }
-        : {}),
+        : macBaseEntitlementsPath
+          ? {
+              entitlements: macBaseEntitlementsPath,
+              entitlementsInherit: macBaseEntitlementsPath,
+            }
+          : {}),
     };
   }
 
@@ -2939,13 +3097,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       title: `${resolveDesktopProductName(version)} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
       window: {
-        width: 640,
+        // Finder on macOS 26 ignores the stored window size and opens the
+        // installer at its default 920x436, so the artwork is 40px wider than
+        // that and centred on x=460. Older Finders open the full 960.
+        width: 960,
         // DMG bounds include Finder's 32px title bar; keep that artwork strip clear.
         height: 432,
       },
       contents: [
-        { x: 166, y: 214, type: "file" },
-        { x: 474, y: 214, type: "link", path: "/Applications" },
+        { x: 306, y: 214, type: "file" },
+        { x: 614, y: 214, type: "link", path: "/Applications" },
       ],
       iconSize: 120,
       iconTextSize: 12,
@@ -2960,21 +3121,18 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
-      executableName: "t3code",
+      executableName: CUE_EXECUTABLE_NAME,
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
-      protocols: [
-        {
-          name: "T3 Code",
-          schemes: ["t3code", "t3code-dev"],
-        },
-      ],
+      maintainer: `${CUE_PUBLISHER_NAME} <${CUE_SUPPORT_EMAIL}>`,
+      // electron-builder turns these into MimeType=x-scheme-handler/<scheme>;
+      // in the .desktop entry (Exec already gets %U), so browsers can hand
+      // cue:// OAuth callbacks to the app.
+      protocols: resolveDesktopProtocols(version),
       desktop: {
         entry: {
-          // Match Electron's WM_CLASS from setDesktopName so docks use this launcher.
-          StartupWMClass: "com.t3tools.T3Code",
+          StartupWMClass: CUE_EXECUTABLE_NAME,
         },
       },
     };
@@ -2982,7 +3140,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     if (buildConfig.publish) {
       buildConfig.appImage = {
         artifactName:
-          updateChannel === "nightly" ? "T3-Code-Nightly-${arch}.${ext}" : "T3-Code-${arch}.${ext}",
+          updateChannel === "nightly"
+            ? "Cue-Nightly-${arch}.${ext}"
+            : "Cue-${arch}.${ext}",
       };
     }
     buildConfig.deb = {
@@ -3009,6 +3169,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   }
 
   if (platform === "win") {
+    // Prepared bytecode adds ~20 loose files and breaks the payload file limit on a Windows
+    // host; upstream cross-builds Windows on Linux, where the hook skips, so it never ships them.
+    delete buildConfig.afterPack;
     buildConfig.npmRebuild = false;
     buildConfig.nsis = {
       differentialPackage: true,
@@ -3244,11 +3407,11 @@ function collectUnpackedAsarFiles(
   return output;
 }
 
-const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (root: string) {
+const listPayloadFiles = Effect.fn("desktopArtifact.listPayloadFiles")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const pendingDirectories = [root];
-  let count = 0;
+  const files: string[] = [];
 
   while (pendingDirectories.length > 0) {
     const directory = pendingDirectories.pop();
@@ -3260,12 +3423,12 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
       if (stat.type === "Directory") {
         pendingDirectories.push(entryPath);
       } else if (stat.type === "File") {
-        count += 1;
+        files.push(path.relative(root, entryPath));
       }
     }
   }
 
-  return count;
+  return files.sort();
 });
 
 export const verifyWindowsPrimaryFffNativeLoad = Effect.fn(
@@ -3575,13 +3738,15 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
-  const fileCount = yield* countPayloadFiles(packagedAppDir);
+  const payloadFiles = yield* listPayloadFiles(packagedAppDir);
+  const fileCount = payloadFiles.length;
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",
       packagedAppDir,
       fileCount,
       fileLimit,
+      payloadFiles,
     });
   }
 
@@ -3906,11 +4071,23 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  const macMenuBarInfoPlistStrings =
+    options.platform === "mac" ? resolveMacMenuBarInfoPlistStrings(appVersion) : undefined;
+  if (macMenuBarInfoPlistStrings) {
+    const macMenuBarNameDir = path.join(stageAppDir, MAC_MENU_BAR_NAME_EXTRA_RESOURCE.from);
+    yield* fs.makeDirectory(macMenuBarNameDir, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(macMenuBarNameDir, "InfoPlist.strings"),
+      macMenuBarInfoPlistStrings,
+    );
+  }
 
+  // Cue signs like V1 unless a passkey provisioning profile is configured.
+  const releaseEnv = loadRepoEnv({ repoRoot });
   const configuredMacPasskeySigning =
-    options.platform === "mac" && options.signed
+    options.platform === "mac" && options.signed && hasMacPasskeySigningConfiguration(releaseEnv)
       ? yield* Effect.try({
-          try: () => resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot })),
+          try: () => resolveMacPasskeySigningConfiguration(releaseEnv),
           catch: MacPasskeySigningConfigurationResolutionError.fromCause,
         })
       : undefined;
@@ -3923,9 +4100,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         ),
       }
     : undefined;
-  const macEntitlementsPath = macPasskeySigning
-    ? path.join(stageAppDir, "entitlements.mac.plist")
+  const localMacSigningIdentity = usesLocalMacSigning({
+    platform: options.platform,
+    signed: options.signed,
+    version: appVersion,
+  })
+    ? yield* resolveLocalMacSigningIdentity()
     : undefined;
+  const macEntitlementsPath =
+    macPasskeySigning || (options.platform === "mac" && (options.signed || localMacSigningIdentity))
+      ? path.join(stageAppDir, "entitlements.mac.plist")
+      : undefined;
   let macWebAuthn: MacWebAuthnEntitlements | undefined;
   if (macPasskeySigning && macEntitlementsPath) {
     if (!(yield* fs.exists(macPasskeySigning.provisioningProfilePath))) {
@@ -3944,6 +4129,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       macEntitlementsPath,
       renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
     );
+  } else if (macEntitlementsPath) {
+    yield* fs.writeFileString(macEntitlementsPath, renderMacBaseEntitlements());
   }
 
   const stageDependencies =
@@ -3965,7 +4152,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
   const stagePackageJson: StagePackageJson = {
-    name: "t3code",
+    // Also names the NSIS package and the electron-updater cache directory.
+    name: CUE_EXECUTABLE_NAME,
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -3973,11 +4161,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
     private: true,
     packageManager: rootPackageJson.packageManager,
-    description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+    description: "Cue desktop build",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    homepage: CUE_SITE_URL,
+    author: CUE_PUBLISHER_NAME,
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -3994,6 +4181,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      localMacSigningIdentity,
+      !macPasskeySigning ? macEntitlementsPath : undefined,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4087,6 +4276,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
   }
+  // Local macOS signing names its keychain identity explicitly and never
+  // notarizes, so it keeps this scrub of release credentials too.
   if (!options.signed) {
     buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
     delete buildEnv.CSC_LINK;
@@ -4153,7 +4344,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
 
   if (options.platform === "win") {
-    yield* validateWindowsPackagedPayload({
+    const windowsPayload = yield* validateWindowsPackagedPayload({
       stageDistDir,
       appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
       targetArch: options.arch,
@@ -4164,6 +4355,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       }),
       verbose: options.verbose,
     });
+    yield* verifyWindowsComputerUseSidecar({ ...windowsPayload, targetArch: options.arch });
   }
   // The probe runs on the host Node, so a cross-arch build skips it.
   if (
@@ -4309,6 +4501,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
 const cliRuntimeLayer = Layer.mergeAll(Logger.layer([Logger.consolePretty()]), NodeServices.layer);
 
 if (import.meta.main) {
+  applyCueEnvAliases(process.env);
   Command.run(buildDesktopArtifactCli, { version: "0.0.0" }).pipe(
     Effect.scoped,
     Effect.provide(cliRuntimeLayer),

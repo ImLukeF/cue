@@ -1,0 +1,346 @@
+/* Cue theme tokens that are not color roles. Colors live in the
+ * palette (packages/shared/src/cueTheme.ts); this file sets existing
+ * upstream variables, scoped to the theme id so upstream themes and the stock
+ * look stay untouched, and the composer tokens below. */
+
+/* The composer look of the `composerFooter` and `composerContextRow`
+ * surfaces (`composerFooter/composerLookStyles.ts`,
+ * `composerContextRow/contextRowStyles.ts`), which read every color from
+ * here. Any theme derives them from its own tokens, as upstream's composer
+ * does: the card is the raised surface in dark (upstream's
+ * `--chat-composer-glass-surface`), separators and the send button are the
+ * theme's ink. Separators are not the theme's border: some themes draw it
+ * darker than their raised surface. The Cue theme pins V1's values
+ * below. Shadow ink and bevels are V1's in every theme: they are lighting,
+ * not a theme color. */
+:root {
+  --composer-surface: var(--card);
+  --composer-shadow: 0 4px 14.4px rgb(9 9 9 / 3.5%);
+  /* Controls at rest, and on hover, while open or pressed. */
+  --composer-muted: var(--muted-foreground);
+  --composer-bright: var(--foreground);
+  --composer-separator: color-mix(in srgb, var(--foreground) 35%, transparent);
+  /* The send button when a click would send, and when it would not (at 40% opacity). */
+  --composer-send: var(--foreground);
+  --composer-send-idle: color-mix(in srgb, var(--foreground) 27%, var(--composer-surface));
+  --composer-send-foreground: var(--composer-surface);
+  --composer-send-shadow:
+    inset 0 -1px 1px rgb(255 255 255 / 20%), inset 0 1px 1px rgb(255 255 255 / 20%);
+
+  @variant dark {
+    --composer-surface: var(--surface-raised);
+    --composer-shadow:
+      inset -1px -1px 1px color-mix(in srgb, var(--foreground) 6%, transparent),
+      inset 1px 1px 1px color-mix(in srgb, var(--foreground) 12%, transparent),
+      0 4px 14.4px rgb(9 9 9 / 8%);
+    --composer-separator: color-mix(in srgb, var(--foreground) 12%, transparent);
+    --composer-send: color-mix(in srgb, var(--foreground) 85%, var(--composer-surface));
+    --composer-send-idle: var(--composer-send);
+    --composer-send-shadow: inset 0 -1px 1px rgb(0 0 0 / 17%), inset 0 1px 1px rgb(255 255 255);
+  }
+}
+
+/* Cream & Forest semantic tokens, light and dark. Palette roles alias the theme
+ * palette (packages/shared/src/cueTheme.ts), so the theme editor stays the
+ * one place to change them; the rest are set per theme below. */
+html[data-theme-id="cue"] {
+  --bg-canvas: var(--app-theme-canvas);
+  --bg-sidebar: var(--app-theme-sidebar);
+  --bg-elevated: var(--app-theme-surface);
+  --bg-hover: var(--app-theme-accent-surface);
+  --bg-selected: var(--app-theme-code-background);
+  --sidebar-bg: var(--app-theme-sidebar);
+  --sidebar-hover: var(--app-theme-sidebar-row-hover);
+  --sidebar-selected: var(--app-theme-sidebar-row-selected);
+  --sidebar-text: var(--app-theme-sidebar-foreground);
+  --sidebar-text-muted: var(--app-theme-sidebar-muted-foreground);
+  --sidebar-divider: var(--app-theme-sidebar-border);
+  --border-subtle: var(--app-theme-border);
+  --text-primary: var(--app-theme-text);
+  --text-secondary: var(--app-theme-secondary-label);
+  --text-muted: var(--app-theme-placeholder);
+  --accent-primary: var(--app-theme-message-action);
+  --accent-primary-hover: var(--app-theme-message-action-hover);
+  --accent-on-primary: var(--app-theme-message-action-foreground);
+  --bubble-user-bg: var(--app-theme-message-surface);
+  --bubble-user-text: var(--app-theme-message-foreground);
+  --alert-bg: var(--app-theme-error-surface);
+  --alert-text: var(--app-theme-error-foreground);
+}
+
+html[data-theme-id="cue"]:not(.dark) {
+  --bg-right-panel: #dfdbd0;
+  --status-active: #2f636e;
+  --status-done: #265c42;
+  --link: #2f636e;
+  --alert-border: #d2b0aa;
+  --scrollbar-thumb: #ccc7b9;
+  --scrollbar-thumb-hover: #a5a79b;
+
+  /* Tailwind's white and black (text-white, shadows, ink alphas) become the
+   * palette's lightest surface and its ink, so neither pure tone shows. */
+  --color-white: var(--bg-elevated);
+  --color-black: var(--text-primary);
+}
+
+html[data-theme-id="cue"].dark {
+  --bg-right-panel: #181917;
+  --status-active: #82adb8;
+  --status-done: #7fb394;
+  --link: #82adb8;
+  --alert-border: #5a3a37;
+  --scrollbar-thumb: #33342f;
+  --scrollbar-thumb-hover: #4a4b45;
+
+  /* In dark, white is ink and black is shade. */
+  --color-white: #f2efe7;
+  --color-black: var(--bg-sidebar);
+}
+
+/* Status colours: the Tailwind greens and blues that badges, dots and labels
+ * use become the theme's done and active tones, so no stock hue shows. */
+html[data-theme-id="cue"] {
+  --appearance-contrast-target: var(--text-primary);
+  --info: var(--status-active);
+  --info-foreground: var(--link);
+  --success: var(--status-done);
+  --success-foreground: var(--status-done);
+  --app-scrollbar-thumb: var(--scrollbar-thumb);
+  --app-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
+  --color-emerald-300: var(--status-done);
+  --color-emerald-400: var(--status-done);
+  --color-emerald-500: var(--status-done);
+  --color-emerald-600: var(--status-done);
+  --color-emerald-700: var(--status-done);
+  --color-sky-300: var(--status-active);
+  --color-sky-400: var(--status-active);
+  --color-sky-500: var(--status-active);
+  --color-sky-600: var(--status-active);
+  --color-sky-700: var(--status-active);
+}
+
+html[data-theme-id="cue"] [data-slot="alert"][data-variant="error"] {
+  border-color: var(--alert-border);
+}
+
+/* Inline code and filename pills sit on the subtle highlight. */
+html[data-theme-id="cue"] .chat-markdown :not(pre) > code {
+  background: var(--bg-selected);
+}
+
+/* Side panels sit one step below the canvas, so panes separate by tone. */
+html[data-theme-id="cue"] [data-side-panel] {
+  --background: var(--bg-right-panel);
+  background-color: var(--background);
+}
+
+/* The send button is the forest accent in light and dark; in dark the card is
+ * the raised surface. */
+html[data-theme-id="cue"] {
+  --composer-shadow: 0 4px 14.4px rgb(31 42 36 / 4%);
+  --composer-send: var(--accent-primary);
+  --composer-send-idle: var(--text-muted);
+  --composer-send-foreground: var(--accent-on-primary);
+  --composer-send-shadow: none;
+
+  @variant dark {
+    --composer-surface: var(--bg-elevated);
+  }
+}
+
+/* Every text size is 1px larger in this theme, on top of the Appearance font
+ * settings. The 2xs and 3xs sizes are inlined at build time and the few fixed
+ * pixel sizes are literal, so those step up by class. */
+html[data-theme-id="cue"] {
+  --text-xs: calc(0.75rem + 1px);
+  --text-sm: calc(0.875rem + 1px);
+  --text-base: calc(1rem + 1px);
+  --text-lg: calc(1.125rem + 1px);
+  --text-xl: calc(1.25rem + 1px);
+
+  & .text-2xs {
+    font-size: calc(0.6875rem + 1px);
+  }
+  & .text-3xs {
+    font-size: calc(0.625rem + 1px);
+  }
+  & .text-\[10px\] {
+    font-size: 11px;
+  }
+  & .text-\[10\.5px\] {
+    font-size: 11.5px;
+  }
+  & .text-\[11px\] {
+    font-size: 12px;
+  }
+  & .text-\[11\.5px\] {
+    font-size: 12.5px;
+  }
+  & .text-\[13px\] {
+    font-size: 14px;
+  }
+  & :is(.chat-markdown, .composer-tiptap) pre code {
+    font-size: calc(var(--font-size-code, 0.875rem) + 1px);
+  }
+}
+
+/* Reading sizes: chat and composer at 15px, inline code at 0.9em (13.5px). */
+html[data-theme-id="cue"] {
+  & .chat-markdown.text-sm {
+    line-height: 1.6;
+  }
+  & .chat-markdown :not(pre) > code {
+    font-size: 0.9em;
+  }
+  & [data-sidebar-thread-title] {
+    line-height: calc(1.25rem + 1px);
+  }
+  & [data-side-panel] .text-xs {
+    font-size: calc(var(--text-xs) + 0.5px);
+  }
+  & [data-side-panel] .text-\[11px\] {
+    font-size: 12.5px;
+  }
+}
+
+@media not ((max-width: 639px) and (pointer: coarse)) {
+  html[data-theme-id="cue"] [data-composer-text] {
+    line-height: 1.6;
+  }
+}
+
+html[data-theme-id="cue"] {
+  /* The Cue look has no fractal-noise grain on its surfaces. */
+  --surface-grain: none;
+}
+
+/* Sidebar text and icons are black or white ink with alpha, not greys, so over
+ * the translucent desktop sidebar they take the material's tint. `:root` outranks
+ * index.css's `html[data-theme-id] [data-app-sidebar]`, which is declared later. */
+:root[data-theme-id="cue"] [data-app-sidebar] {
+  --sidebar-foreground: var(--sidebar-text);
+  --sidebar-muted-foreground: var(--sidebar-text-muted);
+  --sidebar-icon-color: var(--sidebar-text-muted);
+
+  @variant dark {
+    --sidebar-foreground: rgb(232 228 218 / 95%);
+    --sidebar-muted-foreground: rgb(232 228 218 / 72%);
+    --sidebar-icon-color: rgb(232 228 218 / 66%);
+  }
+}
+
+/* Sidebar vibrancy, with V1's values. The macOS desktop window paints native
+ * vibrancy behind the page (`apps/desktop/src/window/CueWindowVibrancy.ts`),
+ * and `sidebarVibrancy/sidebarVibrancy.ts` marks the document there. Only with
+ * this theme, and only while the app's sidebar is mounted, the page lets it show
+ * through the sidebar: html and body drop their opaque chrome (the boot script
+ * and the theme set it inline, hence `!important`), and the sidebar wears V1's
+ * tint: white 25% in light, the #131313 canvas at 34% in dark. Rows and
+ * borders are V1's black or white ink with alpha: the sidebar border token at
+ * 10%, and the outer edge at V1's fainter 4% (light) and 3% (dark). Text is the
+ * sidebar's ink above. Legibility leans on the native material, as it did in V1. The
+ * chat area and every other surface keep their own opaque backgrounds. Another
+ * theme drops the whole block, so the page paints opaque again at once, and
+ * coming back restores it. */
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]:has([data-app-sidebar]),
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]:has([data-app-sidebar]) body {
+  background: transparent !important;
+}
+
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"] [data-app-sidebar] {
+  --sidebar-border: var(--sidebar-divider);
+  --sidebar-row-hover: var(--sidebar-hover);
+  --sidebar-row-active: var(--sidebar-selected);
+  --sidebar-row-selected: var(--sidebar-selected);
+  --sidebar-control-surface: var(--sidebar-hover);
+  border-color: var(--sidebar-divider);
+
+  @variant dark {
+    --sidebar-border: rgb(232 228 218 / 8%);
+    --sidebar-row-hover: rgb(232 228 218 / 7%);
+    --sidebar-row-active: var(--sidebar-row-hover);
+    --sidebar-row-selected: var(--sidebar-row-hover);
+    --sidebar-control-surface: var(--sidebar-row-hover);
+    border-color: rgb(232 228 218 / 3%);
+  }
+}
+
+/* V1's `.cue-sidebar-glass`, on the same element, without its backdrop
+ * filter: that cannot sample the native material behind the transparent page,
+ * so it changed no pixel and only re-ran on every repaint of the sidebar. */
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
+  /* Light keeps the opaque stone sidebar. */
+  background-color: var(--sidebar-bg);
+
+  @variant dark {
+    background-color: color-mix(in srgb, var(--background) 34%, transparent);
+  }
+}
+
+/* The compact undo tile floats over the column on the sidebar's opaque colour, which
+ * reads as a patch over the material. Here it keeps only the control tint, like the pill. */
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]
+  [data-app-sidebar]
+  [data-sidebar-compact-motion] {
+  background-color: transparent;
+}
+
+/* Nothing in the translucent sidebar animates: no status pulses, spinners or
+ * hover fades. Drag and drop keeps its motion (dnd-kit sets it inline while a
+ * row moves) and the drag label keeps its one-step reveal. */
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  *:not(.sidebar-drag-boundary-label) {
+  animation: none;
+}
+
+html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  *:not([style*="transition"]) {
+  transition: none;
+}
+
+/*
+ * Upstream's outline buttons and select triggers draw a plain 1px border like the light
+ * composer card, with no drop shadow or inset highlight. Focus keeps its ring, and states
+ * that recolour the border keep it: a destructive button's hover and press, a select's
+ * focus and invalid value.
+ */
+html[data-theme-id="cue"]
+  :is(
+    .border-input.bg-popover:not(.text-destructive-foreground:is(:hover, [data-pressed])),
+    [data-slot="select-trigger"].border-input:not(:focus-visible, [aria-invalid="true"])
+  ) {
+  border-color: var(--border);
+}
+html[data-theme-id="cue"]
+  :is(.border-input.bg-popover, [data-slot="select-trigger"].border-input):not(:focus-visible) {
+  box-shadow: none;
+}
+html[data-theme-id="cue"]
+  :is(.border-input.bg-popover, [data-slot="select-trigger"].border-input)::before {
+  box-shadow: none;
+}
+/* Small select triggers round like the buttons beside them. */
+html[data-theme-id="cue"] [data-slot="select-trigger"].rounded-md {
+  border-radius: var(--control-radius);
+}
+/* Segmented controls: the same plain frame, and the picked segment has no shadow. */
+html[data-theme-id="cue"] [data-slot="toggle-group"][data-variant="segmented-outline"] {
+  border-color: var(--border);
+}
+html[data-theme-id="cue"]
+  [data-slot="toggle-group"][data-variant^="segmented"]
+  > [data-pressed]:not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* Status pulses and pings run only while on screen and the window is visible.
+ * Components that carry the attribute register with observeVisibleAnimation. */
+[data-visible-animation] {
+  animation-play-state: var(--visible-animation-state, paused);
+}

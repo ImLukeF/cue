@@ -296,6 +296,8 @@ export function layerWithRegistry<Error>(
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
     readonly continueThreadsAfterServerUpdate?: boolean;
+    /** Provider session idle timeout; the session manager's default when omitted. */
+    readonly providerSessionIdleTimeoutMs?: number;
     /** Lets a test hold a projection read open to order concurrent dispatches. */
     readonly wrapProjectionStore?: (
       store: ProjectionStore.ProjectionStoreV2Shape,
@@ -445,6 +447,9 @@ export function layerWithRegistry<Error>(
   );
   const layerProviderSessionManagerProvided = ProviderSessionManager.layerWithOptions({
     configureMcp: false,
+    ...(options.providerSessionIdleTimeoutMs === undefined
+      ? {}
+      : { idleTimeoutMs: options.providerSessionIdleTimeoutMs }),
   }).pipe(
     Layer.provide(
       Layer.mergeAll(

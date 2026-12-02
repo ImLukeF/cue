@@ -1,6 +1,7 @@
 import {
   AntigravitySettings,
   CodexSettings,
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   type ProviderInstallCancelInput,
   type ProviderInstallState,
@@ -21,12 +22,14 @@ import * as Stream from "effect/Stream";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
+import * as OpenCodeInstallation from "./OpenCodeInstallation.ts";
 import { deriveProviderInstanceConfigMap } from "./ProviderInstanceRegistryHydration.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
+const OPENCODE = ProviderDriverKind.make("opencode");
 const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
 const decodeAntigravitySettings = Schema.decodeUnknownEffect(AntigravitySettings);
@@ -52,6 +55,7 @@ export class ProviderInstallation extends Context.Service<
 const make = Effect.fn("makeProviderInstallation")(function* () {
   const antigravityInstallation = yield* AntigravityInstallation.AntigravityInstallation;
   const codexInstallation = yield* CodexInstallation.CodexInstallation;
+  const openCodeInstallation = yield* OpenCodeInstallation.OpenCodeInstallation;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -111,7 +115,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
-        detail: "Choose managed setup to install Codex in T3 Code.",
+        detail: "Choose managed setup to install Codex in Cue.",
       });
     }
     if (managedOnly && config.binaryPath && (!isCodex || config.binaryPath !== "codex")) {
@@ -119,18 +123,46 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         instanceId,
         operation,
         detail:
-          "This instance uses a custom executable. Clear its binary path to manage installation in T3 Code.",
+          "This instance uses a custom executable. Clear its binary path to manage installation in Cue.",
       });
     }
     return { installation, driver: instance.driverKind };
   });
+
+  /**
+   * Cue: a new user's first agent. Only the default instance installs,
+   * since a finished install turns that instance on (`layerOpenCodeActivation`).
+   */
+  const requireOpenCodeInstance = Effect.fn("ProviderInstallation.requireOpenCodeInstance")(
+    function* (instanceId: ProviderInstanceId, operation: string) {
+      const instance = yield* instances.getInstance(instanceId);
+      if (instance?.driverKind !== OPENCODE || instanceId !== defaultInstanceIdForDriver(OPENCODE))
+        return undefined;
+      const config = (yield* readEntries(instanceId, operation))[instanceId]?.config;
+      const binaryPath = hasBinaryPath(config) ? config.binaryPath.trim() : "";
+      if (
+        binaryPath !== "" &&
+        binaryPath !== "opencode" &&
+        !binaryPath.startsWith(openCodeInstallation.managedDirectory)
+      ) {
+        return yield* new ProviderSetupError({
+          instanceId,
+          operation,
+          detail:
+            "This instance uses a custom executable. Clear its binary path to install OpenCode in Cue.",
+        });
+      }
+      return openCodeInstallation;
+    },
+  );
 
   const failure =
     (instanceId: ProviderInstanceId) =>
     (
       error:
         | AntigravityInstallation.AntigravityInstallationError
-        | CodexInstallation.CodexInstallationError,
+        | CodexInstallation.CodexInstallationError
+        | OpenCodeInstallation.OpenCodeInstallationError,
     ) =>
       new ProviderSetupError({ instanceId, operation: error.operation, detail: error.detail });
 
@@ -154,6 +186,8 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   });
 
   const start = Effect.fn("ProviderInstallation.start")(function* (input: ProviderSetupInput) {
+    const openCode = yield* requireOpenCodeInstance(input.instanceId, "install");
+    if (openCode) return yield* openCode.start.pipe(Effect.mapError(failure(input.instanceId)));
     const { installation, driver } = yield* requireInstance(input.instanceId, "install", true);
     const started = yield* installation.start.pipe(Effect.mapError(failure(input.instanceId)));
     if (
@@ -189,7 +223,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const cancel = Effect.fn("ProviderInstallation.cancel")(function* (
     input: ProviderInstallCancelInput,
   ) {
-    const { installation } = yield* requireInstance(input.instanceId, "cancel-install");
+    const installation =
+      (yield* requireOpenCodeInstance(input.instanceId, "cancel-install")) ??
+      (yield* requireInstance(input.instanceId, "cancel-install")).installation;
     return yield* installation
       .cancel(input.operationId)
       .pipe(Effect.mapError(failure(input.instanceId)));
@@ -199,18 +235,24 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   // lookup runs then, in the background, unless update checks are off.
   const subscribe = (input: ProviderSetupInput) =>
     Stream.unwrap(
-      requireInstance(input.instanceId, "observe-install").pipe(
-        Effect.tap(({ installation }) =>
-          settings.getSettings.pipe(
-            Effect.flatMap((current) =>
-              current.enableProviderUpdateChecks
-                ? Effect.forkDetach(installation.checkForUpdate)
-                : Effect.void,
-            ),
-            Effect.ignore,
-          ),
+      requireOpenCodeInstance(input.instanceId, "observe-install").pipe(
+        Effect.flatMap((openCode) =>
+          openCode
+            ? Effect.succeed(openCode.changes)
+            : requireInstance(input.instanceId, "observe-install").pipe(
+                Effect.tap(({ installation }) =>
+                  settings.getSettings.pipe(
+                    Effect.flatMap((current) =>
+                      current.enableProviderUpdateChecks
+                        ? Effect.forkDetach(installation.checkForUpdate)
+                        : Effect.void,
+                    ),
+                    Effect.ignore,
+                  ),
+                ),
+                Effect.map(({ installation }) => installation.changes),
+              ),
         ),
-        Effect.map(({ installation }) => installation.changes),
       ),
     );
 

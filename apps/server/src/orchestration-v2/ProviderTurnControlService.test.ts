@@ -169,6 +169,7 @@ function layerProjectionStore(
       getThreadHistoryPage: () => Effect.die("unused"),
       getTimelinePage: () => Effect.die("Unused timeline read"),
       getMessageCount: () => Effect.die("unused message count"),
+      hasPersonMessageOutsideThread: () => Effect.die("unused person message read"),
       getTranscriptByteFloor: () => Effect.die("unused transcript byte floor"),
       hasPendingDelegatedCompletion: () => Effect.die("unused hasPendingDelegatedCompletion"),
       getSubagentCount: () => Effect.die("unused subagent count"),
@@ -218,6 +219,7 @@ function layerSessions(
       closeInstance: () => Effect.void,
       release: () => Effect.void,
       detach: () => Effect.void,
+      hasPendingBackgroundWork: () => Effect.succeed(false),
       otherWorkingThreads: () => Effect.succeed([]),
       releaseUnlessBusy: () => Effect.succeed(true),
       forgetLoadedProviderThread: () => Effect.void,
@@ -460,7 +462,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
     assert.equal(steered.length, 1);
     assert.equal(
       steered[0]!.message.text,
-      '[T3 Code: the agent in T3 thread "thread:steer-sender" sent this message, not the user.]\n\nWhat did the app report?',
+      '[Cue: the agent in Cue thread "thread:steer-sender" sent this message, not the user.]\n\nWhat did the app report?',
     );
     assert.deepEqual("appContext" in steered[0]! ? steered[0].appContext : undefined, [
       {

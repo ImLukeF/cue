@@ -109,6 +109,8 @@ export function connectionStatusText(
   resolve: MFunctionType = mFallback,
 ): string {
   const error = connectionErrorText(connection, resolve);
+  // The reason is embedded mid-sentence, where its own final period doubles up.
+  const reason = error?.trim().replace(/[.\s]+$/u, "") || null;
   switch (connection.phase) {
     case "available":
       return resolve(msg("Available", { $context: "connection status" }));
@@ -120,17 +122,21 @@ export function connectionStatusText(
       if (connection.awaitingApproval) {
         return error ?? resolve(msg("Waiting for approval on the host"));
       }
-      return error
-        ? resolve(msg("Failed to connect. Reconnecting... Reason: {error}", { error }))
+      return reason
+        ? resolve(
+            msg("Cue can't reach this computer right now ({reason}). It keeps trying.", {
+              reason,
+            }),
+          )
         : resolve(msg("Reconnecting..."));
     case "connected":
       return resolve(msg("Connected", { $context: "connection status" }));
     case "unsupported":
-      return resolve(msg("Client not supported"));
+      return resolve(msg("Update needed"));
     case "error":
-      return error
-        ? resolve(msg("Connection failed. Reason: {error}", { error }))
-        : resolve(msg("Connection failed"));
+      return reason
+        ? resolve(msg("Can't connect to this computer: {reason}.", { reason }))
+        : resolve(msg("Can't connect to this computer"));
   }
 }
 
@@ -142,7 +148,7 @@ export function connectionStatusTitle(
     return resolve(msg("Waiting for approval"));
   }
   if (connection.phase === "reconnecting" && connection.error) {
-    return resolve(msg("Failed to connect. Reconnecting..."));
+    return resolve(msg("Can't reach this computer. Reconnecting..."));
   }
   return connectionStatusText({ ...connection, error: null }, resolve);
 }

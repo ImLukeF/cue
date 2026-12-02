@@ -762,6 +762,7 @@ export function ComposerAttachButton({ onOpenPicker }: { readonly onOpenPicker: 
           onPointerDown={(event) => event.preventDefault()}
           onClick={onOpenPicker}
           aria-label={gt("Attach files")}
+          data-track="composer.attach"
         />
       }
       label={

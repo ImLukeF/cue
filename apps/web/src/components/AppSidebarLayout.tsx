@@ -44,8 +44,17 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { PhoneUndoNotice, threadUndoNoticeOnScreen } from "./sidebar/PhoneUndoNotice.cue";
+import { useCloseMobileSidebarOnNavigate } from "./sidebar/closeMobileSidebarOnNavigate.cue";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+import { productSurface } from "../product/productFlags";
+import {
+  sidebarTriggerShown,
+  useAdaptiveSidebar,
+  useSidebarToggle,
+} from "../adaptiveSidebar/adaptiveSidebar";
+import { SIDEBAR_TOGGLE_ALIGNMENT } from "../sidebarMetrics/sidebarMetrics";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -260,7 +269,7 @@ function registerThreadUndoCommands(
               terminalFocus: isTerminalFocused(),
               previewFocus: isPreviewFocused(),
               ...readRoutePanelsOpen(router),
-              // A collapsed sidebar hides the notice, so text fields keep their own undo.
+              // A hidden sidebar hides the notice, so text fields keep their own undo.
               editableFocus:
                 isEditableFocused(event.target) &&
                 !(readSidebarVisible() && threadUndoClaimsShortcut()),
@@ -293,14 +302,14 @@ function registerThreadUndoCommands(
 }
 
 /** Keyboard and menu commands that live as long as the app shell. */
-function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
+export function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
   // committed state is readable when a key arrives.
   const readSidebarVisible = () =>
     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
     "expanded";
   const disposers = [
-    registerThreadUndoCommands(router, readSidebarVisible),
+    registerThreadUndoCommands(router, () => threadUndoNoticeOnScreen(readSidebarVisible)),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
@@ -319,7 +328,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar: toggleOpen, isMobile } = useSidebar();
+  const toggleSidebar = useSidebarToggle(toggleOpen);
+  useCloseMobileSidebarOnNavigate();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -389,6 +400,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
+        !sidebarTriggerShown(isMobile) && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -438,6 +450,7 @@ export function AppSidebarLayout({
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
+  const adaptiveSidebar = useAdaptiveSidebar(viewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
@@ -458,10 +471,18 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
-  const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
-    "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+  // The phone sheet is portaled outside the provider, so it gets the toggle's
+  // position too: its own toggle then stands where the fixed one did.
+  const sidebarToggleStyle = {
+    ...(productSurface("sidebarHeader") === "cue" ? SIDEBAR_TOGGLE_ALIGNMENT : {}),
     ...windowControlsInsetStyle,
+  } as CSSProperties;
+  const sidebarProviderStyle = {
+    "--sidebar-width":
+      adaptiveSidebar?.cssWidth ??
+      `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+    ...sidebarToggleStyle,
   } as CSSProperties;
 
   return (
@@ -469,6 +490,7 @@ export function AppSidebarLayout({
       <SidebarProvider
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+        data-sidebar-compact={adaptiveSidebar ? String(adaptiveSidebar.compact) : undefined}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
@@ -491,17 +513,19 @@ export function AppSidebarLayout({
                   wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
+                ...adaptiveSidebar?.resizable,
               }}
-              style={windowControlsInsetStyle}
+              style={sidebarToggleStyle}
             >
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
+              <SidebarRail onDoubleClick={adaptiveSidebar?.reset ?? resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
+        <PhoneUndoNotice />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

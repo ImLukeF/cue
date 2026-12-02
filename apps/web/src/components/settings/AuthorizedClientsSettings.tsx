@@ -1,7 +1,6 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
+import { plainErrorSentence } from "@t3tools/client-runtime/errors";
 import { PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
@@ -588,6 +587,8 @@ type AuthorizedClientsHeaderActionProps = {
   isRevokingOtherClients: boolean;
   onRevokeOtherClients: () => void;
   delegatableScopes: ReadonlyArray<AuthEnvironmentScope>;
+  /** Only the pairing button, labelled for pairing a phone. */
+  pairOnly?: boolean;
 };
 
 export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderAction({
@@ -597,6 +598,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   isRevokingOtherClients,
   onRevokeOtherClients,
   delegatableScopes,
+  pairOnly = false,
 }: AuthorizedClientsHeaderActionProps) {
   const gt = useGT();
   const m = useMessages();
@@ -651,14 +653,11 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
       }
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      const message =
-        error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to create pairing URL.");
+      const message = plainErrorSentence(error, "create a pairing link");
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not create pairing URL"),
+          title: gt("Couldn't create a pairing link"),
           description: message,
         }),
       );
@@ -672,18 +671,22 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button size="xs" variant="outline" onClick={() => openUseInAnotherApp(environmentId)}>
-        <PlugIcon className="size-3" />
-        <T>Use in another app (MCP)</T>
-      </Button>
-      <Button
-        size="xs"
-        variant="destructive-outline"
-        disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
-        onClick={() => void onRevokeOtherClients()}
-      >
-        {isRevokingOtherClients ? gt("Revoking…") : gt("Revoke others")}
-      </Button>
+      {pairOnly ? null : (
+        <>
+          <Button size="xs" variant="outline" onClick={() => openUseInAnotherApp(environmentId)}>
+            <PlugIcon className="size-3" />
+            <T>Use in another app (MCP)</T>
+          </Button>
+          <Button
+            size="xs"
+            variant="destructive-outline"
+            disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
+            onClick={() => void onRevokeOtherClients()}
+          >
+            {isRevokingOtherClients ? gt("Revoking…") : gt("Revoke others")}
+          </Button>
+        </>
+      )}
       {pairingDenial !== undefined ? (
         <ManagedControl reason={pairingDenial}>
           <Button size="xs" variant="default" disabled>
@@ -701,7 +704,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             render={
               <Button size="xs" variant="default">
                 <PlusIcon className="size-3" />
-                <T>Create link</T>
+                {pairOnly ? gt("Pair phone") : gt("Create link")}
               </Button>
             }
           />

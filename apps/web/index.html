@@ -19,6 +19,9 @@
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
         const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
+        // Mirrors the runtime's DEFAULT_THEME_PREFERENCE: a missing or
+        // unresolvable preference wears this theme and follows the OS.
+        const DEFAULT_THEME_ID = "cue";
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
@@ -52,6 +55,20 @@
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
+          cue: {
+            light: {
+              background: "oklch(0.919239 0.014083 88.688)",
+              foreground: "oklch(0.253876 0.015854 160.714)",
+              accent: "oklch(0.41873 0.059948 162.613)",
+              chrome: "oklch(0.919239 0.014083 88.688)",
+            },
+            dark: {
+              background: "oklch(0.186741 0 0)",
+              foreground: "oklch(0.970151 0 0)",
+              accent: "oklch(0.570912 0.210134 263.99)",
+              chrome: "oklch(0.186741 0 0)",
+            },
+          },
           "t3-chat": {
             light: {
               background: "oklch(0.982446 0.010114 325.653)",
@@ -138,6 +155,7 @@
           "ocean",
           "ember",
           "iris",
+          "cue",
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",
@@ -219,15 +237,44 @@
         };
 
         try {
-          const storedTheme = window.localStorage.getItem("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
+            "cue-light": "cue",
+            "cue-dark": "cue",
             "t3-chat-dark": "t3-chat",
             "t3-grove": "grove",
             "t3-ocean": "ocean",
             "t3-ember": "ember",
             "t3-iris": "iris",
           };
+          // Cue V1 kept a bare light/dark/system choice under its own
+          // key. Carry it over once as this theme in that appearance mode; the
+          // V1 key stays so V1 still reads it after a rollback.
+          try {
+            const cueV1Theme = window.localStorage.getItem("cue:theme");
+            if (
+              window.localStorage.getItem("t3code:theme") === null &&
+              (cueV1Theme === "light" ||
+                cueV1Theme === "dark" ||
+                cueV1Theme === "system")
+            ) {
+              window.localStorage.setItem("t3code:theme", DEFAULT_THEME_ID);
+              window.localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, cueV1Theme);
+            }
+          } catch {
+            // Without writable storage the default theme follows the OS.
+          }
+          const rawStoredTheme = window.localStorage.getItem("t3code:theme");
+          const rawThemeId =
+            rawStoredTheme === null ? "" : (LEGACY_THEME_IDS[rawStoredTheme] ?? rawStoredTheme);
+          const storedTheme =
+            rawStoredTheme === "light" ||
+            rawStoredTheme === "dark" ||
+            rawStoredTheme === "system" ||
+            BUILT_IN_THEME_MODES[rawThemeId] ||
+            findCustomTheme(rawThemeId)
+              ? rawStoredTheme
+              : DEFAULT_THEME_ID;
           const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
           const themeId =
             storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
@@ -262,7 +309,7 @@
               ? "system"
               : storedFollowSystem === "false"
                 ? preferenceMode
-                : theme === "system"
+                : theme === "system" || theme === DEFAULT_THEME_ID
                   ? "system"
                   : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides
@@ -379,14 +426,17 @@
           }
           setThemeColor(chromeColor);
         } catch {
+          // Mirror the runtime's storage-failure fallback: the default theme,
+          // following the OS.
           let prefersDark = true;
           try {
             prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           } catch {}
-          delete document.documentElement.dataset.themeId;
+          document.documentElement.dataset.themeId = DEFAULT_THEME_ID;
           delete document.documentElement.dataset.themeSelected;
           document.documentElement.classList.toggle("dark", prefersDark);
-          const fallbackColor = prefersDark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
+          const fallbackColor =
+            BUILT_IN_THEME_PALETTES[DEFAULT_THEME_ID][prefersDark ? "dark" : "light"].chrome;
           document.documentElement.style.backgroundColor = fallbackColor;
           setThemeColor(fallbackColor);
         }
@@ -690,13 +740,13 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
+    <title>Cue</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Cue splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Cue" />
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>

@@ -83,6 +83,7 @@ export type AddProjectCloneFlow =
 const ADD_PROJECT_REMOTE_PROVIDER_SOURCES: ReadonlyArray<SourceControlProviderKind> =
   sourceControlClients.definitions.map((definition) => definition.kind);
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function addProjectRemoteSourceLabel(
   source: AddProjectRemoteSource,
   resolve: MFunctionType = mFallback,
@@ -90,6 +91,7 @@ export function addProjectRemoteSourceLabel(
   return source === "url" ? resolve(msg("Git URL")) : sourceControlClients.get(source).pickerLabel;
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function addProjectRemoteSourcePathHint(
   source: AddProjectRemoteSource,
   resolve: MFunctionType = mFallback,
@@ -99,12 +101,18 @@ export function addProjectRemoteSourcePathHint(
     : sourceControlClients.get(source).repositoryPathHint;
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function addProjectRemoteSourceProvider(
   source: AddProjectRemoteSource,
 ): SourceControlProviderKind | null {
   return source === "url" ? null : source;
 }
 
+/**
+ * A clone source named in a route or link, or `url` for anything this client does not ship.
+ *
+ * @public Used by apps/mobile, which Cue keeps outside the pnpm workspace.
+ */
 export function parseAddProjectRemoteSource(
   value: string | null | undefined,
 ): AddProjectRemoteSource {
@@ -116,6 +124,7 @@ const REPOSITORY_SHORTHAND = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]
 /**
  * The clone URL of `owner/name` on the public host of the host a repository reads as before it
  * reports one. Null when that host has no public host.
+ * @public Used by apps/mobile, which Cue keeps outside the pnpm workspace.
  */
 export function defaultHostCloneUrl(repository: string): string | null {
   const definition = sourceControlClients.get(undefined);
@@ -373,6 +382,7 @@ export function getCloneDestinationForPickedFolder(input: {
   });
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function resolveAddProjectPath(
   input: {
     readonly rawPath: string;
@@ -416,6 +426,7 @@ export function findExistingAddProject(input: {
   );
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function buildProjectCreateCommand(input: {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;

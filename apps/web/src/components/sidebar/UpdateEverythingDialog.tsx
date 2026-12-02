@@ -24,7 +24,7 @@ import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.
 const isRunning = (status: string) =>
   status === "preparing" || status === "starting" || status === "running";
 
-const runningThreadCountAtom = Atom.family((environmentIds: string) =>
+export const runningThreadCountAtom = Atom.family((environmentIds: string) =>
   Atom.make((get) =>
     environmentIds
       .split("\n")
@@ -142,7 +142,8 @@ function UpdateEverythingDialogContent({
         <AlertDialogDescription>
           {version !== null ? (
             <>
-              T3 Code <span className="font-mono text-xs">{version}</span>
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name and version */}
+              Cue <span className="font-mono text-xs">{version}</span>
             </>
           ) : null}
           {version !== null && providerCount > 0 ? " · " : null}
@@ -176,7 +177,8 @@ function UpdateEverythingDialogContent({
               <span role="columnheader">
                 <T>Machine</T>
               </span>
-              <span role="columnheader">T3 Code</span>
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
+              <span role="columnheader">Cue</span>
               <span role="columnheader">
                 <T>Providers</T>
               </span>

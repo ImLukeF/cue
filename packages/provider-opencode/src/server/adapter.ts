@@ -6,6 +6,7 @@ import type {
   PermissionRuleset,
   QuestionRequest,
   Session as OpenCodeSession,
+  SessionStatus as OpenCodeSessionStatus,
   Todo as OpenCodeTodo,
   ToolPart,
 } from "@opencode-ai/sdk/v2";
@@ -22,6 +23,7 @@ import {
   type OrchestrationV2PlanStep,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderFailure,
+  type OrchestrationV2ProviderRetry,
   type OrchestrationV2ProviderRef,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
@@ -59,6 +61,8 @@ import * as Stream from "effect/Stream";
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
+import { resolveOpenCodeServedModel, type ServedModelCache } from "./automaticModels.ts";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
@@ -67,12 +71,19 @@ import {
 } from "@t3tools/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { currentFreeAgentSetupBlock } from "@t3tools/provider-core/server/freeAgentSetup";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import {
+  makeNativeProviderFailure,
+  makeProviderCrashFailure,
+  makeProviderFailure,
+  makeProviderRetryTurnItem,
+  usageLimitMessage,
+} from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -86,6 +97,7 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { openCodeCommandFailed, openCodeToolOutput, openCodeToolTurnItem } from "./toolItems.ts";
+import { openCodePermissionPrompt } from "./permissionPrompt.ts";
 
 export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");
 export const OPENCODE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(OPENCODE_PROVIDER);
@@ -295,8 +307,10 @@ interface ActiveOpenCodeTurn {
   readonly runId: ProviderAdapter.ProviderAdapterV2TurnInput["runId"] | null;
   readonly rootNodeId: ProviderAdapter.ProviderAdapterV2TurnInput["rootNodeId"];
   readonly appThread: OrchestrationV2AppThread;
-  readonly modelSelection: ModelSelection;
+  /** Cue: a free Zen model the server no longer serves is swapped when prompted. */
+  modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly turnInstructions?: string;
   readonly agentFeedback: AgentFeedbackMode;
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly providerThreadId: OrchestrationV2ProviderTurn["providerThreadId"];
@@ -306,6 +320,7 @@ interface ActiveOpenCodeTurn {
   readonly parts: Map<string, Exclude<OpenCodePart, ToolPart>>;
   readonly partIdsByMessage: Map<string, Set<string>>;
   readonly toolNamesByCallId: Map<string, string>;
+  readonly toolInputsByCallId: Map<string, unknown>;
   mcpServerNames?: ReadonlyArray<string>;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   nextItemOrdinal: number;
@@ -315,8 +330,18 @@ interface ActiveOpenCodeTurn {
   readonly priorWakePromptIds: Set<string>;
   priorWakeSettled: Deferred.Deferred<void> | null;
   interrupted: boolean;
+  /** The user declined a request whose rejection ends OpenCode's run, such as its doom-loop guard. */
+  stoppedByDecline: boolean;
   finalized: boolean;
   contextOverflow: OrchestrationV2ProviderFailure | null;
+  /** OpenCode is waiting to retry the model request. */
+  providerRetry: {
+    readonly retry: OrchestrationV2ProviderRetry;
+    readonly failure: OrchestrationV2ProviderFailure;
+    readonly startedAt: DateTime.Utc;
+  } | null;
+  /** Why the adapter stopped this turn instead of letting OpenCode retry. */
+  retryStop: OrchestrationV2ProviderFailure | null;
   planId: PlanId | null;
   admissionGeneration: number;
   admissionReconciliationGeneration: number | null;
@@ -468,6 +493,8 @@ interface PendingOpenCodeRequest {
   readonly requestKind: OpenCodePermissionRequestKind | "user_input";
   readonly createdAt: DateTime.Utc;
   readonly permission?: PermissionRequest;
+  /** The arguments of the tool call a permission asks about, when OpenCode named it. */
+  readonly toolInput?: unknown;
   readonly question?: QuestionRequest;
 }
 
@@ -650,25 +677,56 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
   "doom_loop",
 ] as const;
 
+const T3_MCP_SERVER_NAME = "t3-code";
+
+const OPENCODE_DECLINED_MESSAGE = "Continue without it, or ask the user how to proceed.";
+
+/**
+ * OpenAI-compatible APIs reject over 128 tools and the T3 MCP server has about 150, so
+ * OpenCode asks it to leave computer use, the browser and rare groups to `tool_search`
+ * (OpenCode re-lists on `tools/list_changed`). Models that never search keep the rest.
+ */
+export const openCodeT3McpHeaders = (authorizationHeader: string) => ({
+  Authorization: authorizationHeader,
+  [McpProviderSession.MCP_TOOL_EXPOSURE_HEADER]: "core",
+});
+
+export const OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS =
+  "Cue's MCP server leaves a few tool groups out of your tool list. Call `tool_search` to load them, then call them by name: search `computer` for the `computer_*` tools that see and control apps on this computer (computer use), `preview` for the `preview_*` browser you share with the user, or `issue`, `pull_request`, `ci`, `device`, `environment`, `theme`, `attachment`, `worktree` or `scheduled` for those tools. Every other Cue tool, such as `task_create` or `t3_thread_launch`, is already listed: call it directly. After Cue restarts, tools you loaded earlier are not listed until you search for them again: when a tool you used before is missing, search for its exact name instead of calling another tool.";
+
+function openCodeRequiresApproval(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+): boolean {
+  const rawApprovalPolicy = runtimePolicy.approvalPolicy;
+  const approvalPolicy = nonEmptyString(rawApprovalPolicy);
+  return approvalPolicy === undefined
+    ? (typeof rawApprovalPolicy === "object" && rawApprovalPolicy !== null) ||
+        runtimePolicy.runtimeMode !== "full-access"
+    : approvalPolicy !== "never";
+}
+
+/** Full access: nothing asks the user, so no OpenCode request should wait for one. */
+function openCodeAllowsEverything(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+): boolean {
+  const sandboxType = recordString(recordValue(runtimePolicy, "sandboxPolicy"), "type");
+  return (
+    !openCodeRequiresApproval(runtimePolicy) &&
+    (sandboxType === "externalSandbox" ||
+      sandboxType === "dangerFullAccess" ||
+      (sandboxType === undefined && runtimePolicy.runtimeMode === "full-access"))
+  );
+}
+
 /** OpenCode has no OS sandbox; permission rules must enforce non-interactive policies too. */
 export function openCodePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
   const sandboxPolicy = recordValue(runtimePolicy, "sandboxPolicy");
   const sandboxType = recordString(sandboxPolicy, "type");
-  const rawApprovalPolicy = runtimePolicy.approvalPolicy;
-  const approvalPolicy = nonEmptyString(rawApprovalPolicy);
-  const requiresApproval =
-    approvalPolicy === undefined
-      ? (typeof rawApprovalPolicy === "object" && rawApprovalPolicy !== null) ||
-        runtimePolicy.runtimeMode !== "full-access"
-      : approvalPolicy !== "never";
-  const externallySandboxed = sandboxType === "externalSandbox";
-  const dangerFullAccess = sandboxType === "dangerFullAccess";
-  const implicitFullAccess =
-    sandboxType === undefined && runtimePolicy.runtimeMode === "full-access";
+  const requiresApproval = openCodeRequiresApproval(runtimePolicy);
 
-  if (!requiresApproval && (externallySandboxed || dangerFullAccess || implicitFullAccess)) {
+  if (openCodeAllowsEverything(runtimePolicy)) {
     // Task children copy only external_directory and deny rules before their first tool call.
     return [
       { permission: "*", pattern: "*", action: "allow" },
@@ -937,11 +995,34 @@ function openCodeErrorMessage(event: Extract<OpenCodeEvent, { type: "session.err
   );
 }
 
+const sentence = (text: string) => {
+  const trimmed = text.trim();
+  return /[.!?]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
+function openCodeFreeLimitFailure(
+  status: Extract<OpenCodeSessionStatus, { type: "retry" }>,
+  resetAtMs: number | null,
+): OrchestrationV2ProviderFailure {
+  const link = status.action?.link?.trim();
+  return makeProviderFailure({
+    driver: OPENCODE_PROVIDER,
+    class: "usage_limit",
+    code: "free_tier_limit",
+    retryable: true,
+    resetAt: resetAtMs === null ? null : DateTime.formatIso(DateTime.makeUnsafe(resetAtMs)),
+    message: `OpenCode's free limit is reached. Switch to another provider to keep working now${link ? `, or upgrade at ${link}` : ""}.`,
+    detail: status.message,
+  });
+}
+
 function terminalStatusForError(
   event: Extract<OpenCodeEvent, { type: "session.error" }>,
   turn: ActiveOpenCodeTurn,
 ): TerminalTurnStatus {
-  return turn.interrupted || isMessageAbortedError(event) ? "interrupted" : "failed";
+  return turn.interrupted || turn.stoppedByDecline || isMessageAbortedError(event)
+    ? "interrupted"
+    : "failed";
 }
 
 // Events of one session's work; other events update adapter bookkeeping and are never held.
@@ -1096,17 +1177,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
-          hasT3Mcp,
+          hasT3Mcp && McpProviderSession.wantsOrchestrationInstructions(mcpSession),
           mcpSession?.capabilities?.has("device") === true,
         );
         if (hasT3Mcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
-              name: "t3-code",
+              name: T3_MCP_SERVER_NAME,
               config: {
                 type: "remote",
                 url: mcpSession.endpoint,
-                headers: { Authorization: mcpSession.authorizationHeader },
+                headers: openCodeT3McpHeaders(mcpSession.authorizationHeader),
                 oauth: false,
               },
             }),
@@ -1130,10 +1211,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         let nativeStreamFailure: OrchestrationV2ProviderFailure | null = null;
         const threads = new Map<string, OpenCodeThreadState>();
         const variantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+        const servedModels: ServedModelCache = new Map();
         const commandReceipts = new Map<string, Deferred.Deferred<void>>();
         const commandControllers = new Map<string, Set<AbortController>>();
         const pendingRequests = new Map<string, PendingOpenCodeRequest>();
         const pendingRequestsByNativeId = new Map<string, PendingOpenCodeRequest>();
+        const declineStoppedTurnIds = new Set<string>();
         const subagentsByNativeItemId = new Map<string, OpenCodeSubagentContext>();
         const subagentsByChildSessionId = new Map<string, OpenCodeSubagentContext>();
         const relatedSessionOwners = new Map<string, OpenCodeThreadState>();
@@ -1887,6 +1970,39 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           });
         });
 
+        const emitProviderRetry = (
+          turn: ActiveOpenCodeTurn,
+          retry: NonNullable<ActiveOpenCodeTurn["providerRetry"]>,
+          status: "running" | "completed" | "interrupted" | "cancelled",
+          updatedAt: DateTime.Utc,
+        ) =>
+          emitProviderEvent({
+            type: "turn_item.updated",
+            driver: OPENCODE_PROVIDER,
+            turnItem: makeProviderRetryTurnItem({
+              driver: OPENCODE_PROVIDER,
+              threadId: turn.threadId,
+              runId: turn.runId,
+              nodeId: turn.rootNodeId,
+              providerThreadId: turn.providerThreadId,
+              providerTurnId: turn.providerTurnId,
+              itemOrdinal: itemOrdinal(turn, `terminal-failure:${turn.providerTurnId}`),
+              failure: retry.failure,
+              retry: retry.retry,
+              status,
+              startedAt: retry.startedAt,
+              updatedAt,
+            }),
+          });
+
+        // OpenCode sends nothing when a retry goes through; busy again or new output marks it.
+        const settleProviderRetry = Effect.fnUntraced(function* (turn: ActiveOpenCodeTurn) {
+          const retry = turn.providerRetry;
+          if (retry === null || turn.finalized) return;
+          turn.providerRetry = null;
+          yield* emitProviderRetry(turn, retry, "completed", yield* DateTime.now);
+        });
+
         const emitTodo = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
@@ -2041,10 +2157,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             type: "approval_request",
             requestId: pending.requestId,
             requestKind: pending.requestKind === "user_input" ? "command" : pending.requestKind,
-            prompt:
-              permission.patterns.length === 0
-                ? permission.permission
-                : permission.patterns.join("\n"),
+            prompt: openCodePermissionPrompt(permission, pending.toolInput),
           };
         };
 
@@ -2065,12 +2178,16 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           });
           const nodeId = idAllocator.derive.approvalNode({ requestId });
           const turnItemId = idAllocator.derive.approvalTurnItem({ requestId });
+          const permissionCallId =
+            request.type === "permission" ? request.value.tool?.callID : undefined;
+          const permissionTurn =
+            permissionCallId === undefined
+              ? undefined
+              : threads.get(request.value.sessionID)?.activeTurn;
           const permissionToolName =
-            request.type === "permission" && request.value.tool !== undefined
-              ? threads
-                  .get(request.value.sessionID)
-                  ?.activeTurn?.toolNamesByCallId.get(request.value.tool.callID)
-              : undefined;
+            permissionCallId === undefined
+              ? undefined
+              : permissionTurn?.toolNamesByCallId.get(permissionCallId);
           const permissionRequestKind =
             request.type === "permission"
               ? openCodePermissionRequestKind(request.value.permission, permissionToolName)
@@ -2089,7 +2206,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             requestKind,
             createdAt: now,
             ...(request.type === "permission"
-              ? { permission: request.value }
+              ? {
+                  permission: request.value,
+                  ...(permissionCallId === undefined
+                    ? {}
+                    : { toolInput: permissionTurn?.toolInputsByCallId.get(permissionCallId) }),
+                }
               : { question: request.value }),
           };
           pendingRequests.set(String(requestId), pending);
@@ -2104,6 +2226,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             responseCapability: {
               type: "live",
               providerSessionId: inputProviderSessionId,
+              // A rejection's message reaches the model, except the doom-loop guard's, which ends the run.
+              ...(request.type === "permission" && request.value.permission !== "doom_loop"
+                ? { supportsFeedback: true }
+                : {}),
             },
             createdAt: now,
             resolvedAt: null,
@@ -2143,6 +2269,28 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             runtimeRequest,
           });
           yield* updateProviderSession("waiting", null);
+        });
+
+        // OpenCode can ask before the tool part carries its arguments, so a waiting approval
+        // gains them when they arrive.
+        const refreshPermissionPrompt = Effect.fnUntraced(function* (part: ToolPart) {
+          for (const pending of pendingRequests.values()) {
+            if (pending.permission?.tool?.callID !== part.callID) continue;
+            const updated = { ...pending, toolInput: part.state.input };
+            if (
+              openCodePermissionPrompt(pending.permission, pending.toolInput) ===
+              openCodePermissionPrompt(pending.permission, updated.toolInput)
+            )
+              continue;
+            pendingRequests.set(String(pending.requestId), updated);
+            pendingRequestsByNativeId.set(pending.nativeRequestId, updated);
+            const now = yield* DateTime.now;
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: OPENCODE_PROVIDER,
+              turnItem: runtimeRequestTurnItem(updated, "waiting", null, now),
+            });
+          }
         });
 
         const resolveRuntimeRequest = Effect.fnUntraced(function* (
@@ -2229,6 +2377,23 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           return undefined;
         });
 
+        // Full access sets `*: allow`, but OpenCode's doom-loop guard asks with only the agent's
+        // rules, so it still asks. "once": an "always" grant would reach every session of the server.
+        const answerWithoutAsking = (nativeRequestId: string) =>
+          sdkCall("permission.reply", { requestID: nativeRequestId, reply: "once" }, (signal) =>
+            client.permission.reply({ requestID: nativeRequestId, reply: "once" }, { signal }),
+          ).pipe(
+            Effect.timeout("10 seconds"),
+            Effect.as(true),
+            Effect.tap(() => Effect.sync(() => rememberSettledRequest(nativeRequestId))),
+            Effect.catch((cause) =>
+              Effect.logWarning("OpenCode request could not be answered for full access", {
+                nativeRequestId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+
         const routeRuntimeRequest = Effect.fnUntraced(function* (
           nativeRequestId: string,
           sessionId: string,
@@ -2247,6 +2412,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             const state = yield* resolveSessionOwner(sessionId);
             const owner = state === undefined ? undefined : topLevelRequestOwner(state);
             if (owner === undefined) return false;
+            if (
+              request.type === "permission" &&
+              openCodeAllowsEverything(owner.turn.runtimePolicy) &&
+              (yield* answerWithoutAsking(nativeRequestId))
+            ) {
+              return true;
+            }
             yield* emitRuntimeRequest(owner, nativeRequestId, request);
             return true;
           });
@@ -2286,6 +2458,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 terminal = { failure: turn.contextOverflow };
                 lastError = turn.contextOverflow.message;
               }
+              if (turn.retryStop !== null && nativeStreamFailure === null) {
+                status = "failed";
+                terminal = { failure: turn.retryStop };
+                lastError = turn.retryStop.message;
+              }
               turn.finalized = true;
               if (turn.priorWakeSettled !== null)
                 yield* Deferred.succeed(turn.priorWakeSettled, undefined);
@@ -2315,6 +2492,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   ),
                 ).pipe(Effect.exit);
               }
+              const providerRetry = turn.providerRetry;
+              if (providerRetry !== null && status !== "failed")
+                yield* emitProviderRetry(turn, providerRetry, status, completedAt);
               // OpenCode can save a submitted prompt after acknowledging Stop.
               const promptDropped = status === "interrupted" && turn.unsentRootPromptId !== null;
               yield* emitProviderTurn(state, turn, status, completedAt, promptDropped);
@@ -2373,10 +2553,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                       status,
                       failure:
                         terminal?.failure ??
-                        makeProviderFailure({
-                          message: sessionEntity.lastError ?? undefined,
-                          class: "provider_error",
+                        makeNativeProviderFailure({
+                          driver: OPENCODE_PROVIDER,
+                          text: sessionEntity.lastError,
                         }),
+                      ...(providerRetry === null
+                        ? {}
+                        : { retry: providerRetry.retry, retryStartedAt: providerRetry.startedAt }),
                       threadDisposition,
                     }
                   : {
@@ -2531,6 +2714,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             parts: new Map(),
             partIdsByMessage: new Map(),
             toolNamesByCallId: new Map(),
+            toolInputsByCallId: new Map(),
             providerTurn,
             nextItemOrdinal: 1,
             nativeUserMessageId: message.id,
@@ -2539,8 +2723,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             priorWakePromptIds: new Set(),
             priorWakeSettled: null,
             interrupted: false,
+            stoppedByDecline: false,
             finalized: false,
             contextOverflow: null,
+            providerRetry: null,
+            retryStop: null,
             planId: null,
             admissionGeneration: 0,
             admissionReconciliationGeneration: null,
@@ -2764,6 +2951,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           }
           if (part.type === "tool") {
             turn.toolNamesByCallId.set(part.callID, part.tool);
+            turn.toolInputsByCallId.set(part.callID, part.state.input);
+            yield* refreshPermissionPrompt(part);
           } else {
             turn.parts.set(part.id, part);
             const ids = turn.partIdsByMessage.get(part.messageID) ?? new Set<string>();
@@ -2773,9 +2962,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           switch (part.type) {
             case "text":
             case "reasoning":
+              yield* settleProviderRetry(turn);
               yield* emitTextPart(state, turn, part);
               return;
             case "tool":
+              yield* settleProviderRetry(turn);
               yield* emitToolPart(state, turn, part);
               return;
             default:
@@ -2908,6 +3099,56 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             clearIfCurrent: () => stopWake(state, wake),
             onRunEndedWithoutStarting: () => stopWake(state, wake),
           });
+
+        // OpenCode's retry state otherwise looks like a busy turn that never answers.
+        const handleRetryStatus = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          status: Extract<OpenCodeSessionStatus, { type: "retry" }>,
+        ) {
+          const turn = state.activeTurn;
+          if (turn === null || !turn.isRoot || turn.finalized || turn.interrupted) return;
+          const now = yield* DateTime.now;
+          const retryDelayMs = Math.max(0, Math.round(status.next - DateTime.toEpochMillis(now)));
+          if (status.action?.reason === "free_tier_limit") {
+            if (turn.retryStop !== null) return;
+            // OpenCode would retry hours later, so stop here and let the user choose what's next.
+            turn.retryStop = openCodeFreeLimitFailure(
+              status,
+              retryDelayMs > 0 ? status.next : null,
+            );
+            yield* runtimeSession
+              .interruptTurn({
+                providerThread: state.providerThread,
+                providerTurnId: turn.providerTurnId,
+              })
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("OpenCode could not stop a turn at its free limit", {
+                    cause,
+                  }).pipe(Effect.andThen(finalizeTurn(state, turn, "failed"))),
+                ),
+                Effect.forkIn(scope),
+              );
+            return;
+          }
+          turn.providerRetry = {
+            retry: {
+              attempt: Math.max(1, Math.trunc(status.attempt)),
+              maxAttempts: null,
+              retryDelayMs,
+            },
+            failure: makeProviderFailure({
+              driver: OPENCODE_PROVIDER,
+              class: "provider_error",
+              code: status.action?.reason ?? null,
+              retryable: true,
+              message: sentence(status.action?.message ?? status.message),
+              detail: status.message,
+            }),
+            startedAt: turn.providerRetry?.startedAt ?? now,
+          };
+          yield* emitProviderRetry(turn, turn.providerRetry, "running", now);
+        });
 
         // Callers hold eventPermit. A root user message with no T3 turn starts a wake; its work stays
         // held, with that of children no turn has claimed yet, until startTurn takes it.
@@ -3128,7 +3369,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               if (state.activeTurn?.admissionPending) {
                 state.activeTurn.admissionStatusSequence++;
               }
+              if (event.properties.status.type === "retry") {
+                yield* handleRetryStatus(state, event.properties.status);
+                return;
+              }
               if (event.properties.status.type === "busy") {
+                if (state.activeTurn !== null) yield* settleProviderRetry(state.activeTurn);
                 yield* updateProviderThread(state, { status: "active" });
                 return;
               }
@@ -3208,13 +3454,28 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                     );
               const error = event.properties.error;
               const usageLimit = error?.name === "APIError" && error.data.statusCode === 429;
-              const failure = makeProviderFailure({
-                message: openCodeErrorMessage(event),
-                code: error?.name ?? null,
-                class: usageLimit ? "usage_limit" : "provider_error",
-              });
+              const message = openCodeErrorMessage(event);
+              const failure = usageLimit
+                ? makeProviderFailure({
+                    driver: OPENCODE_PROVIDER,
+                    class: "usage_limit",
+                    code: error?.name ?? null,
+                    retryable: true,
+                    message: usageLimitMessage("OpenCode", message),
+                    detail: message,
+                  })
+                : makeNativeProviderFailure({
+                    driver: OPENCODE_PROVIDER,
+                    text: message,
+                    code: error?.name ?? null,
+                  });
+              // A run the user's decline ended stops like a Stop, not as an error.
+              const stoppedByDecline = states.some(
+                (state) => state.activeTurn?.stoppedByDecline === true,
+              );
               if (
                 !isMessageAbortedError(event) &&
+                !stoppedByDecline &&
                 (event.properties.sessionID === undefined ||
                   states.some((state) => state.parentSubagent === null))
               ) {
@@ -3270,17 +3531,19 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               const detail = Exit.isSuccess(exit)
                 ? "OpenCode event stream ended unexpectedly."
                 : OpenCodeRuntime.openCodeRuntimeErrorDetail(Cause.squash(exit.cause));
-              nativeStreamFailure = makeProviderFailure({
-                message: detail,
-                class: "transport_error",
+              const streamFailure = makeProviderCrashFailure({
+                driver: OPENCODE_PROVIDER,
+                reason: "it lost its connection to Cue",
+                detail,
               });
+              nativeStreamFailure = streamFailure;
               yield* updateProviderSession("error", detail);
               for (const state of threads.values()) {
                 // No continuation can admit a wake this stream will never finish.
                 state.wake = null;
                 if (state.activeTurn !== null)
                   yield* finalizeTurn(state, state.activeTurn, "failed", {
-                    failure: makeProviderFailure({ message: detail, class: "transport_error" }),
+                    failure: streamFailure,
                     threadDisposition: "broken",
                   });
                 yield* settleLaunchedSubagents(state.nativeSessionId, "failed");
@@ -3297,7 +3560,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               abortController.signal.aborted
                 ? Effect.void
                 : Effect.gen(function* () {
-                    const detail = `OpenCode server exited unexpectedly (${code}).`;
+                    const detail =
+                      code === null
+                        ? "OpenCode server stopped unexpectedly."
+                        : `OpenCode server exited unexpectedly (exit code ${code}).`;
                     nativeStreamFailure = makeProviderFailure({
                       message: detail,
                       class: "transport_error",
@@ -3307,14 +3573,18 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                       state.wake = null;
                       if (state.activeTurn !== null) {
                         yield* finalizeTurn(state, state.activeTurn, "failed", {
-                          failure: makeProviderFailure({
-                            message: detail,
-                            class: "transport_error",
+                          failure: makeProviderCrashFailure({
+                            driver: OPENCODE_PROVIDER,
+                            reason: code === null ? undefined : `exit code ${code}`,
+                            detail,
                           }),
                           threadDisposition: "broken",
                         });
                       }
                     }
+                    // The SDK's event stream retries a dead port forever. Ending the session
+                    // lets the next turn start a fresh server instead of reusing this one.
+                    yield* Queue.end(events);
                   }),
             ),
             Effect.forkIn(scope),
@@ -3521,12 +3791,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             ...(variant === undefined ? {} : { variant }),
             system: [
               orchestrationSystemPrompt,
+              hasT3Mcp ? OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS : undefined,
               buildRuntimeInstructions({
                 harness: "OpenCode",
                 model: turn.modelSelection.model,
                 agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
               }),
+              currentFreeAgentSetupBlock(turn.modelSelection.model),
+              turn.turnInstructions,
             ]
               .filter(Boolean)
               .join("\n\n"),
@@ -3554,16 +3827,31 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               }
               return send(requestSignal);
             };
-          const { variant, ...payloadWithoutVariant } = inputPayload;
+          const { variant, model: selectedModel, ...payloadWithoutModel } = inputPayload;
+          const model =
+            selectedModel &&
+            (yield* resolveOpenCodeServedModel(
+              client,
+              selectedModel,
+              servedModels,
+              abortController.signal,
+            ));
+          if (model !== selectedModel && model !== undefined) {
+            turn.modelSelection = {
+              ...turn.modelSelection,
+              model: `${model.providerID}/${model.modelID}`,
+            };
+          }
           const selectedVariant = yield* OpenCodeRuntime.resolveOpenCodeVariant(
             client,
-            inputPayload.model,
+            model,
             variant,
             abortController.signal,
             variantCache,
           );
           const payload = {
-            ...payloadWithoutVariant,
+            ...payloadWithoutModel,
+            ...(model === undefined ? {} : { model }),
             ...(selectedVariant === undefined ? {} : { variant: selectedVariant }),
           };
           const match = messageText.trim().match(/^\/(\S+)(?:\s+([\s\S]*))?$/);
@@ -3613,7 +3901,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               turn.admissionGeneration !== generation
                 ? Effect.void
                 : finalizeTurn(state, turn, "failed", {
-                    failure: makeProviderFailure({ cause, class: "provider_error" }),
+                    failure: makeProviderFailure({
+                      cause,
+                      class: "provider_error",
+                      driver: OPENCODE_PROVIDER,
+                    }),
                   }),
             ),
             Effect.ensuring(
@@ -3636,12 +3928,27 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 });
                 abortController.abort();
                 return finalizeTurn(state, turn, "failed", {
-                  failure: makeProviderFailure({ cause: error, class: "provider_error" }),
+                  failure: makeProviderFailure({
+                    cause: error,
+                    class: "provider_error",
+                    driver: OPENCODE_PROVIDER,
+                  }),
                 }).pipe(Effect.andThen(Effect.fail(error)));
               },
             }),
           );
         });
+
+        // Ending the session lets the next message start a fresh OpenCode server.
+        const endedSessionError = Effect.suspend(() =>
+          (closing ? Effect.void : Queue.end(events)).pipe(
+            Effect.andThen(
+              Effect.fail(
+                protocolError("OpenCode's server stopped; it starts again with your next message"),
+              ),
+            ),
+          ),
+        );
 
         const runtimeSession: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
           instanceId: options.instanceId,
@@ -3744,11 +4051,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           resumeTurn: (input) => runtimeSession.startTurn(ProviderAdapter.resumeTurnInput(input)),
           startTurn: Effect.fn("OpencodeAdapter.startTurn")(
             function* (turnInput) {
-              if (closing || nativeStreamFailure !== null) {
-                return yield* protocolError(
-                  "OpenCode event stream has ended; reconnect the provider session before starting another turn.",
-                );
-              }
+              if (closing || nativeStreamFailure !== null) return yield* endedSessionError;
               const sessionId = nativeThreadId(turnInput.providerThread);
               const state = threads.get(sessionId);
               if (state === undefined) {
@@ -3808,6 +4111,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 appThread: turnInput.appThread,
                 modelSelection: turnInput.modelSelection,
                 runtimePolicy: turnInput.runtimePolicy,
+                ...(turnInput.turnInstructions === undefined
+                  ? {}
+                  : { turnInstructions: turnInput.turnInstructions }),
                 agentFeedback: turnInput.agentFeedback ?? "off",
                 providerTurnId,
                 providerThreadId: turnInput.providerThread.id,
@@ -3818,6 +4124,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 parts: new Map(),
                 partIdsByMessage: new Map(),
                 toolNamesByCallId: new Map(),
+                toolInputsByCallId: new Map(),
                 providerTurn,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
                 nativeUserMessageId: null,
@@ -3826,8 +4133,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 priorWakePromptIds: new Set(),
                 priorWakeSettled: null,
                 interrupted: false,
+                stoppedByDecline: false,
                 finalized: false,
                 contextOverflow: null,
+                providerRetry: null,
+                retryStop: null,
                 planId: null,
                 admissionGeneration: state.nextAdmissionGeneration++,
                 admissionReconciliationGeneration: null,
@@ -3861,11 +4171,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   yield* eventPermit.withPermit(
                     Effect.gen(function* () {
                       // Do not yield before turn installation; EOF may otherwise finish scanning before registration.
-                      if (closing || nativeStreamFailure !== null) {
-                        return yield* protocolError(
-                          "OpenCode event stream has ended; reconnect the provider session before starting another turn.",
-                        );
-                      }
+                      if (closing || nativeStreamFailure !== null) return yield* endedSessionError;
                       if (state.activeTurn !== null) {
                         return yield* new ProviderAdapter.ProviderAdapterProtocolError({
                           driver: OPENCODE_PROVIDER,
@@ -3943,15 +4249,23 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 }
               }
               if (isCompaction) {
-                yield* sdkCall(
-                  "session.summarize",
-                  { sessionID: sessionId, ...parsedModel, auto: false },
-                  (signal) =>
-                    client.session.summarize(
-                      { sessionID: sessionId, ...parsedModel, auto: false },
-                      { signal: AbortSignal.any([signal, admissionAbortController!.signal]) },
-                    ),
+                yield* resolveOpenCodeServedModel(
+                  client,
+                  parsedModel,
+                  servedModels,
+                  admissionAbortController!.signal,
                 ).pipe(
+                  Effect.flatMap((model) =>
+                    sdkCall(
+                      "session.summarize",
+                      { sessionID: sessionId, ...model, auto: false },
+                      (signal) =>
+                        client.session.summarize(
+                          { sessionID: sessionId, ...model, auto: false },
+                          { signal: AbortSignal.any([signal, admissionAbortController!.signal]) },
+                        ),
+                    ),
+                  ),
                   Effect.tap(() =>
                     turn.interrupted ||
                     turn.finalized ||
@@ -3965,7 +4279,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   ),
                   Effect.tapError((cause) =>
                     finalizeTurn(state, turn, turn.interrupted ? "interrupted" : "failed", {
-                      failure: makeProviderFailure({ cause, class: "provider_error" }),
+                      failure: makeProviderFailure({
+                        cause,
+                        class: "provider_error",
+                        driver: OPENCODE_PROVIDER,
+                      }),
                     }),
                   ),
                   Effect.ensuring(Deferred.succeed(admissionSettled, undefined)),
@@ -3989,7 +4307,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   admissionAbortController!.signal.aborted
                     ? Effect.void
                     : finalizeTurn(state, turn, "failed", {
-                        failure: makeProviderFailure({ cause, class: "provider_error" }),
+                        failure: makeProviderFailure({
+                          cause,
+                          class: "provider_error",
+                          driver: OPENCODE_PROVIDER,
+                        }),
                       }),
                 ),
                 Effect.catch((cause) =>
@@ -4040,6 +4362,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           ),
           steerTurn: Effect.fn("OpencodeAdapter.steerTurn")(
             function* (steerInput) {
+              if (declineStoppedTurnIds.has(String(steerInput.providerTurnId))) {
+                return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
+                  driver: OPENCODE_PROVIDER,
+                  providerThreadId: steerInput.providerThread.id,
+                  providerTurnId: steerInput.providerTurnId,
+                });
+              }
               const sessionId = nativeThreadId(steerInput.providerThread);
               const state = threads.get(sessionId);
               const turn = state?.activeTurn;
@@ -4155,14 +4484,15 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             },
             (effect, steerInput) =>
               effect.pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderAdapter.ProviderAdapterSteerRunError({
-                      driver: OPENCODE_PROVIDER,
-                      providerThreadId: steerInput.providerThread.id,
-                      providerTurnId: steerInput.providerTurnId,
-                      cause,
-                    }),
+                Effect.mapError((cause) =>
+                  cause._tag === "ProviderAdapterSteerDeclinedError"
+                    ? cause
+                    : new ProviderAdapter.ProviderAdapterSteerRunError({
+                        driver: OPENCODE_PROVIDER,
+                        providerThreadId: steerInput.providerThread.id,
+                        providerTurnId: steerInput.providerTurnId,
+                        cause,
+                      }),
                 ),
               ),
           ),
@@ -4300,17 +4630,29 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 );
               }
               const reply = OpenCodeRuntime.toOpenCodePermissionReply(requestInput.decision);
-              yield* sdkCall(
-                "permission.reply",
-                { requestID: pending.nativeRequestId, reply },
-                (signal) =>
-                  client.permission.reply(
-                    {
-                      requestID: pending.nativeRequestId,
-                      reply,
-                    },
-                    { signal },
-                  ),
+              const stopsRun =
+                reply === "reject" &&
+                (requestInput.decision !== "decline" ||
+                  pending.permission?.permission === "doom_loop");
+              // With a message OpenCode fails only the tool call and the model keeps going.
+              const message = stopsRun
+                ? undefined
+                : reply === "reject"
+                  ? requestInput.feedback?.trim() || OPENCODE_DECLINED_MESSAGE
+                  : undefined;
+              // A redirect sent into a run that is stopping would be lost; it waits for the next run.
+              if (stopsRun && pending.nativeSessionId === pending.state.nativeSessionId) {
+                pending.turn.stoppedByDecline = true;
+                if (declineStoppedTurnIds.size >= 256) declineStoppedTurnIds.clear();
+                declineStoppedTurnIds.add(String(pending.turn.providerTurnId));
+              }
+              const body = {
+                requestID: pending.nativeRequestId,
+                reply,
+                ...(message === undefined ? {} : { message }),
+              };
+              yield* sdkCall("permission.reply", body, (signal) =>
+                client.permission.reply(body, { signal }),
               ).pipe(Effect.timeout("10 seconds"));
             },
             (effect, requestInput) =>

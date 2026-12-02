@@ -33,6 +33,8 @@ import {
   JUMP_HINT_SLOT_CLASS_NAME,
   JumpHintBadge,
 } from "./SidebarThreadRow";
+import { SidebarCompactDraftRow } from "../../sidebarThreadRow/SidebarCompactDraftRow";
+import { useSidebarThreadRowSurface } from "../../sidebarThreadRow/threadListSetting";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const EMPTY_COMPOSER_PARTS = {
@@ -283,6 +285,8 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
       ),
     ),
   );
+  // Cue: the compact list draws drafts as its rows, with no divider.
+  const compact = useSidebarThreadRowSurface() === "cue";
   const drafts = props.draftIds.flatMap((draftId) => {
     const session = draftThreadsByThreadKey[draftId];
     const composer =
@@ -298,6 +302,21 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     <>
       {drafts.map(({ composer, draftId, session }) => {
         const projectKey = `${session.environmentId}:${session.projectId}`;
+        if (compact && composer !== null) {
+          return (
+            <SidebarCompactDraftRow
+              key={draftId}
+              draftId={draftId}
+              session={session}
+              composer={composer}
+              project={props.projectByKey.get(projectKey) ?? null}
+              projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+              isActive={draftId === props.routeDraftId}
+              onNavigate={props.onNavigateToDraft}
+              onContextMenu={props.onDraftContextMenu}
+            />
+          );
+        }
         return (
           <SidebarDraftRow
             key={draftId}
@@ -314,11 +333,13 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
           />
         );
       })}
-      <li
-        aria-hidden
-        data-testid="sidebar-draft-divider"
-        className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
-      />
+      {compact ? null : (
+        <li
+          aria-hidden
+          data-testid="sidebar-draft-divider"
+          className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
+        />
+      )}
     </>
   );
 });

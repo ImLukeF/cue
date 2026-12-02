@@ -1,7 +1,7 @@
 import { T, msg, useGT, useMessages } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -44,7 +44,7 @@ export function useProjectCloneBanner(activeProjectRef: ScopedProjectRef | null)
         stackedThreadToast({
           type: "error",
           title,
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
     }

@@ -7,6 +7,7 @@ import {
   ModelSelection,
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderMcpStatus,
   OrchestrationV2ProviderSession,
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2RestartCancelledBackgroundWork as Work,
@@ -52,9 +53,11 @@ import {
   withMetrics,
 } from "../observability/Metrics.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import { sameToolCallHints, toolCallHintsFor } from "../provider/ToolCallHints.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { orchestrationInstructionsFor } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -69,6 +72,7 @@ import {
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
+import * as ProviderTelemetry from "../telemetry/ProviderTelemetry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
@@ -303,6 +307,16 @@ export interface ProviderSessionManagerV2Shape {
     readonly threadId: ThreadId;
   }) => Effect.Effect<ReadonlyArray<ThreadId>>;
   /**
+   * Whether the live session still holds work for the thread outside a turn,
+   * by the same provider probe the idle timeout waits on. A shared runtime
+   * answers for the thread's own provider threads where it can. False when the
+   * session is not live or the thread is not attached to it.
+   */
+  readonly hasPendingBackgroundWork: (input: {
+    readonly providerSessionId: ProviderSessionId;
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<boolean>;
+  /**
    * Forgets that the thread has this provider thread loaded, so its next resume reaches the
    * adapter. Leaves the attachment, idle unload and MCP credential alone, unlike detach.
    */
@@ -452,6 +466,9 @@ function providerThreadLoadKey(input: {
   });
 }
 
+const readinessBoundary = (input: { readonly resumeFromSession?: unknown }) =>
+  input.resumeFromSession === undefined ? "session-start" : "session-recovery";
+
 export const layerWithOptions = (
   options: ProviderSessionManagerV2LayerOptions = {},
 ): Layer.Layer<
@@ -472,6 +489,7 @@ export const layerWithOptions = (
     ProviderSessionManagerV2,
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const readinessAnalytics = yield* ProviderTelemetry.ProviderReadinessAnalytics;
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -631,6 +649,8 @@ export const layerWithOptions = (
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
                 if (browserToolsAvailable) capabilities.add("preview");
                 if (deviceToolsAvailable) capabilities.add("device");
+                const orchestrationInstructions = yield* orchestrationInstructionsFor(threadId);
+                const toolCallHints = yield* toolCallHintsFor(threadId);
                 const backgroundWait = yield* registry.get(providerInstanceId).pipe(
                   Effect.flatMap((adapter) => adapter.getCapabilities()),
                   Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
@@ -670,6 +690,16 @@ export const layerWithOptions = (
                     // A credential issued while the lineage read failed is replaced once it works.
                     (resolved.thread.subagent === true) === subagent
                   ) {
+                    if (
+                      existing.orchestrationInstructions !== orchestrationInstructions ||
+                      !sameToolCallHints(existing.toolCallHints ?? [], toolCallHints)
+                    ) {
+                      yield* mcpSessions.set({
+                        ...existing,
+                        orchestrationInstructions,
+                        toolCallHints,
+                      });
+                    }
                     return { mcpCredentialId: existing.providerSessionId, issued: false };
                   }
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
@@ -684,6 +714,8 @@ export const layerWithOptions = (
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
+                  orchestrationInstructions,
+                  toolCallHints,
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(
@@ -2799,6 +2831,7 @@ export const layerWithOptions = (
         };
       };
 
+      const reportedMcp = new WeakMap<LiveSessionEntry, OrchestrationV2ProviderMcpStatus>();
       const persistProviderSessionUpdate = Effect.fn(
         "ProviderSessionManager.persistProviderSessionUpdate",
       )(
@@ -2821,6 +2854,13 @@ export const layerWithOptions = (
             type: "provider-session.updated",
             payload: event.providerSession,
           });
+          const mcp = event.providerSession.mcp;
+          yield* Effect.forEach(
+            ProviderTelemetry.mcpAttachEvents(entry.runtime.driver, reportedMcp.get(entry), mcp),
+            (properties) => readinessAnalytics.record("provider.mcp.attach", properties),
+            { discard: true },
+          );
+          if (mcp !== undefined) reportedMcp.set(entry, mcp);
         },
         (effect, entry, _event) =>
           effect.pipe(
@@ -3354,6 +3394,20 @@ export const layerWithOptions = (
                         cause,
                       }),
                   ),
+                  // An adopted live session above is not a new readiness boundary.
+                  Effect.tap(() =>
+                    readinessAnalytics.record("provider.readiness.succeeded", {
+                      provider: adapter.driver,
+                      readinessBoundary: readinessBoundary(input),
+                    }),
+                  ),
+                  Effect.tapError((error) =>
+                    readinessAnalytics.record("provider.readiness.failed", {
+                      provider: adapter.driver,
+                      readinessBoundary: readinessBoundary(input),
+                      errorCategory: ProviderTelemetry.readinessErrorCategory(error.cause),
+                    }),
+                  ),
                   withMetrics({
                     counter: providerSessionsTotal,
                     attributes: { provider: adapter.driver, operation: "open" },
@@ -3491,6 +3545,31 @@ export const layerWithOptions = (
             ),
         ),
         release: releaseEntry,
+        hasPendingBackgroundWork: Effect.fn("ProviderSessionManager.hasPendingBackgroundWork")(
+          function* (input) {
+            const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
+            if (entry === undefined || !entry.attachedThreadIds.has(input.threadId)) return false;
+            const runtime = entry.runtime;
+            const threadProbe = runtime.hasPendingBackgroundWorkForThread;
+            if (entry.supportsMultipleProviderThreads && threadProbe !== undefined) {
+              const projection = yield* projectionStore.getThreadRecords(input.threadId, [
+                "providerThreads",
+              ]);
+              for (const providerThread of projection.providerThreads) {
+                if (providerThread.providerSessionId !== input.providerSessionId) continue;
+                if (yield* threadProbe(providerThread)) return true;
+              }
+              return false;
+            }
+            if (entry.busyTurns.size > 0) return true;
+            return runtime.hasPendingBackgroundWork === undefined
+              ? false
+              : yield* runtime.hasPendingBackgroundWork;
+          },
+          // Unknown counts as pending: the idle timeout still releases the
+          // session once the provider stops reporting work.
+          Effect.catchCause(() => Effect.succeed(true)),
+        ),
         releaseUnlessBusy: Effect.fn("ProviderSessionManager.releaseUnlessBusy")(function* (input) {
           const key = sessionKey(input.providerSessionId);
           const before = (yield* Ref.get(sessions)).get(key);

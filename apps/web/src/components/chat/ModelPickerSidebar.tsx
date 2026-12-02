@@ -25,6 +25,10 @@ function describeUnavailableInstance(
   if (entry.status === "ready" && entry.isAvailable) {
     return label;
   }
+  // Cue: the placeholder before the first status check.
+  if (entry.snapshot.statusPending === true) {
+    return resolve(msg("{label}: Checking…", { label }));
+  }
   const message = entry.snapshot.message?.trim();
   if (message) {
     return resolve(

@@ -18,6 +18,7 @@ import {
   RunAttemptId,
   RunId,
   MessageId,
+  EnvironmentId,
   ThreadId,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
@@ -196,6 +197,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     readonly exitCode?: Effect.Effect<number>;
     readonly options?: ReadonlyArray<ProviderOptionSelection>;
     readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
+    readonly external?: boolean;
     readonly attachments?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
   } = {},
 ) {
@@ -220,7 +222,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
         Effect.succeed({
           url: "http://test.invalid",
           version: "1.14.19",
-          external: turnSettings.exitCode === undefined,
+          external: turnSettings.external ?? turnSettings.exitCode === undefined,
           exitCode: turnSettings.exitCode ?? null,
         }),
       createOpenCodeSdkClient: () => client,
@@ -444,6 +446,128 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
+  const zenModel = (id: string, cost = 0, status?: "deprecated") => ({
+    id,
+    variants: {},
+    cost: { input: cost, output: cost },
+    ...(status === undefined ? {} : { status }),
+  });
+  it.effect.each([
+    [
+      "the next preferred free model",
+      "opencode/glm-5.3-flash-free",
+      [
+        zenModel("glm-5.3-flash-free", 0, "deprecated"),
+        zenModel("deepseek-v4.1-flash-free"),
+        zenModel("iceman-free"),
+      ],
+      "deepseek-v4.1-flash-free",
+    ],
+    [
+      "any live free model when no preferred one is left",
+      "opencode/glm-5.3-flash-free",
+      [
+        zenModel("minimax-m3.1-flash-free", 0, "deprecated"),
+        zenModel("big-pickle"),
+        zenModel("gpt-6", 5),
+        zenModel("iceman-free"),
+      ],
+      "iceman-free",
+    ],
+    [
+      "Zen's default when no free model is left, never a paid one",
+      "opencode/iceman-free",
+      [zenModel("big-pickle"), zenModel("gpt-6", 5)],
+      "big-pickle",
+    ],
+    ["a paid model the user picked as chosen", "opencode/gone", [zenModel("iceman-free")], "gone"],
+  ] as const)("prompts a missing selection as %s", ([, selected, models, sent]) =>
+    Effect.gen(function* () {
+      const suffix = `served-${sent.replaceAll(".", "-")}`;
+      const nativeEvents = asyncEventStream();
+      const inputs: Array<Record<string, unknown>> = [];
+      const harness = yield* makeOpenCodeRuntimeHarness(
+        suffix,
+        suffix,
+        {
+          event: {
+            subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
+              options.signal?.addEventListener("abort", () => nativeEvents.close(), { once: true });
+              return { stream: nativeEvents.stream };
+            },
+          },
+          provider: {
+            list: async () => ({
+              data: {
+                all: [
+                  {
+                    id: "opencode",
+                    models: Object.fromEntries(models.map((model) => [model.id, model])),
+                  },
+                ],
+                default: { opencode: "big-pickle" },
+              },
+            }),
+          },
+          session: {
+            create: async () => ({ data: { id: suffix, time: { created: 1, updated: 1 } } }),
+            promptAsync: async (input: Record<string, unknown>) => {
+              inputs.push(input);
+              return { data: true };
+            },
+          },
+        },
+        {},
+        { model: selected, options: [{ id: "variant", value: "medium" }] },
+      );
+      yield* harness.startTurn();
+      assert.deepEqual(inputs[0]?.model, { providerID: "opencode", modelID: sent });
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("compacts a missing free selection with its stand-in", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const summarizeCalls: Array<Record<string, unknown>> = [];
+      const harness = yield* makeOpenCodeRuntimeHarness(
+        "served-compact",
+        "served-compact",
+        {
+          event: {
+            subscribe: async (_input: unknown, options: { signal?: AbortSignal }) => {
+              options.signal?.addEventListener("abort", () => nativeEvents.close(), { once: true });
+              return { stream: nativeEvents.stream };
+            },
+          },
+          provider: {
+            list: async () => ({
+              data: {
+                all: [{ id: "opencode", models: { "iceman-free": zenModel("iceman-free") } }],
+                default: { opencode: "big-pickle" },
+              },
+            }),
+          },
+          session: {
+            create: async () => ({
+              data: { id: "served-compact", time: { created: 1, updated: 1 } },
+            }),
+            summarize: async (input: Record<string, unknown>) => {
+              summarizeCalls.push(input);
+              return { data: true };
+            },
+          },
+        },
+        {},
+        { model: "opencode/glm-5.3-flash-free" },
+      );
+      yield* harness.startTurn("/compact");
+      assert.deepEqual(
+        summarizeCalls.map(({ providerID, modelID }) => `${providerID}/${modelID}`),
+        ["opencode/iceman-free"],
+      );
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
   it.effect("reuses successful model variants for the session and retries failed inventories", () =>
     Effect.gen(function* () {
       const sessionId = "variant-cache";
@@ -663,8 +787,10 @@ describe("OpenCodeAdapterV2", () => {
       const events = yield* Fiber.join(received);
       const session = events.findLast((event) => event.type === "provider_session.updated");
       const terminal = events.findLast((event) => event.type === "turn.terminal");
-      assert.strictEqual(session?.providerSession.lastError, sample.expected);
-      assert.strictEqual(terminal?.failure?.message, sample.expected);
+      // Cue wraps the provider's words in its plain-language sentence.
+      const expected = `OpenCode reported an error: ${sample.expected.replace(/^./u, (first) => first.toLowerCase()).replace(/\.$/u, "")}. Send the message again.`;
+      assert.strictEqual(session?.providerSession.lastError, expected);
+      assert.strictEqual(terminal?.failure?.message, expected);
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
@@ -707,6 +833,201 @@ describe("OpenCodeAdapterV2", () => {
       );
       assert.equal(terminal?.status, "failed");
       assert.equal(terminal?.failure?.class, "usage_limit");
+    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect.each(["busy", "output"] as const)(
+    "shows OpenCode's retry while it waits, and settles it on the next %s",
+    (recovery) =>
+      Effect.gen(function* () {
+        const nativeEvents = asyncEventStream();
+        let promptId = "";
+        const harness = yield* makeOpenCodeRuntimeHarness("retry", "root", {
+          event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+          session: {
+            create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+            promptAsync: async (input: { messageID: string }) => {
+              promptId = input.messageID;
+              return { data: true };
+            },
+            abort: async () => ({ data: true }),
+            children: async () => ({ data: [] }),
+          },
+        });
+        yield* harness.startTurn();
+        const received = yield* harness.runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const push = (event: unknown) => Effect.promise(() => nativeEvents.push(event));
+        yield* push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: { id: promptId, role: "user", time: { created: 1 } },
+          },
+        });
+        yield* push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "busy" } },
+        });
+        yield* push({
+          type: "session.status",
+          properties: {
+            sessionID: "root",
+            status: {
+              type: "retry",
+              attempt: 2,
+              message: "Provider is overloaded",
+              next: now + 4_000,
+            },
+          },
+        });
+        if (recovery === "busy")
+          yield* push({
+            type: "session.status",
+            properties: { sessionID: "root", status: { type: "busy" } },
+          });
+        const answer = {
+          id: "msg_answer",
+          sessionID: "root",
+          role: "assistant",
+          parentID: promptId,
+          time: { created: 2 },
+        };
+        yield* push({ type: "message.updated", properties: { sessionID: "root", info: answer } });
+        yield* push({
+          type: "message.part.updated",
+          properties: {
+            sessionID: "root",
+            part: {
+              id: "prt_answer",
+              sessionID: "root",
+              messageID: "msg_answer",
+              type: "text",
+              text: "Recovered answer",
+              time: { start: 2 },
+            },
+          },
+        });
+        yield* push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: { ...answer, time: { created: 2, completed: 3 } },
+          },
+        });
+        yield* push({
+          type: "session.status",
+          properties: { sessionID: "root", status: { type: "idle" } },
+        });
+
+        const events = Array.from(yield* Fiber.join(received));
+        const retries = events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "error"
+            ? [event.turnItem]
+            : [],
+        );
+        assert.deepEqual(
+          retries.map((item) => item.status),
+          ["running", "completed"],
+        );
+        // The row settles once OpenCode works again, not when the turn ends.
+        const settledAt = events.findIndex(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "error" &&
+            event.turnItem.status === "completed",
+        );
+        const answeredAt = events.findIndex(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+        );
+        assert.isAbove(answeredAt, -1);
+        assert.isBelow(settledAt, answeredAt);
+        assert.deepEqual(retries[0]?.retry, { attempt: 2, maxAttempts: null, retryDelayMs: 4_000 });
+        assert.equal(retries[0]?.failure.message, "Provider is overloaded.");
+        assert.equal(events.find((event) => event.type === "turn.terminal")?.status, "completed");
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("ends the turn with a usage limit when OpenCode's free limit is reached", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const aborted: string[] = [];
+      let promptId = "";
+      const harness = yield* makeOpenCodeRuntimeHarness("free-limit", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async (input: { messageID: string }) => {
+            promptId = input.messageID;
+            return { data: true };
+          },
+          abort: async (input: { sessionID: string }) => {
+            aborted.push(input.sessionID);
+            await nativeEvents.push({
+              type: "session.status",
+              properties: { sessionID: "root", status: { type: "idle" } },
+            });
+            return { data: true };
+          },
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      const received = yield* harness.runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      const next = DateTime.toEpochMillis(yield* DateTime.now) + 10 * 60 * 60 * 1_000;
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.updated",
+          properties: {
+            sessionID: "root",
+            info: { id: promptId, role: "user", time: { created: 1 } },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.status",
+          properties: {
+            sessionID: "root",
+            status: {
+              type: "retry",
+              attempt: 1,
+              message: "Free usage exceeded, subscribe to Go",
+              action: {
+                reason: "free_tier_limit",
+                provider: "opencode",
+                title: "Free limit reached",
+                message: "Subscribe to OpenCode Go to keep going.",
+                label: "Subscribe",
+                link: "https://opencode.ai/go",
+              },
+              next,
+            },
+          },
+        }),
+      );
+
+      const terminal = Array.from(yield* Fiber.join(received)).find(
+        (event) => event.type === "turn.terminal",
+      );
+      // OpenCode would otherwise retry hours later, unasked.
+      assert.deepEqual(aborted, ["root"]);
+      assert.equal(terminal?.status, "failed");
+      assert.equal(terminal?.failure?.class, "usage_limit");
+      assert.equal(terminal?.failure?.resetAt, DateTime.formatIso(DateTime.makeUnsafe(next)));
+      assert.equal(
+        terminal?.failure?.message,
+        "OpenCode's free limit is reached. Switch to another provider to keep working now, or upgrade at https://opencode.ai/go.",
+      );
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
@@ -1322,6 +1643,296 @@ describe("OpenCodeAdapterV2", () => {
       });
       assert.deepInclude(delivered, { answers: [["Tea", "Water"]] });
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect.each(["full-access", "approval-required"] as const)(
+    "answers OpenCode's doom-loop ask, which skips session rules, only when approvals are off (%s)",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        const nativeEvents = asyncEventStream();
+        const replies: Array<unknown> = [];
+        const bothReplied = promiseGate<void>();
+        const harness = yield* makeOpenCodeRuntimeHarness(`doom-loop-${runtimeMode}`, "root", {
+          event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+          session: {
+            create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+            get: async (input: { sessionID: string }) => ({
+              data: { id: input.sessionID, parentID: "root" },
+            }),
+            update: async () => ({ data: { id: "root" } }),
+            promptAsync: async () => ({ data: true }),
+            abort: async () => ({ data: true }),
+            children: async () => ({ data: [] }),
+          },
+          permission: {
+            reply: async (input: unknown) => {
+              if (replies.push(input) === 2) bothReplied.resolve();
+              return { data: true };
+            },
+          },
+        });
+        yield* harness.startTurn(
+          "hello",
+          undefined,
+          runtimePolicy(runtimeMode, { cwd: "/workspace" }),
+        );
+        const surfaced = yield* harness.runtime.events.pipe(
+          Stream.filter((event) => event.type === "runtime_request.updated"),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Effect.promise(() =>
+          nativeEvents.push({
+            type: "permission.asked",
+            properties: {
+              id: "per_doom",
+              sessionID: "root",
+              permission: "doom_loop",
+              patterns: ["t3-code_task_status"],
+              always: ["t3-code_task_status"],
+              metadata: {},
+            },
+          }),
+        );
+        if (runtimeMode === "full-access") {
+          // A task child's ask belongs to the root turn's policy.
+          yield* Effect.promise(() =>
+            nativeEvents.push({
+              type: "permission.asked",
+              properties: {
+                id: "per_child_doom",
+                sessionID: "ses_child",
+                permission: "doom_loop",
+                patterns: ["read"],
+                always: ["read"],
+                metadata: {},
+              },
+            }),
+          );
+        }
+        yield* Effect.promise(() =>
+          nativeEvents.push({
+            type: "question.asked",
+            properties: {
+              id: "question",
+              sessionID: "root",
+              questions: [{ header: "Next", question: "Next?", options: [] }],
+            },
+          }),
+        );
+        const [request] = yield* Fiber.join(surfaced);
+        if (request?.type !== "runtime_request.updated") throw new Error("Request missing");
+        if (runtimeMode === "full-access") {
+          yield* Effect.promise(() => bothReplied.promise);
+          // Once, not always: OpenCode keeps "always" grants for every session of the server.
+          assert.deepEqual(replies, [
+            { requestID: "per_doom", reply: "once" },
+            { requestID: "per_child_doom", reply: "once" },
+          ]);
+          assert.equal(request.runtimeRequest.kind, "user_input", "the guard never surfaces");
+          return;
+        }
+        // Supervised keeps the guard: a person is there to approve another identical call.
+        assert.equal(request.runtimeRequest.kind, "command");
+      }).pipe(
+        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.scoped,
+      ),
+  );
+
+  const DECLINED = "Continue without it, or ask the user how to proceed.";
+  it.effect.each([
+    ["decline", "Use rg instead", false, [{ reply: "reject", message: "Use rg instead" }]],
+    ["decline", undefined, false, [{ reply: "reject", message: DECLINED }]],
+    ["cancel", undefined, false, [{ reply: "reject" }]],
+    // OpenCode's reject also drops the session's other pending asks; only the target is answered.
+    ["decline", "Use rg instead", true, [{ reply: "reject", message: "Use rg instead" }]],
+    ["decline", undefined, true, [{ reply: "reject", message: DECLINED }]],
+    ["cancel", undefined, true, [{ reply: "reject" }]],
+  ] as const)(
+    "a %s with feedback %s (pending sibling: %s) reaches the model as OpenCode's rejection message",
+    ([decision, feedback, sibling, expected]) =>
+      Effect.gen(function* () {
+        const nativeEvents = asyncEventStream();
+        const replies: Array<unknown> = [];
+        const pendingAsks = new Set<string>();
+        const harness = yield* makeOpenCodeRuntimeHarness(
+          `decline-${decision}-${feedback === undefined ? "plain" : "feedback"}-${sibling}`,
+          "root",
+          {
+            event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+            session: {
+              create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+              update: async () => ({ data: { id: "root" } }),
+              promptAsync: async () => ({ data: true }),
+              abort: async () => ({ data: true }),
+              children: async () => ({ data: [] }),
+            },
+            permission: {
+              // Like OpenCode 1.x: an unknown id is NotFound, and a reject drops every pending ask
+              // of the session.
+              reply: async (input: { requestID: string; reply: string }) => {
+                if (!pendingAsks.has(input.requestID)) {
+                  throw new Error(`PermissionNotFoundError: ${input.requestID}`);
+                }
+                replies.push(input);
+                if (input.reply === "reject") pendingAsks.clear();
+                else pendingAsks.delete(input.requestID);
+                return { data: true };
+              },
+            },
+          },
+        );
+        yield* harness.startTurn(
+          "hello",
+          undefined,
+          runtimePolicy("approval-required", { cwd: "/workspace" }),
+        );
+        const surfaced = yield* harness.runtime.events.pipe(
+          Stream.filter((event) => event.type === "runtime_request.updated"),
+          Stream.take(sibling ? 2 : 1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        const ask = (id: string, command: string) =>
+          Effect.promise(() => {
+            pendingAsks.add(id);
+            return nativeEvents.push({
+              type: "permission.asked",
+              properties: {
+                id,
+                sessionID: "root",
+                permission: "bash",
+                patterns: [command],
+                always: ["rm *"],
+                metadata: {},
+              },
+            });
+          });
+        yield* ask("per_bash", "rm -rf build");
+        if (sibling) yield* ask("per_sibling", "rm -rf dist");
+        const [request] = yield* Fiber.join(surfaced);
+        if (request?.type !== "runtime_request.updated") throw new Error("Approval missing");
+        assert.deepInclude(request.runtimeRequest.responseCapability, {
+          type: "live",
+          supportsFeedback: true,
+        });
+        yield* harness.runtime.respondToRuntimeRequest({
+          requestId: request.runtimeRequest.id,
+          decision,
+          ...(feedback === undefined ? {} : { feedback }),
+        });
+        assert.deepEqual(
+          replies,
+          expected.map((reply) => ({ requestID: "per_bash", ...reply })),
+        );
+      }).pipe(
+        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.scoped,
+      ),
+  );
+
+  it.effect("a declined doom-loop guard stops the run and leaves a redirect for the next run", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const replies: Array<unknown> = [];
+      const prompts: Array<unknown> = [];
+      const harness = yield* makeOpenCodeRuntimeHarness("doom-loop-decline", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          update: async () => ({ data: { id: "root" } }),
+          promptAsync: async (input: unknown) => {
+            prompts.push(input);
+            return { data: true };
+          },
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+        permission: {
+          reply: async (input: unknown) => {
+            replies.push(input);
+            return { data: true };
+          },
+        },
+      });
+      yield* harness.startTurn(
+        "hello",
+        undefined,
+        runtimePolicy("approval-required", { cwd: "/workspace" }),
+      );
+      const surfaced = yield* harness.runtime.events.pipe(
+        Stream.filter((event) => event.type === "runtime_request.updated"),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "permission.asked",
+          properties: {
+            id: "per_doom",
+            sessionID: "root",
+            permission: "doom_loop",
+            patterns: ["t3-code_task_status"],
+            always: ["t3-code_task_status"],
+            metadata: {},
+          },
+        }),
+      );
+      const [request] = yield* Fiber.join(surfaced);
+      if (request?.type !== "runtime_request.updated") throw new Error("Approval missing");
+      // OpenCode ends the run on any doom-loop rejection, so a message there never reaches the model.
+      assert.notProperty(request.runtimeRequest.responseCapability, "supportsFeedback");
+      yield* harness.runtime.respondToRuntimeRequest({
+        requestId: request.runtimeRequest.id,
+        decision: "decline",
+      });
+      assert.deepEqual(replies, [{ requestID: "per_doom", reply: "reject" }]);
+      const providerTurnId = request.runtimeRequest.providerTurnId;
+      if (providerTurnId === null) throw new Error("Approval has no turn");
+      const steer = yield* harness.runtime
+        .steerTurn({
+          threadId: harness.threadId,
+          runId: harness.runId,
+          providerThread: harness.providerThread,
+          providerTurnId,
+          message: {
+            messageId: MessageId.make("message-opencode-redirect"),
+            text: "Stop polling and write the report",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+        })
+        .pipe(Effect.flip);
+      assert.equal(steer._tag, "ProviderAdapterSteerDeclinedError");
+      assert.equal(prompts.length, 1, "the redirect is not sent into the stopping run");
+      const terminal = yield* harness.runtime.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "session.error",
+          properties: {
+            sessionID: "root",
+            error: {
+              name: "UnknownError",
+              data: { message: "The user rejected permission to use this specific tool call." },
+            },
+          },
+        }),
+      );
+      const [ended] = yield* Fiber.join(terminal);
+      assert.deepInclude(ended, { status: "interrupted", failure: null });
+    }).pipe(
+      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.scoped,
+    ),
   );
 
   it.effect(
@@ -2387,7 +2998,21 @@ describe("OpenCodeAdapterV2", () => {
             Stream.take(1),
             Stream.runDrain,
           );
-          yield* TestClock.adjust(0);
+          // The session ends, so the next turn opens a fresh OpenCode server.
+          const ended = yield* harness.runtime.events.pipe(
+            Stream.runDrain,
+            Effect.as(true),
+            Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }),
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust("1 second");
+          assert.isTrue(yield* Fiber.join(ended), "the session's events end with the server");
+          const restart = yield* harness.startTurn("again").pipe(Effect.flip);
+          assert.instanceOf(restart.cause, ProviderAdapter.ProviderAdapterProtocolError);
+          assert.equal(
+            restart.cause.detail,
+            "OpenCode's server stopped; it starts again with your next message",
+          );
           assert.isFalse(yield* harness.runtime.hasPendingBackgroundWork!);
           yield* offers[0]!.onRunEndedWithoutStarting!();
           assert.deepEqual(aborted, [], "failed-session callbacks cannot abort a replacement");
@@ -2737,6 +3362,157 @@ describe("OpenCodeAdapterV2", () => {
         const dispatched = yield* offer.dispatchIfCurrent(Effect.succeed("run"));
         assert.isTrue(Option.isNone(dispatched), "an ended or taken wake must not start a run");
       }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+  );
+
+  it.effect("an MCP tool approval names the tool and its arguments, not the wildcard", () =>
+    Effect.gen(function* () {
+      const nativeEvents = asyncEventStream();
+      const harness = yield* makeOpenCodeRuntimeHarness("mcp-approval", "root", {
+        event: { subscribe: async () => ({ stream: nativeEvents.stream }) },
+        session: {
+          create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+          promptAsync: async () => ({ data: true }),
+          abort: async () => ({ data: true }),
+          children: async () => ({ data: [] }),
+        },
+      });
+      yield* harness.startTurn();
+      const received = yield* harness.runtime.events.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "approval_request",
+        ),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.part.updated",
+          properties: {
+            sessionID: "root",
+            part: {
+              id: "mcp-part",
+              sessionID: "root",
+              messageID: "assistant",
+              type: "tool",
+              callID: "mcp-call",
+              tool: "t3-code_task_get",
+              state: {
+                status: "pending",
+                input: {},
+                raw: "",
+              },
+            },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "permission.asked",
+          properties: {
+            id: "request",
+            sessionID: "root",
+            permission: "t3-code_task_get",
+            patterns: ["*"],
+            always: ["*"],
+            metadata: {},
+            tool: { messageID: "assistant", callID: "mcp-call" },
+          },
+        }),
+      );
+      yield* Effect.promise(() =>
+        nativeEvents.push({
+          type: "message.part.updated",
+          properties: {
+            sessionID: "root",
+            part: {
+              id: "mcp-part",
+              sessionID: "root",
+              messageID: "assistant",
+              type: "tool",
+              callID: "mcp-call",
+              tool: "t3-code_task_get",
+              state: {
+                status: "running",
+                input: { id: "task-1" },
+                title: "task_get",
+                metadata: {},
+                time: { start: 1 },
+              },
+            },
+          },
+        }),
+      );
+      const [asked, refreshed] = yield* Fiber.join(received);
+      const prompt = (event: typeof asked) =>
+        event?.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+          ? event.turnItem.prompt
+          : undefined;
+      // OpenCode asks before the part carries its arguments; the waiting card gains them.
+      assert.strictEqual(prompt(asked), "t3-code_task_get");
+      assert.strictEqual(prompt(refreshed), "t3-code_task_get\nid: task-1");
+    }).pipe(
+      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.scoped,
+    ),
+  );
+
+  it.effect.each([true, false])(
+    "sends the orchestration block in the system prompt only when wanted (%s)",
+    (orchestrationInstructions) =>
+      Effect.gen(function* () {
+        const suffix = `orchestration-${orchestrationInstructions}`;
+        const threadId = ThreadId.make(`thread-opencode-${suffix}`);
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* mcpSessions.set({
+          environmentId: EnvironmentId.make("environment-opencode"),
+          threadId,
+          providerSessionId: `mcp-session-${suffix}`,
+          providerInstanceId: ProviderInstanceId.make(`opencode-${suffix}`),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-opencode-token",
+          browserToolsAvailable: true,
+          orchestrationInstructions,
+        });
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const prompted = promiseGate<{ readonly system?: string }>();
+        let mcpAdded = false;
+        const harness = yield* makeOpenCodeRuntimeHarness(
+          suffix,
+          "root",
+          {
+            event: { subscribe: async () => ({ stream: asyncEventStream().stream }) },
+            mcp: {
+              add: async () => {
+                mcpAdded = true;
+                return { data: {} };
+              },
+            },
+            session: {
+              create: async () => ({ data: { id: "root", time: { created: 1, updated: 1 } } }),
+              promptAsync: async (input: { readonly system?: string }) => {
+                prompted.resolve(input);
+                return { data: true };
+              },
+              abort: async () => ({ data: true }),
+              children: async () => ({ data: [] }),
+            },
+          },
+          {},
+          { external: false },
+        );
+        yield* harness.startTurn();
+        const { system } = yield* Effect.promise(() => prompted.promise);
+
+        assert.isTrue(mcpAdded);
+        assert.include(system ?? "", "<runtime_info>");
+        if (orchestrationInstructions) assert.include(system ?? "", "Cue orchestration");
+        else assert.notInclude(system ?? "", "Cue orchestration");
+      }).pipe(
+        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.scoped,
+      ),
   );
 
   // OpenCode 1.18.32 background tasks complete at launch; children stay busy after root settlement.

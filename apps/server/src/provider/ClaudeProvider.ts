@@ -698,7 +698,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Claude is disabled in T3 Code settings.",
+        message: "Claude is disabled in Cue settings.",
       },
     });
   }
@@ -731,8 +731,8 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         status: "error",
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
-          ? "Claude Agent CLI (`claude`) was not found on PATH."
-          : "Failed to execute Claude Agent CLI health check.",
+          ? "Claude Code isn't installed on this computer, or Cue can't find it. Install it, or set its path in Settings."
+          : "Claude Code is installed but couldn't be started. Reinstall or update it, then refresh.",
       },
     });
   }
@@ -749,7 +749,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         status: "error",
         auth: { status: "unknown" },
         message:
-          "Claude Agent CLI is installed but failed to run. Timed out while running command.",
+          "Claude Code is installed but didn't respond in time. Open a terminal and run `claude --version` to see what's wrong, then refresh.",
       },
     });
   }
@@ -772,7 +772,8 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: parsedVersion,
         status: "error",
         auth: { status: "unknown" },
-        message: "Claude Agent CLI is installed but failed to run.",
+        message:
+          "Claude Code is installed but didn't respond. Open a terminal and run `claude --version` to see what's wrong, then refresh.",
       },
     });
   }
@@ -818,11 +819,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: parsedVersion,
         status: "warning",
         auth: { status: "unknown" },
-        message: probeFailure
-          ? Cause.isTimeoutError(probeFailure)
-            ? `Timed out after ${resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1_000}s while checking Claude account status.`
-            : "Claude Agent CLI failed while checking account status."
-          : "Could not verify Claude authentication status from initialization result.",
+        message:
+          probeFailure && Cause.isTimeoutError(probeFailure)
+            ? `Checking whether Claude Code is signed in took over ${resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, resolvedEnvironment) / 1_000}s. It may still work.`
+            : "Couldn't check whether Claude Code is signed in. It may still work.",
       },
     });
   }
@@ -852,7 +852,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         auth: { status: "unauthenticated" },
         message:
           configDir === undefined
-            ? "Claude Code is not authenticated. Run `claude auth login` and try again."
+            ? "Claude Code isn't signed in. Sign in from Settings → Providers → Connect your agents, or run `claude auth login` in a terminal."
             : claudeSignedOutMessage({ configDir, cwd: path.resolve(cwd ?? ".") }),
       },
     });
@@ -939,7 +939,7 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Claude is disabled in T3 Code settings.",
+          message: "Claude is disabled in Cue settings.",
         },
       });
     }
@@ -949,6 +949,7 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
       enabled: true,
       checkedAt,
       models,
+      statusPending: true,
       probe: {
         installed: false,
         version: null,

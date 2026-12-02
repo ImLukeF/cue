@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useGT } from "gt-react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_CODE_FONT_SIZE,
@@ -12,7 +13,6 @@ import {
   MIN_TERMINAL_FONT_SIZE,
 } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { isMacPlatform } from "../../lib/utils";
@@ -43,6 +43,7 @@ import {
   revealSettingsSearchTarget,
   useSearchableSetting,
 } from "./settingsSearch";
+import { isProductFeatureShown } from "../../product/productFlags";
 
 let fontDefaultFamilies: { readonly sans: string | null; readonly code: string | null } | undefined;
 
@@ -291,7 +292,7 @@ function FontSettingsGroup() {
       <InterfaceFontRow />
       <PromptFontRow />
       <CodeFontRow />
-      <TerminalFontRow />
+      {isProductFeatureShown("terminalSurface") ? <TerminalFontRow /> : null}
     </>
   );
 }
@@ -331,22 +332,28 @@ function SimpleFontRows() {
       <CodeFontRow
         title={gt("Monospace font")}
         resetLabel={gt("Reset monospace font to default")}
-        description={gt("Code blocks, diffs, file previews, and the terminal.")}
+        description={
+          isProductFeatureShown("terminalSurface")
+            ? gt("Code blocks, diffs, file previews, and the terminal.")
+            : gt("Code blocks, diffs, and file previews.")
+        }
         preview={
           <>
             <CodeFontPreview />
-            <TerminalFontPreview
-              family={resolveTerminalFontPreference({
-                advanced: false,
-                code: settings.fontFamilyCode,
-                terminal: settings.fontFamilyTerminal,
-              })}
-              size={resolveTerminalFontSizePreference({
-                advanced: false,
-                code: settings.fontSizeCode,
-                terminal: settings.fontSizeTerminal,
-              })}
-            />
+            {isProductFeatureShown("terminalSurface") ? (
+              <TerminalFontPreview
+                family={resolveTerminalFontPreference({
+                  advanced: false,
+                  code: settings.fontFamilyCode,
+                  terminal: settings.fontFamilyTerminal,
+                })}
+                size={resolveTerminalFontSizePreference({
+                  advanced: false,
+                  code: settings.fontSizeCode,
+                  terminal: settings.fontSizeTerminal,
+                })}
+              />
+            ) : null}
           </>
         }
       />

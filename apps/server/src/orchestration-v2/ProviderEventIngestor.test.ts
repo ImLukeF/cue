@@ -28,6 +28,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as TestClock from "effect/testing/TestClock";
 import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -41,6 +42,7 @@ import * as Tracer from "effect/Tracer";
 
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as EventSink from "./EventSink.ts";
@@ -51,6 +53,7 @@ import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -163,7 +166,7 @@ const makeSharedWorktree = Effect.gen(function* () {
     "-m",
     "initial",
   ]);
-  yield* command(repo, ["worktree", "add", "-b", "t3/abcd1234", worktreePath]);
+  yield* command(repo, ["worktree", "add", "-b", "cue/abcd1234", worktreePath]);
   return { repo, worktreePath, command };
 });
 const modelSelection = {
@@ -447,6 +450,253 @@ it.effect("records accepted billed turn usage once without billing the context w
       context: input.analyticsContext,
     });
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerAnalytics))));
+});
+
+const unfinishedTurnHarness = (recorded: Array<Readonly<Record<string, unknown>>>) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const threadEvent = yield* threadCreatedEvent(now);
+    yield* eventSink.write({ events: [threadEvent] });
+    const providerSessionId = yield* idAllocator.allocate.providerSession({
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+    });
+    const providerThreadId = idAllocator.derive.providerThread({
+      driver: CODEX_DRIVER,
+      nativeThreadId: "unfinished-thread",
+    });
+    const base = {
+      providerSessionId,
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+    };
+    const turnId = (name: string) =>
+      idAllocator.derive.providerTurn({ driver: CODEX_DRIVER, nativeTurnId: name });
+    // Each turn of one provider thread has its own ordinal.
+    let nextOrdinal = 1;
+    const turnUpdated = (name: string, status: "failed" | "interrupted") =>
+      ingestor.ingestNormalized({
+        ...base,
+        event: {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          providerTurn: {
+            id: turnId(name),
+            providerThreadId,
+            nodeId: NodeId.make(`node:${name}`),
+            runAttemptId: null,
+            nativeTurnRef: null,
+            ordinal: nextOrdinal++,
+            status,
+            startedAt: now,
+            completedAt: now,
+          },
+        },
+      });
+    const failed = (name: string, ordinal: number) =>
+      ingestor.ingestNormalized({
+        ...base,
+        event: {
+          type: "turn.terminal",
+          driver: CODEX_DRIVER,
+          providerThreadId,
+          providerTurnId: turnId(name),
+          runOrdinal: 1,
+          failureItemOrdinal: ordinal,
+          status: "failed",
+          failure: makeProviderFailure({
+            message: "You've hit your usage limit.",
+            class: "usage_limit",
+            retryable: false,
+          }),
+          threadDisposition: "reusable",
+        },
+      });
+    const interrupted = (name: string) =>
+      ingestor.ingestNormalized({
+        ...base,
+        event: {
+          type: "turn.terminal",
+          driver: CODEX_DRIVER,
+          providerThreadId,
+          providerTurnId: turnId(name),
+          runOrdinal: 1,
+          status: "interrupted",
+          failure: null,
+          threadDisposition: "reusable",
+        },
+      });
+    return { turnUpdated, failed, interrupted, recorded };
+  });
+
+const layerRecordingAnalytics = (recorded: Array<Readonly<Record<string, unknown>>>) =>
+  Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
+    runStarted: () => Effect.void,
+    turnCompleted: (report) =>
+      Effect.sync(() => {
+        recorded.push(ProviderUsageAnalytics.providerTurnProperties(report, () => undefined));
+      }),
+    runSettled: () => Effect.void,
+  });
+
+it.effect("reports why a failed or interrupted turn ended, in either event order", () => {
+  const recorded: Array<Readonly<Record<string, unknown>>> = [];
+  return Effect.gen(function* () {
+    const turns = yield* unfinishedTurnHarness(recorded);
+
+    yield* turns.turnUpdated("failed-turn", "failed");
+    assert.isEmpty(recorded);
+    yield* turns.failed("failed-turn", 201);
+    // The terminal can also come first, as when a run ends before the turn update.
+    yield* turns.interrupted("interrupted-turn");
+    yield* turns.turnUpdated("interrupted-turn", "interrupted");
+
+    assert.deepEqual(
+      recorded.map(({ terminalStatus, failureClass, retryable }) => ({
+        terminalStatus,
+        failureClass,
+        retryable,
+      })),
+      [
+        { terminalStatus: "failed", failureClass: "usage_limit", retryable: false },
+        { terminalStatus: "interrupted", failureClass: "interrupted", retryable: true },
+      ],
+    );
+    // Failure text never leaves the server.
+    assert.isFalse(JSON.stringify(recorded).includes("usage limit."));
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerRecordingAnalytics(recorded)))));
+});
+
+it.effect("still reports a failed turn whose terminal never arrives", () => {
+  const recorded: Array<Readonly<Record<string, unknown>>> = [];
+  return Effect.gen(function* () {
+    const turns = yield* unfinishedTurnHarness(recorded);
+
+    yield* turns.turnUpdated("orphan-turn", "failed");
+    assert.isEmpty(recorded);
+    yield* TestClock.adjust("30 seconds");
+
+    assert.lengthOf(recorded, 1);
+    assert.equal(recorded[0]?.terminalStatus, "failed");
+    assert.notProperty(recorded[0], "failureClass");
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerRecordingAnalytics(recorded)))));
+});
+
+it.effect("times a turn's first model output and claims the first completed turn", () => {
+  const events: Array<{ readonly event: string; readonly properties: unknown }> = [];
+  const layerAnalyticsService = Layer.mock(AnalyticsService.AnalyticsService)({
+    enabled: true,
+    sessionId: undefined,
+    record: (event, properties) => Effect.sync(() => void events.push({ event, properties })),
+    recordMilestone: (event, properties) =>
+      Effect.sync(() => void events.push({ event, properties })),
+  });
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const threadEvent = yield* threadCreatedEvent(now);
+    yield* eventSink.write({ events: [threadEvent] });
+    const providerSessionId = yield* idAllocator.allocate.providerSession({
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+    });
+    const providerThreadId = idAllocator.derive.providerThread({
+      driver: CODEX_DRIVER,
+      nativeThreadId: "ttft-thread",
+    });
+    const providerTurnId = idAllocator.derive.providerTurn({
+      driver: CODEX_DRIVER,
+      nativeTurnId: "ttft-turn",
+    });
+    const at = (ms: number) => DateTime.makeUnsafe(DateTime.toEpochMillis(now) + ms);
+    const base = {
+      providerSessionId,
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+    };
+    const providerTurn = {
+      id: providerTurnId,
+      providerThreadId,
+      nodeId: NodeId.make("node:ttft-turn"),
+      runAttemptId: null,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "running" as const,
+      startedAt: now,
+      completedAt: null,
+    };
+    const item = (ordinal: number, startedAtMs: number) =>
+      ({
+        id: TurnItemId.make(`item:ttft:${ordinal}`),
+        threadId: threadEvent.threadId,
+        runId: null,
+        nodeId: providerTurn.nodeId,
+        providerThreadId,
+        providerTurnId,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "running",
+        title: null,
+        startedAt: at(startedAtMs),
+        completedAt: null,
+        updatedAt: at(startedAtMs),
+        type: "assistant_message",
+        messageId: MessageId.make(`message:ttft:${ordinal}`),
+        text: "Hello",
+        streaming: true,
+      }) satisfies OrchestrationV2TurnItem;
+    yield* ingestor.ingestNormalized({
+      ...base,
+      event: { type: "provider_turn.updated", driver: CODEX_DRIVER, providerTurn },
+    });
+    yield* ingestor.ingestNormalized({
+      ...base,
+      event: { type: "turn_item.updated", driver: CODEX_DRIVER, turnItem: item(1, 850) },
+    });
+    // A later item, or the same one streaming on, does not move the first output.
+    yield* ingestor.ingestNormalized({
+      ...base,
+      event: { type: "turn_item.updated", driver: CODEX_DRIVER, turnItem: item(2, 1_500) },
+    });
+    yield* ingestor.ingestNormalized({
+      ...base,
+      event: {
+        type: "provider_turn.updated",
+        driver: CODEX_DRIVER,
+        providerTurn: { ...providerTurn, status: "completed", completedAt: at(2_000) },
+      },
+    });
+
+    assert.deepEqual(
+      events.map(({ event }) => event),
+      ["provider.turn.completed", "app.first_turn_completed"],
+    );
+    assert.include(events[0]?.properties as object, { ttftMs: 850, durationMs: 2_000 });
+    assert.deepEqual(events[1]?.properties, { provider: CODEX_DRIVER });
+  }).pipe(
+    Effect.provide(
+      layerTest.pipe(
+        Layer.provide(
+          ProviderUsageAnalytics.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layerAnalyticsService,
+                Layer.mock(ProviderRegistry.ProviderRegistry)({
+                  getProviders: Effect.succeed([]),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 });
 
 it.effect(
@@ -1979,17 +2229,17 @@ layer("ProviderEventIngestorV2", (it) => {
   );
 
   it.effect.each([
-    { parentMoved: false, failure: null, temporaryBranch: "t3/abcd1234" },
-    { parentMoved: true, failure: null, temporaryBranch: "t3/abcd1234" },
-    { parentMoved: false, failure: "write", temporaryBranch: "t3/abcd1234" },
-    { parentMoved: false, failure: "git", temporaryBranch: "t3/abcd1234" },
+    { parentMoved: false, failure: null, temporaryBranch: "cue/abcd1234" },
+    { parentMoved: true, failure: null, temporaryBranch: "cue/abcd1234" },
+    { parentMoved: false, failure: "write", temporaryBranch: "cue/abcd1234" },
+    { parentMoved: false, failure: "git", temporaryBranch: "cue/abcd1234" },
     { parentMoved: false, failure: null, temporaryBranch: "my-prefix/abcd1234" },
   ])(
     "rechecks a pending native child's branch after the rename scan: %j",
     ({ parentMoved, failure, temporaryBranch }) =>
       Effect.gen(function* () {
         const { worktreePath, command } = yield* makeSharedWorktree;
-        if (temporaryBranch !== "t3/abcd1234")
+        if (temporaryBranch !== "cue/abcd1234")
           yield* command(worktreePath, ["branch", "-m", temporaryBranch]);
         const git = yield* GitVcsDriver.GitVcsDriver;
         const now = yield* DateTime.now;
@@ -2121,7 +2371,7 @@ layer("ProviderEventIngestorV2", (it) => {
       Effect.gen(function* () {
         const { worktreePath, command } = yield* makeSharedWorktree;
         const git = yield* GitVcsDriver.GitVcsDriver;
-        const branch = scenario === "explicit" ? "child-feature" : "t3/abcd1234";
+        const branch = scenario === "explicit" ? "child-feature" : "cue/abcd1234";
         if (scenario === "explicit") yield* command(worktreePath, ["branch", "-m", branch]);
         if (scenario === "detached") yield* command(worktreePath, ["checkout", "--detach"]);
         const now = yield* DateTime.now;

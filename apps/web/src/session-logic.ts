@@ -27,6 +27,8 @@ import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
+  providerSignInFromToolItem,
+  type ProviderSignInSurface,
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
@@ -50,6 +52,7 @@ import {
   type SessionPhase,
   type TurnDiffSummary,
 } from "./types";
+import { isProductFeatureShown } from "./product/productFlags";
 import { m, type MessageResolver } from "./i18n/messages";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
@@ -59,6 +62,7 @@ export {
   workEntryDisplayIndicatesToolFailure,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
+import { nodesKeepTimelineAttempts } from "./timelineAttemptNodes";
 
 export type WorkLogToolLifecycleStatus =
   | "idle"
@@ -142,6 +146,15 @@ export type TimelineEntry = (
       readonly itemId: TurnItemId;
       readonly revision: string;
       readonly mcpApp: McpAppReference;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "provider-sign-in";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      /** The thread whose agent called `provider_sign_in`, which owns its terminal. */
+      readonly sourceThreadId: ThreadId;
+      readonly surface: ProviderSignInSurface;
     }
   | {
       readonly id: string;
@@ -312,45 +325,32 @@ export function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
   resolve: MessageResolver = m,
 ): { readonly label: string; readonly detail: string } {
+  // The server titles failures after the provider ("Codex usage limit reached").
+  const title =
+    item.title?.trim() ||
+    (item.failure.class === "usage_limit"
+      ? resolve(msg("Usage limit reached"))
+      : resolve(msg("Agent stopped with an error")));
   if (item.retry === undefined) {
-    return {
-      label:
-        item.failure.class === "usage_limit"
-          ? resolve(msg("Usage limit reached"))
-          : item.title?.trim() || resolve(msg("Provider error")),
-      detail: item.failure.message,
-    };
+    return { label: title, detail: item.failure.message };
   }
   const progress =
     item.retry.maxAttempts === null
-      ? `${item.retry.attempt}`
-      : `${item.retry.attempt}/${item.retry.maxAttempts}`;
-  const counts = { progress, attempt: item.retry.attempt };
+      ? resolve(msg("attempt {attempt}", { attempt: item.retry.attempt }))
+      : resolve(
+          msg("attempt {attempt} of {maxAttempts}", {
+            attempt: item.retry.attempt,
+            maxAttempts: item.retry.maxAttempts,
+          }),
+        );
   const label =
     item.status === "running"
-      ? resolve(msg("Retrying provider ({progress})", { progress }))
+      ? resolve(msg("Retrying ({progress})", { progress }))
       : item.status === "completed"
-        ? resolve(
-            msg(
-              "{attempt, plural, one {Provider recovered ({progress} retries)} other {Provider recovered ({progress} retries)}}",
-            ),
-            counts,
-          )
+        ? resolve(msg("Recovered after retrying ({progress})", { progress }))
         : item.status === "failed"
-          ? item.failure.class === "usage_limit"
-            ? resolve(
-                msg(
-                  "{attempt, plural, one {Usage limit reached after {progress} retries} other {Usage limit reached after {progress} retries}}",
-                ),
-                counts,
-              )
-            : resolve(
-                msg(
-                  "{attempt, plural, one {Provider error after {progress} retries} other {Provider error after {progress} retries}}",
-                ),
-                counts,
-              )
-          : resolve(msg("Provider retry stopped ({progress})", { progress }));
+          ? resolve(msg("{title} after retrying ({progress})", { title, progress }))
+          : resolve(msg("Stopped retrying ({progress})", { progress }));
   const retryDelay =
     item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
       ? item.retry.retryDelayMs < 1_000
@@ -744,7 +744,10 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       ...attemptMetadata,
     });
 
-    const mcpApp = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
+    const mcpApp =
+      isProductFeatureShown("mcpApps") && item.type === "dynamic_tool"
+        ? mcpAppFromToolItem(item)
+        : undefined;
     if (mcpApp !== undefined) {
       entries.push({
         id: `mcp-app:${item.id}`,
@@ -755,6 +758,22 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         itemId: row.sourceItemId,
         revision: turnItemDetailRevision(item),
         mcpApp,
+        ...attemptMetadata,
+      });
+    }
+
+    const signIn =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? providerSignInFromToolItem(item)
+        : undefined;
+    if (signIn !== undefined) {
+      entries.push({
+        id: `provider-sign-in:${item.id}`,
+        kind: "provider-sign-in",
+        createdAt,
+        runId: item.runId,
+        sourceThreadId: row.sourceThreadId,
+        surface: signIn,
         ...attemptMetadata,
       });
     }
@@ -974,7 +993,7 @@ function reuseTimelineEntries(
     !shallow(input.anchoredMessages, before.anchoredMessages) ||
     !shallow(input.attachmentUrlById, before.attachmentUrlById) ||
     !shallow(input.attempts, before.attempts) ||
-    !shallow(input.nodes, before.nodes) ||
+    !nodesKeepTimelineAttempts(input.nodes, before.nodes, before.visibleTurnItems) ||
     !samePlanStatuses(input.plans, before.plans) ||
     input.resolve !== before.resolve
   ) {

@@ -4,9 +4,12 @@ import { EnvironmentId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
+import { BlankWorkspacePage } from "../components/BlankWorkspacePage";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useClientSettings } from "../hooks/useSettings";
+import { newThreadStartsWithoutProject } from "../sidebarProjects/SidebarThreadsSection";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
@@ -41,8 +44,14 @@ function WelcomeRouteView() {
   const isWelcomeRoute = useLocation({ select: (location) => location.pathname === "/welcome" });
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
+  // Home opens a chat without a project here (see the index route), so the
+  // hero behind setup would only flash before it.
+  const startsWithoutProject = newThreadStartsWithoutProject(
+    useClientSettings((settings) => settings.boringSidebarEnabled),
+  );
+  const background = startsWithoutProject ? <BlankWorkspacePage /> : <NoProjectsHero />;
   if (waitingForCatalog) return null;
-  if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
+  if (environmentId === null || !isWelcomeRoute || dismissed) return background;
   return (
     <WelcomePage
       key={environmentId}

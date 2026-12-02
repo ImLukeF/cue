@@ -30,6 +30,7 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
@@ -41,9 +42,17 @@ import {
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
+import {
+  settledEnvironmentIdsAtom,
+  type WorkspaceDelivery,
+  workspaceDeliveryAtom,
+  workspaceKnownAtom,
+  workspaceSettledAtom,
+} from "./workspace";
 import { m } from "../i18n/messages";
 
 const EMPTY_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
+const EMPTY_THREAD_STRUCTURES: ReadonlyArray<EnvironmentThreadStructure> = Object.freeze([]);
 const EMPTY_VISIBLE_TURN_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = Object.freeze([]);
 
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
@@ -136,6 +145,22 @@ export function useAllEnvironmentShellsBootstrapped(): boolean {
   return useAtomValue(allEnvironmentShellsBootstrappedAtom);
 }
 
+export function useWorkspaceKnown(): boolean {
+  return useAtomValue(workspaceKnownAtom);
+}
+
+export function useWorkspaceSettled(): boolean {
+  return useAtomValue(workspaceSettledAtom);
+}
+
+export function useSettledEnvironmentIds(): ReadonlySet<EnvironmentId> {
+  return useAtomValue(settledEnvironmentIdsAtom);
+}
+
+export function useWorkspaceDelivery(): WorkspaceDelivery {
+  return useAtomValue(workspaceDeliveryAtom);
+}
+
 export function useAllEnvironmentProjectSnapshotsReady(): boolean {
   return useAtomValue(allEnvironmentProjectSnapshotsReadyAtom);
 }
@@ -192,6 +217,72 @@ export function useQuietThreadProjection(
   return useAtomValue(
     ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.quietThreadAtom(ref),
   );
+}
+
+function isActiveThreadStatus(status: string | null | undefined): boolean {
+  return (
+    status === "preparing" ||
+    status === "starting" ||
+    status === "running" ||
+    status === "queued" ||
+    status === "waiting"
+  );
+}
+
+let previousActiveSubagentParentProjections: ReadonlyArray<EnvironmentThreadStructure> =
+  EMPTY_THREAD_STRUCTURES;
+// Provider-native subagents have no Orchestrator runs, and active app-owned subagents get
+// their live progress/prompt detail from their active parent's quiet thread projection.
+const activeSubagentParentProjectionsAtom = Atom.make((get) => {
+  const shells = get(environmentThreadShells.quietThreadShellsAtom);
+  const subagentParentKeys = new Set<string>();
+  for (const shell of shells) {
+    if (shell.archivedAt !== null || shell.lineage.parentThreadId === null) continue;
+    const isSubagent =
+      shell.lineage.relationshipToParent === "subagent" || shell.delegatedFrom !== null;
+    if (!isSubagent) continue;
+    const childStatus =
+      shell.source.activityRunStatus ?? shell.runtime?.status ?? shell.latestRun?.status;
+    if (
+      shell.latestRun === null ||
+      isActiveThreadStatus(childStatus) ||
+      backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks)
+    ) {
+      subagentParentKeys.add(
+        threadKey({ environmentId: shell.environmentId, threadId: shell.lineage.parentThreadId }),
+      );
+    }
+  }
+  if (subagentParentKeys.size === 0) {
+    previousActiveSubagentParentProjections = EMPTY_THREAD_STRUCTURES;
+    return EMPTY_THREAD_STRUCTURES;
+  }
+  const next: EnvironmentThreadStructure[] = [];
+  for (const shell of shells) {
+    if (shell.archivedAt !== null) continue;
+    const key = threadKey({ environmentId: shell.environmentId, threadId: shell.id });
+    if (!subagentParentKeys.has(key)) continue;
+    const status = shell.source.activityRunStatus ?? shell.runtime?.status ?? shell.source.status;
+    const isParentActive =
+      isActiveThreadStatus(status) || backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks);
+    if (!isParentActive) continue;
+    const detail = get(
+      environmentThreadDetails.quietThreadAtom({
+        environmentId: shell.environmentId,
+        threadId: shell.id,
+      }),
+    );
+    if (detail !== null) next.push(detail);
+  }
+  if (arrayElementsEqual(previousActiveSubagentParentProjections, next)) {
+    return previousActiveSubagentParentProjections;
+  }
+  previousActiveSubagentParentProjections = next;
+  return next;
+}).pipe(Atom.withLabel("web-active-subagent-parent-projections"));
+
+export function useActiveSubagentParentProjections(): ReadonlyArray<EnvironmentThreadStructure> {
+  return useAtomValue(activeSubagentParentProjectionsAtom);
 }
 
 /** The detail's live visit mark, which the thread structure leaves out. */
@@ -400,6 +491,11 @@ export function readEnvironmentThreadRefs(
 
 export function readThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
+}
+
+/** Unarchived threads a thread list may show (no tagged, delegated or sidebar-hidden ones). */
+export function readNavigationThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
+  return appAtomRegistry.get(environmentThreadShells.navigationThreadShellsAtom);
 }
 
 export function readDelegatedUnderParent(): ReadonlySet<string> {

@@ -30,9 +30,14 @@ import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
 
+// An open panel already takes room beside chat, so a floating preview would cover what's left.
+const rightPanelOpen = (threadRef: ScopedThreadRef) =>
+  useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)]?.isOpen === true;
+
 /**
- * Shows browsers an agent or another client revealed for a thread: floating
- * over chat, or focusing an existing panel tab when the reveal is forced.
+ * Shows browsers an agent or another client revealed for a thread: as a tab when
+ * its right panel is open, otherwise floating over chat. A forced reveal focuses
+ * an existing panel tab.
  */
 export function revealServerTabs(
   threadRef: ScopedThreadRef,
@@ -48,8 +53,11 @@ export function revealServerTabs(
       .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.find(
         (surface) => surface.kind === "preview" && surface.resourceId === session.tabId,
       );
-    if (surface && force) {
+    const panelOpen = rightPanelOpen(threadRef);
+    if (surface && (force || panelOpen)) {
       useRightPanelStore.getState().revealSurface(threadRef, surface.id);
+    } else if (!surface && panelOpen) {
+      useRightPanelStore.getState().revealBrowser(threadRef, session.tabId);
     } else if (!surface) {
       usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
     }
@@ -144,10 +152,9 @@ function hasLiveSession(
 }
 
 /**
- * A device the agent opens floats over its thread's chat, or becomes a panel tab
- * when floating previews are off; sheet layouts get neither. A session without a
- * device summary yet stays out of the baseline so a later snapshot opens it.
- * Floating devices whose session ended close here.
+ * A device the agent opens becomes a panel tab when its thread's panel is open or
+ * floating is off, else floats; sheet layouts get neither. Sessions without a device
+ * summary stay out of the baseline; floating devices whose session ended close here.
  */
 export function applyDeviceSnapshot(
   environmentId: EnvironmentId,
@@ -182,8 +189,13 @@ export function applyDeviceSnapshot(
       platform: device.platform,
       name: device.name,
     };
-    if (options.autoShowFloatingPreview) {
+    const panelOpen = rightPanelOpen(threadRef);
+    if (options.autoShowFloatingPreview && !panelOpen) {
       usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "device", ...target });
+      continue;
+    }
+    if (panelOpen) {
+      useRightPanelStore.getState().openDevice(threadRef, target, true);
       continue;
     }
     const existing = useRightPanelStore

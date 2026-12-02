@@ -245,15 +245,15 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "Create\nCreating\nCreated\nT3 threads",
     {
       detail: msg(
-        "{status, select, inProgress {Creating T3 threads} completed {Created T3 threads} failed {Failed to create T3 threads} declined {Declined to create T3 threads} stopped {Stopped creating T3 threads} other {Creating T3 threads}}",
+        "{status, select, inProgress {Creating Cue threads} completed {Created Cue threads} failed {Failed to create Cue threads} declined {Declined to create Cue threads} stopped {Stopped creating Cue threads} other {Creating Cue threads}}",
       ),
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Cue thread",
     {
       detail: msg(
-        "{status, select, inProgress {Starting a T3 thread} completed {Started a T3 thread} failed {Failed to start a T3 thread} declined {Declined to start a T3 thread} stopped {Stopped starting a T3 thread} other {Starting a T3 thread}}",
+        "{status, select, inProgress {Starting an Cue thread} completed {Started an Cue thread} failed {Failed to start an Cue thread} declined {Declined to start an Cue thread} stopped {Stopped starting an Cue thread} other {Starting an Cue thread}}",
       ),
     },
   ],
@@ -261,31 +261,31 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "List\nListing\nListed\nT3 threads",
     {
       detail: msg(
-        "{status, select, inProgress {Listing T3 threads} completed {Listed T3 threads} failed {Failed to list T3 threads} declined {Declined to list T3 threads} stopped {Stopped listing T3 threads} other {Listing T3 threads}}",
+        "{status, select, inProgress {Listing Cue threads} completed {Listed Cue threads} failed {Failed to list Cue threads} declined {Declined to list Cue threads} stopped {Stopped listing Cue threads} other {Listing Cue threads}}",
       ),
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Cue thread",
     {
       detail: msg(
-        "{status, select, inProgress {Reading a T3 thread} completed {Read a T3 thread} failed {Failed to read a T3 thread} declined {Declined to read a T3 thread} stopped {Stopped reading a T3 thread} other {Reading a T3 thread}}",
+        "{status, select, inProgress {Reading an Cue thread} completed {Read an Cue thread} failed {Failed to read an Cue thread} declined {Declined to read an Cue thread} stopped {Stopped reading an Cue thread} other {Reading an Cue thread}}",
       ),
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto an Cue thread",
     {
       detail: msg(
-        "{status, select, inProgress {Sending to a T3 thread} completed {Sent to a T3 thread} failed {Failed to send to a T3 thread} declined {Declined to send to a T3 thread} stopped {Stopped sending to a T3 thread} other {Sending to a T3 thread}}",
+        "{status, select, inProgress {Sending to an Cue thread} completed {Sent to an Cue thread} failed {Failed to send to an Cue thread} declined {Declined to send to an Cue thread} stopped {Stopped sending to an Cue thread} other {Sending to an Cue thread}}",
       ),
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor an Cue thread",
     {
       detail: msg(
-        "{status, select, inProgress {Waiting for a T3 thread} completed {Waited for a T3 thread} failed {Failed to wait for a T3 thread} declined {Declined to wait for a T3 thread} stopped {Stopped waiting for a T3 thread} other {Waiting for a T3 thread}}",
+        "{status, select, inProgress {Waiting for an Cue thread} completed {Waited for an Cue thread} failed {Failed to wait for an Cue thread} declined {Declined to wait for an Cue thread} stopped {Stopped waiting for an Cue thread} other {Waiting for an Cue thread}}",
       ),
     },
   ],
@@ -306,10 +306,10 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Cue thread",
     {
       detail: msg(
-        "{status, select, inProgress {Interrupting a T3 thread} completed {Requested an interrupt of a T3 thread} failed {Failed to interrupt a T3 thread} declined {Declined to interrupt a T3 thread} stopped {Stopped interrupting a T3 thread} other {Interrupting a T3 thread}}",
+        "{status, select, inProgress {Interrupting an Cue thread} completed {Requested an interrupt of an Cue thread} failed {Failed to interrupt an Cue thread} declined {Declined to interrupt an Cue thread} stopped {Stopped interrupting an Cue thread} other {Interrupting an Cue thread}}",
       ),
     },
   ],
@@ -685,7 +685,7 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     "Update\nUpdating\nUpdated\nT3 thread metadata",
     {
       detail: msg(
-        "{status, select, inProgress {Updating T3 thread metadata} completed {Updated T3 thread metadata} failed {Failed to update T3 thread metadata} declined {Declined to update T3 thread metadata} stopped {Stopped updating T3 thread metadata} other {Updating T3 thread metadata}}",
+        "{status, select, inProgress {Updating Cue thread metadata} completed {Updated Cue thread metadata} failed {Failed to update Cue thread metadata} declined {Declined to update Cue thread metadata} stopped {Stopped updating Cue thread metadata} other {Updating Cue thread metadata}}",
       ),
     },
   ],
@@ -766,6 +766,14 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     {
       detail: msg(
         "{status, select, inProgress {Setting the theme} completed {Set the theme} failed {Failed to set the theme} declined {Declined to set the theme} stopped {Stopped setting the theme} other {Setting the theme}}",
+      ),
+    },
+  ],
+  [
+    "Start\nStarting\nStarted\na sign-in",
+    {
+      detail: msg(
+        "{status, select, inProgress {Starting a sign-in} completed {Started a sign-in} failed {Failed to start a sign-in} declined {Declined to start a sign-in} stopped {Stopped starting a sign-in} other {Starting a sign-in}}",
       ),
     },
   ],

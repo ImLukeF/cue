@@ -25,19 +25,28 @@ import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
+import { CueIntroSplashHost } from "../components/onboarding/CueIntroSplashDialog";
+import { BootSplash } from "../components/BootSplash";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
+import { ConnectSignIn } from "../connectSignIn/ConnectSignIn";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
+import { UiAnalyticsCoordinator } from "../components/UiAnalyticsCoordinator";
+import { ProductCoordinators } from "../product/ProductSlots";
+import { productSurface } from "../product/productFlags";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
+import { appErrorReporter } from "../errorTelemetry";
+import { useAppErrorTelemetrySender } from "../hooks/useAppErrorTelemetrySender";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useShownPathname } from "../hooks/useShownPathname";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
@@ -163,6 +172,7 @@ function RootRouteBranch() {
   // Once true, stays true: a visit to /welcome means the bootstrap already chose a route.
   const [returningFromWelcome, setReturningFromWelcome] = useState(pathname === "/welcome");
   if (pathname === "/welcome" && !returningFromWelcome) setReturningFromWelcome(true);
+  const welcomeShown = useShownPathname() === "/welcome";
   const hostedPromptLinkLanding = useHostedPromptLinkLanding(
     authGateState.status === "hosted-static",
   );
@@ -184,6 +194,11 @@ function RootRouteBranch() {
   }
 
   const isWelcome = pathname === "/welcome";
+  // Cue: the path changes before setup's lazy chunk has loaded, and
+  // the shell around the still-empty outlet would show before setup opens.
+  if (isWelcome && !welcomeShown && productSurface("onboarding") === "cue") {
+    return <BootSplash />;
+  }
   if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {
     return <Outlet />;
   }
@@ -200,7 +215,11 @@ function RootRouteBranch() {
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <RelayClientInstallDialog />
-      <ConnectOnboardingDialog />
+      {productSurface("connectOnboarding") === "cue" ? (
+        <ConnectSignIn />
+      ) : (
+        <ConnectOnboardingDialog />
+      )}
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
@@ -212,6 +231,7 @@ function RootRouteBranch() {
       <ConnectDeviceApprovalCoordinator />
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
+      <CueIntroSplashHost autoOpen={!isWelcome} />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );
@@ -238,6 +258,8 @@ function RootRouteBranch() {
           hostedStatic={authGateState.status === "hosted-static"}
         >
           {appHosts}
+          {primaryEnvironmentAuthenticated ? <ProductCoordinators /> : null}
+          {primaryEnvironmentAuthenticated ? <UiAnalyticsCoordinator /> : null}
           {primaryEnvironmentAuthenticated ? (
             <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
           ) : null}
@@ -251,16 +273,25 @@ function RootRouteBranch() {
 }
 
 function RootRouteErrorView({ error }: ErrorComponentProps) {
-  const router = useRouter();
   const gt = useGT();
-  const message = errorMessage(error) ?? gt("An unexpected router error occurred.");
+  const router = useRouter();
+  // Route errors without their own error component end up here.
+  useAppErrorTelemetrySender();
+  useEffect(() => {
+    appErrorReporter.report(error, "boundary");
+  }, [error]);
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const report = errorReport(error, pathname);
 
   return (
     <StandalonePage>
-      <StandalonePageHeader title={gt("Something went wrong.")} description={message} />
+      <StandalonePageHeader
+        title={gt("This screen stopped working")}
+        description={gt(
+          "Cue hit an internal problem on this screen. Try again or reload the app, and if it keeps happening, copy the error report and send it to us.",
+        )}
+      />
 
       <div className="mt-5 flex flex-wrap gap-2">
         <Button
@@ -277,14 +308,14 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <CopyErrorButton report={report} />
       </div>
 
-      <div className="mt-5 overflow-hidden rounded-lg border border-border/70 bg-background/55">
-        <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground">
+      <details className="mt-5 overflow-hidden rounded-lg border border-border/70 bg-background/55">
+        <summary className="cursor-pointer px-3 py-1.5 text-xs font-medium text-muted-foreground">
           <T>Error report</T>
-        </p>
+        </summary>
         <pre className="max-h-64 overflow-auto border-t border-border/70 bg-background/80 px-3 py-2 text-xs whitespace-pre-wrap text-foreground/85">
           {report}
         </pre>
-      </div>
+      </details>
     </StandalonePage>
   );
 }
@@ -305,18 +336,6 @@ function CopyErrorButton({ report }: { report: string }) {
       {isCopied ? gt("Copied") : gt("Copy error")}
     </Button>
   );
-}
-
-function errorMessage(error: unknown): string | null {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-
-  if (typeof error === "string" && error.trim().length > 0) {
-    return error;
-  }
-
-  return null;
 }
 
 function errorDetails(error: unknown): string {

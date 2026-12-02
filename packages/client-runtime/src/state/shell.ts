@@ -703,7 +703,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         const current = yield* SubscriptionRef.get(state);
         const omission = {
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
-          ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
+          // Task views here read an omitted task-agent thread through its family.
+          ...(omitOlderSettled
+            ? { omitOlderSettled: true as const, omitIdleHidden: true as const }
+            : {}),
         };
         if (Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")) {
           return { ...omission, requestCompletionMarker: true as const };
@@ -805,6 +808,7 @@ function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boo
   return true;
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function createEnvironmentShellSummaryAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;

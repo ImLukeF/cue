@@ -5,7 +5,7 @@ import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
-import { msg } from "gt-react";
+import { msg, type useGT } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import {
   isAtomCommandInterrupted,
@@ -41,11 +41,108 @@ import {
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
+import { isProductFeatureShown } from "../product/productFlags";
 import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import { observeIntersection } from "../lib/observeIntersection";
 import { deadlineAfter, deadlineStore, type ClockStore } from "@t3tools/client-runtime/clock";
 import { useDeadlinePassed } from "../hooks/useDeadline";
+import {
+  isThreadInProjectScope,
+  type LinkedProjectScopeThread,
+} from "../linkedProjects/projectScope";
+
+/**
+ * What the sidebar's lists may show while startup data loads. On Cue's
+ * surface an empty list is a claim ("No threads yet"), so it needs every
+ * environment's live data; past the first-load deadline an environment that
+ * has not sent it gets a waiting notice instead. The Projects rows wait until
+ * the scratch project can be told apart (cached shells and server configs are
+ * enough), so they never change or move the Threads header. The gates never
+ * turn false again. Upstream shows its lists as they load.
+ */
+export function resolveSidebarListVisibility(input: {
+  readonly surface: "upstream" | "cue";
+  readonly workspaceKnown: boolean;
+  readonly workspaceSettled: boolean;
+  readonly workspaceDelivered: boolean;
+}): {
+  readonly projectRowsShown: boolean;
+  readonly emptyState: "hidden" | "empty" | "waiting";
+} {
+  if (input.surface === "upstream") return { projectRowsShown: true, emptyState: "empty" };
+  return {
+    projectRowsShown: input.workspaceKnown,
+    emptyState: input.workspaceDelivered ? "empty" : input.workspaceSettled ? "waiting" : "hidden",
+  };
+}
+
+/**
+ * Cue: what to say instead of an empty claim while environments have not sent data.
+ * With `unreachableInNotifications`, a card there says a computer can't be reached, so this
+ * only says what it waits for.
+ */
+export function describeWorkspaceWaiting(
+  waitingOn: ReadonlyArray<{
+    readonly label: string;
+    readonly isPrimary: boolean;
+    readonly unreachable: boolean;
+  }>,
+  gt: ReturnType<typeof useGT>,
+  unreachableInNotifications = false,
+): { readonly text: string; readonly unreachable: boolean } {
+  const unreachable = unreachableInNotifications
+    ? []
+    : waitingOn.filter((environment) => environment.unreachable);
+  const [firstUnreachable] = unreachable;
+  if (firstUnreachable !== undefined) {
+    return {
+      text:
+        unreachable.length > 1
+          ? gt(
+              "{count, plural, one {Can’t reach # environment right now.} other {Can’t reach # environments right now.}}",
+              { count: unreachable.length },
+            )
+          : firstUnreachable.isPrimary
+            ? gt("Can’t reach this device right now.")
+            : gt("Can’t reach {name} right now.", { name: firstUnreachable.label }),
+      unreachable: true,
+    };
+  }
+  const [first] = waitingOn;
+  return {
+    text:
+      first === undefined
+        ? gt("Connecting…")
+        : waitingOn.length > 1
+          ? gt(
+              "{count, plural, one {Connecting to # environment…} other {Connecting to # environments…}}",
+              { count: waitingOn.length },
+            )
+          : first.isPrimary
+            ? gt("Connecting to this device…")
+            : gt("Connecting to {name}…", { name: first.label }),
+    unreachable: false,
+  };
+}
+
+/**
+ * Cue: thread rows of an environment appear once its live shell
+ * settled, as a cached list can be stale or partial. Each environment counts
+ * on its own, so a slow or reconnecting one never hides another's rows.
+ */
+export function filterSidebarThreadsBySettledEnvironment<
+  T extends { readonly environmentId: EnvironmentId },
+>(
+  threads: readonly T[],
+  surface: "upstream" | "cue",
+  settledEnvironmentIds: ReadonlySet<EnvironmentId>,
+): readonly T[] {
+  if (surface === "upstream") return threads;
+  return threads.every((thread) => settledEnvironmentIds.has(thread.environmentId))
+    ? threads
+    : threads.filter((thread) => settledEnvironmentIds.has(thread.environmentId));
+}
 import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { isElectron } from "../env";
 import { shouldShowThreadJumpHintsForModifiers } from "../keybindings";
@@ -595,13 +692,16 @@ export async function deleteSelectedThreadEntries<
  * the sidebar lists, by thread key; they show under that thread, as subagents do.
  */
 export function filterSidebarV2VisibleThreads<
-  T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
-    projectId: string;
-  },
+  T extends Pick<
+    SidebarThreadSummary,
+    "archivedAt" | "environmentId" | "id" | "lineage" | "sidebarHidden"
+  > &
+    LinkedProjectScopeThread,
 >(
   threads: readonly T[],
   scopedProjectKeys: ReadonlySet<string> | null,
   delegatedUnderParent: ReadonlySet<string>,
+  projectLinks?: ReadonlyMap<string, ReadonlyArray<string>>,
 ): T[] {
   return threads.filter(
     (thread) =>
@@ -611,8 +711,8 @@ export function filterSidebarV2VisibleThreads<
         thread.lineage,
         delegatedUnderParent,
       ) &&
-      (scopedProjectKeys === null ||
-        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+      thread.sidebarHidden !== true &&
+      isThreadInProjectScope(thread, scopedProjectKeys, projectLinks),
   );
 }
 
@@ -1152,12 +1252,17 @@ export function searchSidebarThreads<
 ): { readonly titleMatches: T[]; readonly contentMatches: T[] } {
   const normalizedQuery = foldSearchQuery(query);
   if (normalizedQuery.length === 0) return { titleMatches: [], contentMatches: [] };
-  const titleMatches = rankSearchItems(threads, (thread, options) =>
-    scoreThreadSearch(normalizedQuery, threadSearchSubject(thread, null), now, {
-      ...options,
-      picks: false,
-    }),
-  ).map(({ item }) => item);
+  // A build without pull requests does not find threads by them.
+  const pullRequestsShown = isProductFeatureShown("pullRequests");
+  const titleMatches = rankSearchItems(threads, (thread, options) => {
+    const subject = threadSearchSubject(thread, null);
+    return scoreThreadSearch(
+      normalizedQuery,
+      pullRequestsShown ? subject : { ...subject, pullRequests: [] },
+      now,
+      { ...options, picks: false },
+    );
+  }).map(({ item }) => item);
   const listed = new Set(titleMatches);
   // In the order the server ranked their messages, as the palette lists them.
   const threadByKey = new Map(

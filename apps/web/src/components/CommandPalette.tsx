@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
@@ -34,7 +33,6 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
-import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -82,12 +80,14 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  CompassIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { openCueIntroSplash } from "./onboarding/cueIntroSplashStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -107,6 +107,7 @@ import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
+import { areIssuesShown } from "../issuesSetting/issuesShown";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
@@ -120,8 +121,13 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
+import {
+  claimDraftMoveForAddedProject,
+  disarmDraftMoveIntoAddedProject,
+} from "../composerContextRow/draftIntoAddedProject";
+import { selectAddedProjectInSidebar } from "../sidebarProjects/sidebarProjectScope";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { threadLinkOrigin } from "../threadLinks/threadLinkOrigin";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
@@ -185,6 +191,13 @@ import {
   selectActiveRightPanel,
   useRightPanelStore,
 } from "../rightPanelStore";
+import {
+  isProductFeatureShown,
+  resolveProductThreadReferenceCopyTarget,
+} from "../product/productFlags";
+import { useSendFeedbackPaletteItem } from "../sendFeedback/useSendFeedbackPaletteItem";
+import { useProductPanelSurfacePaletteItems } from "../product/useProductPanelSurfacePaletteItems";
+import { useThreadProjectMovePaletteItem } from "../threadProjectMove/useThreadProjectMovePaletteItem";
 import { getLatestThreadForProject, sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -299,6 +312,7 @@ import { readIssueListPreferences } from "~/components/issue/issueListPreference
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
@@ -340,6 +354,11 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
   const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
+  // Cue: a draft move armed for an add from this palette ends when it closes.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disarms a module-level intent when the palette closes
+  useEffect(() => {
+    if (!state.open) disarmDraftMoveIntoAddedProject();
+  }, [state.open]);
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
   return (
@@ -515,6 +534,11 @@ function OpenCommandPaletteDialog(props: {
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
+  const moveThreadItem = useThreadProjectMovePaletteItem(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  );
+  const sendFeedbackItem = useSendFeedbackPaletteItem();
+  const panelSurfaceItems = useProductPanelSurfacePaletteItems();
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
   const referenceThreadRef =
@@ -536,18 +560,15 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadReferenceCopyTarget =
     referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
       ? null
-      : resolveThreadReferenceCopyTarget(
-          {
-            threadRef: referenceThreadRef,
-            title: activeThread?.title ?? "",
-            openPanelPullRequestUrl,
-            pullRequests: activeThread?.pullRequests,
-            linkedPullRequestUrl:
-              activeThread?.linkedPullRequest?.url ?? activeThread?.branchPullRequest?.url ?? null,
-            hostedAppUrl: configuredHostedAppUrl(),
-          },
-          messages,
-        );
+      : resolveProductThreadReferenceCopyTarget({
+          threadRef: referenceThreadRef,
+          title: activeThread?.title ?? "",
+          openPanelPullRequestUrl,
+          pullRequests: activeThread?.pullRequests,
+          linkedPullRequestUrl:
+            activeThread?.linkedPullRequest?.url ?? activeThread?.branchPullRequest?.url ?? null,
+          hostedAppUrl: threadLinkOrigin(),
+        });
   const copyActiveThreadReference = async () => {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyThreadReference(activeThreadReferenceCopyTarget);
@@ -1436,11 +1457,14 @@ function OpenCommandPaletteDialog(props: {
       value: "action:triage",
       searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
       title: gt("Triage an issue"),
-      description: gt("An agent investigates a T3 Code problem and helps file an issue"),
+      description: gt("An agent investigates an Cue problem and helps file an issue"),
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
     });
   }
+
+  if (sendFeedbackItem) actionItems.push(sendFeedbackItem);
+  actionItems.push(...panelSurfaceItems);
 
   if (activeThreadKey !== null && supportsThreadFind) {
     actionItems.push({
@@ -1541,6 +1565,8 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (moveThreadItem !== null) actionItems.push(moveThreadItem);
+
   if (
     activeThread !== null &&
     threadPullRequestLinkMode(activeThreadServerConfig?.environment.capabilities) !== "unsupported"
@@ -1563,7 +1589,7 @@ function OpenCommandPaletteDialog(props: {
       title: gt("Show linked items"),
       disabled:
         visibleThreadPullRequests(activeThread.pullRequests).length === 0 &&
-        !activeThread.issues?.length,
+        !(areIssuesShown() && activeThread.issues?.length),
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "pull-requests");
@@ -1715,7 +1741,10 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(themeEditorItem);
 
-  if (environments.some((environment) => environment.serverConfig !== null)) {
+  if (
+    isProductFeatureShown("pullRequests") &&
+    environments.some((environment) => environment.serverConfig !== null)
+  ) {
     actionItems.push({
       kind: "action",
       value: "action:pull-requests",
@@ -1744,6 +1773,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (
+    areIssuesShown() &&
     environments.some(
       (environment) => environment.serverConfig?.environment.capabilities.issues === true,
     )
@@ -1776,7 +1806,7 @@ function OpenCommandPaletteDialog(props: {
       "openclaw",
       "hermes",
     ],
-    title: gt("Use T3 Code in another app (MCP)"),
+    title: gt("Use Cue in another app (MCP)"),
     icon: <PlugIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       openUseInAnotherApp(
@@ -1828,6 +1858,18 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:about-cue-intro",
+    searchTerms: ["about", "cue", "intro", "splash", "overview", "guide", "how it works"],
+    title: gt("About Cue"),
+    description: gt("What Cue does, how it works, and how it's different"),
+    icon: <CompassIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openCueIntroSplash();
+    },
+  });
 
   actionItems.push({
     kind: "action",
@@ -2048,6 +2090,7 @@ function OpenCommandPaletteDialog(props: {
           input: { projectId: existing.id, archived: false },
         }).then((result) => reportProjectFailure(gt("Failed to unarchive project"), result));
       }
+      selectAddedProjectInSidebar(scopeProjectRef(existing.environmentId, existing.id));
       if (await moveDraftToAddedProject(existing)) {
         setOpen(false);
         return;
@@ -2074,7 +2117,7 @@ function OpenCommandPaletteDialog(props: {
             stackedThreadToast({
               type: "error",
               title: gt("Failed to open project"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              description: errorToastDescription(error),
             }),
           );
           return;
@@ -2112,13 +2155,16 @@ function OpenCommandPaletteDialog(props: {
           stackedThreadToast({
             type: "error",
             title: gt("Failed to add project"),
-            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            description: errorToastDescription(error),
           }),
         );
       }
       return;
     }
 
+    // Cue: a draft armed to move into the project added here takes this one.
+    claimDraftMoveForAddedProject(scopeProjectRef(input.environmentId, projectId));
+    selectAddedProjectInSidebar(scopeProjectRef(input.environmentId, projectId));
     const navigationResult = await settlePromise(() =>
       openAddedProject(scopeProjectRef(input.environmentId, projectId)),
     );
@@ -2128,7 +2174,7 @@ function OpenCommandPaletteDialog(props: {
         stackedThreadToast({
           type: "error",
           title: gt("Failed to add project"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          description: errorToastDescription(error),
         }),
       );
       return;
@@ -2375,7 +2421,6 @@ function OpenCommandPaletteDialog(props: {
       }
       return;
     }
-    setOpen(false);
     void suggestAppAccessForRemote(
       addProjectCloneFlow.environmentId,
       addProjectCloneFlow.remoteUrl,
@@ -2384,6 +2429,10 @@ function OpenCommandPaletteDialog(props: {
       addProjectCloneFlow.environmentId,
       startResult.value.projectId,
     );
+    // Cue: claimed before the palette closes, which disarms an unclaimed draft move.
+    claimDraftMoveForAddedProject(projectRef);
+    selectAddedProjectInSidebar(projectRef);
+    setOpen(false);
     await waitForProject(projectRef, 3_000).catch(() => null);
     const navigationResult = await settlePromise(() => openAddedProject(projectRef));
     if (navigationResult._tag === "Failure") {
@@ -2392,7 +2441,7 @@ function OpenCommandPaletteDialog(props: {
         stackedThreadToast({
           type: "error",
           title: gt("Failed to open project"),
-          description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          description: errorToastDescription(error),
         }),
       );
     }
@@ -2889,7 +2938,7 @@ function OpenCommandPaletteDialog(props: {
         stackedThreadToast({
           type: "error",
           title: gt("Unable to run command"),
-          description: thrownErrorMessage(error, m) ?? gt("An unexpected error occurred."),
+          description: errorToastDescription(error),
         }),
       );
     });

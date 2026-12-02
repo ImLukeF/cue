@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { SnapShotSource } from "./chatAttachment.ts";
 
-import { AssistantCitation } from "./assistantCitations.ts";
+import { AssistantMessageCitation } from "./assistantCitations.ts";
 import {
   EnvironmentId,
   ForwardCompatibleArray,
@@ -39,6 +39,7 @@ const CONTEXT_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const KNOWN_KIND_PATTERN = new RegExp(`^(?!(?:${COMPOSER_CONTEXT_KINDS.join("|")})$)`);
 
 export const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200;
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export const COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS = 64_000;
 const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8_000;
 const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
@@ -238,7 +239,7 @@ export const ResponseContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("response"),
   /** Where the response is and how it starts, as the reader saw it. */
-  citation: AssistantCitation,
+  citation: AssistantMessageCitation,
   itemId: TurnItemId,
   /** The subagents whose results that response reported on. */
   subagents: Schema.optional(

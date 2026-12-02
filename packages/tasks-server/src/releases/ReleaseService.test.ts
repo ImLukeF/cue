@@ -1,0 +1,1226 @@
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { describe, expect, it } from "@effect/vitest";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+
+import {
+  ProjectStoreV2,
+  ThreadManagementService,
+} from "../../../../apps/server/src/extensionApi.ts";
+import {
+  ReleaseService,
+  ReleaseServiceLive,
+  detectInstalledMacApp,
+  isSelfCueApp,
+  resolveDeployCommand,
+  resolveReleaseStatePath,
+} from "./ReleaseService.ts";
+
+describe("resolveDeployCommand", () => {
+  it("prefers an explicit project Deploy or Install script over repo defaults", () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-test-"));
+    try {
+      const resolved = resolveDeployCommand({
+        cwd: tmp,
+        projectScripts: [
+          {
+            id: TrimmedNonEmptyString.make("s1"),
+            name: TrimmedNonEmptyString.make("Deploy prod"),
+            command: TrimmedNonEmptyString.make("pnpm run ship:prod"),
+            icon: "build",
+            runOnWorktreeCreate: false,
+          },
+        ],
+      });
+      expect(resolved).toEqual({ command: "pnpm run ship:prod", isAppInstall: false });
+    } finally {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("detects ./scripts/update-cue.sh as an app install command", () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-test-"));
+    try {
+      NodeFS.mkdirSync(NodePath.join(tmp, "scripts"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(tmp, "scripts", "update-cue.sh"), "#!/bin/bash\n");
+      const resolved = resolveDeployCommand({ cwd: tmp });
+      expect(resolved).toEqual({
+        command: "./scripts/update-cue.sh --no-sync",
+        isAppInstall: true,
+      });
+    } finally {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("detects ./scripts/install-app.sh and server/package.json deploy scripts", () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-test-"));
+    try {
+      NodeFS.mkdirSync(NodePath.join(tmp, "scripts"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(tmp, "scripts", "install-app.sh"), "#!/bin/bash\n");
+      expect(resolveDeployCommand({ cwd: tmp })).toEqual({
+        command: "./scripts/install-app.sh",
+        isAppInstall: true,
+      });
+
+      NodeFS.rmSync(NodePath.join(tmp, "scripts"), { recursive: true, force: true });
+      NodeFS.mkdirSync(NodePath.join(tmp, "server"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(tmp, "server", "package.json"),
+        JSON.stringify({ scripts: { deploy: "wrangler deploy" } }),
+      );
+      expect(resolveDeployCommand({ cwd: tmp })).toEqual({
+        command: "npm --prefix server run deploy",
+        isAppInstall: false,
+      });
+    } finally {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("detects nested app install scripts like ParleyDesktop/scripts/install.sh", () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-test-"));
+    try {
+      NodeFS.mkdirSync(NodePath.join(tmp, "ParleyDesktop", "scripts"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(tmp, "ParleyDesktop", "scripts", "install.sh"),
+        "#!/bin/zsh\n",
+      );
+      NodeFS.mkdirSync(NodePath.join(tmp, "server"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(tmp, "server", "package.json"),
+        JSON.stringify({ scripts: { deploy: "wrangler deploy" } }),
+      );
+      expect(resolveDeployCommand({ cwd: tmp })).toEqual({
+        command: "./ParleyDesktop/scripts/install.sh",
+        isAppInstall: true,
+      });
+    } finally {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("does not treat a plain package.json build script as a deploy script", () => {
+    const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-test-"));
+    try {
+      NodeFS.writeFileSync(
+        NodePath.join(tmp, "package.json"),
+        JSON.stringify({ scripts: { build: "vite build" } }),
+      );
+      expect(resolveDeployCommand({ cwd: tmp })).toBeNull();
+
+      NodeFS.writeFileSync(
+        NodePath.join(tmp, "package.json"),
+        JSON.stringify({ scripts: { build: "vite build", deploy: "wrangler deploy" } }),
+      );
+      expect(resolveDeployCommand({ cwd: tmp })).toEqual({
+        command: "npm run deploy",
+        isAppInstall: false,
+      });
+    } finally {
+      NodeFS.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("isSelfCueApp", () => {
+  it("returns true for Cue / update-cue.sh and false for Halo / Parley", () => {
+    expect(isSelfCueApp({ command: "./scripts/update-cue.sh --no-sync" })).toBe(true);
+    expect(isSelfCueApp({ projectTitle: "Cue" })).toBe(true);
+    expect(isSelfCueApp({ appPath: "/Applications/Cue.app" })).toBe(true);
+    expect(isSelfCueApp({ appPath: "/Applications/t3 code.app" })).toBe(true);
+
+    expect(
+      isSelfCueApp({
+        projectTitle: "Halo",
+        command: "./scripts/install-app.sh",
+        appPath: "/Applications/Halo.app",
+      }),
+    ).toBe(false);
+    expect(
+      isSelfCueApp({
+        projectTitle: "Parley",
+        command: "./scripts/mac-release.sh",
+        appPath: "/Applications/Parley.app",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("detectInstalledMacApp", () => {
+  it("parses Halo JSON stdout, ignores Cue.app, and falls back to project title match", () => {
+    const appsDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-apps-test-"));
+    try {
+      const haloApp = NodePath.join(appsDir, "Halo.app");
+      const parleyApp = NodePath.join(appsDir, "Parley.app");
+      const cueApp = NodePath.join(appsDir, "Cue.app");
+      NodeFS.mkdirSync(NodePath.join(haloApp, "Contents"), { recursive: true });
+      NodeFS.mkdirSync(NodePath.join(parleyApp, "Contents"), { recursive: true });
+      NodeFS.mkdirSync(NodePath.join(cueApp, "Contents"), { recursive: true });
+
+      const fromHaloJson = detectInstalledMacApp({
+        stdout: 'build complete\n{"installed":"/Applications/Halo.app","ok":true}\n',
+        projectTitle: "Halo",
+        command: "./scripts/install-app.sh",
+        applicationsDir: appsDir,
+      });
+      expect(fromHaloJson).toEqual({ appPath: haloApp, appName: "Halo" });
+
+      const ignoredCue = detectInstalledMacApp({
+        stdout: "Installed /Applications/Cue.app\n",
+        projectTitle: "Other App",
+        command: "./scripts/install-app.sh",
+        applicationsDir: appsDir,
+      });
+      expect(ignoredCue).toBeNull();
+
+      const selfCue = detectInstalledMacApp({
+        stdout: '{"installed":"/Applications/Halo.app"}',
+        projectTitle: "Cue",
+        command: "./scripts/update-cue.sh --no-sync",
+        applicationsDir: appsDir,
+      });
+      expect(selfCue).toBeNull();
+
+      const fixedEpochSec = 1_700_000_000;
+      NodeFS.utimesSync(parleyApp, fixedEpochSec, fixedEpochSec);
+      const fallbackParley = detectInstalledMacApp({
+        stdout: "built cleanly with no path printed",
+        projectTitle: "Parley!",
+        command: "./scripts/mac-release.sh",
+        startedAtMs: fixedEpochSec * 1000,
+        applicationsDir: appsDir,
+      });
+      expect(fallbackParley).toEqual({ appPath: parleyApp, appName: "Parley" });
+    } finally {
+      NodeFS.rmSync(appsDir, { recursive: true, force: true });
+    }
+  });
+});
+
+function createTempGitRepo(prefix: string): string {
+  const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));
+  NodeChildProcess.execFileSync("git", ["init"], { cwd: tmp });
+  NodeChildProcess.execFileSync("git", ["config", "user.email", "test@cue.local"], { cwd: tmp });
+  NodeChildProcess.execFileSync("git", ["config", "user.name", "Test"], { cwd: tmp });
+  NodeFS.writeFileSync(NodePath.join(tmp, "README.md"), "hello\n");
+  NodeChildProcess.execFileSync("git", ["add", "."], { cwd: tmp });
+  NodeChildProcess.execFileSync("git", ["commit", "-m", "init"], { cwd: tmp });
+  return tmp;
+}
+
+function withTempCueHome(prefix: string): {
+  readonly cueHome: string;
+  readonly restore: () => void;
+} {
+  const cueHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));
+  const prevCueHome = process.env.CUE_HOME;
+  process.env.CUE_HOME = cueHome;
+  return {
+    cueHome,
+    restore: () => {
+      if (prevCueHome === undefined) delete process.env.CUE_HOME;
+      else process.env.CUE_HOME = prevCueHome;
+      NodeFS.rmSync(cueHome, { recursive: true, force: true });
+    },
+  };
+}
+
+it.effect("starts and completes a real isolated deploy job and notifies the thread", () => {
+  const tmp = createTempGitRepo("cue-release-live-");
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-test-");
+
+  const threadId = ThreadId.make("thread-deploy-test");
+  const projectId = ProjectId.make("project-deploy-test");
+  const dispatched: Array<unknown> = [];
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Deploy test",
+              branch: "main",
+              worktreePath: null,
+            } as never),
+          dispatch: (cmd: unknown) =>
+            Effect.sync(() => {
+              dispatched.push(cmd);
+              return {} as never;
+            }),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("Cue Test"),
+              workspaceRoot: TrimmedNonEmptyString.make(tmp),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const started = yield* releases.start({
+      kind: "deploy",
+      threadId,
+      command: "echo deployed-ok",
+    });
+    expect(started.status).toBe("running");
+
+    const finalSnapshot = yield* releases.stream.pipe(
+      Stream.filter((jobs) =>
+        jobs.some((job) => job.id === started.id && job.status !== "running"),
+      ),
+      Stream.take(1),
+      Stream.runHead,
+    );
+    const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+    expect(done?.status).toBe("succeeded");
+    expect(done?.summary).toBe("Deployed cleanly.");
+    expect(dispatched.length).toBeGreaterThanOrEqual(1);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(tmp, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect("deploy pushes unpushed commits to main before deploying", () => {
+  const tmp = createTempGitRepo("cue-release-merge-");
+  const origin = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-origin-"));
+  const git = (cwd: string, ...args: string[]) =>
+    NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+  git(origin, "init", "--bare");
+  git(tmp, "branch", "-M", "main");
+  git(tmp, "remote", "add", "origin", origin);
+  git(tmp, "push", "-u", "origin", "main");
+  NodeFS.writeFileSync(NodePath.join(tmp, "README.md"), "unpushed\n");
+  git(tmp, "commit", "-am", "unpushed work");
+  const headSha = git(tmp, "rev-parse", "HEAD");
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-merge-test-");
+
+  const threadId = ThreadId.make("thread-deploy-merge-test");
+  const projectId = ProjectId.make("project-deploy-merge-test");
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Deploy merge test",
+              branch: "main",
+              worktreePath: null,
+            } as never),
+          dispatch: () => Effect.succeed({} as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("Merge Test"),
+              workspaceRoot: TrimmedNonEmptyString.make(tmp),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const started = yield* releases.start({
+      kind: "deploy",
+      threadId,
+      command: "echo deployed-ok",
+    });
+    const finalSnapshot = yield* releases.stream.pipe(
+      Stream.filter((jobs) =>
+        jobs.some((job) => job.id === started.id && job.status !== "running"),
+      ),
+      Stream.take(1),
+      Stream.runHead,
+    );
+    const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+    expect(done?.status).toBe("succeeded");
+    expect(done?.summary).toBe("Merged to main. Deployed cleanly.");
+    expect(git(origin, "rev-parse", "main")).toBe(headSha);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(tmp, { recursive: true, force: true });
+        NodeFS.rmSync(origin, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect("persists project release prefs and enforces autoRestartApp=false for Cue itself", () => {
+  const haloDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-prefs-halo-"));
+  const cueDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-prefs-cue-"));
+  const { cueHome, restore: restoreCueHome } = withTempCueHome("cue-home-prefs-");
+
+  const haloProjectId = ProjectId.make("project-halo");
+  const cueProjectId = ProjectId.make("project-cue");
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({}),
+        Layer.mock(ProjectStoreV2)({
+          get: (id) => {
+            if (id === haloProjectId) {
+              return Effect.succeedSome({
+                projectId: haloProjectId,
+                title: TrimmedNonEmptyString.make("Halo"),
+                workspaceRoot: TrimmedNonEmptyString.make(haloDir),
+                scripts: [],
+              } as never);
+            }
+            if (id === cueProjectId) {
+              return Effect.succeedSome({
+                projectId: cueProjectId,
+                title: TrimmedNonEmptyString.make("Cue"),
+                workspaceRoot: TrimmedNonEmptyString.make(cueDir),
+                scripts: [],
+              } as never);
+            }
+            return Effect.succeedNone;
+          },
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const saved = yield* releases.setProjectReleasePrefs({
+      projectId: haloProjectId,
+      autoDeploy: true,
+    });
+    expect(saved).toEqual({
+      projectId: haloProjectId,
+      autoDeploy: true,
+      autoRestartApp: true,
+    });
+
+    const updated = yield* releases.setProjectReleasePrefs({
+      projectId: haloProjectId,
+      autoRestartApp: false,
+    });
+    expect(updated).toEqual({
+      projectId: haloProjectId,
+      autoDeploy: true,
+      autoRestartApp: false,
+    });
+
+    const cuePrefs = yield* releases.setProjectReleasePrefs({
+      projectId: cueProjectId,
+      autoDeploy: true,
+      autoRestartApp: true,
+    });
+    expect(cuePrefs).toEqual({
+      projectId: cueProjectId,
+      autoDeploy: true,
+      autoRestartApp: false,
+    });
+
+    const statePath = resolveReleaseStatePath();
+    expect(statePath).toBe(NodePath.join(cueHome, "release-state.json"));
+    const stat = NodeFS.statSync(statePath);
+    expect(stat.mode & 0o777).toBe(0o600);
+    const raw = JSON.parse(NodeFS.readFileSync(statePath, "utf8")) as {
+      prefs: Record<string, { autoDeploy: boolean; autoRestartApp: boolean }>;
+    };
+    expect(raw.prefs[haloProjectId]).toEqual({ autoDeploy: true, autoRestartApp: false });
+    expect(raw.prefs[cueProjectId]).toEqual({ autoDeploy: true, autoRestartApp: false });
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(haloDir, { recursive: true, force: true });
+        NodeFS.rmSync(cueDir, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect("counts undeployed commits accurately since lastDeployedSha in a real git repo", () => {
+  const repoDir = createTempGitRepo("cue-deploy-status-");
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-status-");
+
+  NodeFS.writeFileSync(
+    NodePath.join(repoDir, "package.json"),
+    JSON.stringify({ scripts: { deploy: "echo ok" } }),
+  );
+  NodeChildProcess.execFileSync("git", ["add", "package.json"], { cwd: repoDir });
+  NodeChildProcess.execFileSync("git", ["commit", "-m", "add deploy script"], { cwd: repoDir });
+
+  const threadId = ThreadId.make("thread-status-test");
+  const projectId = ProjectId.make("project-status-test");
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Status test",
+              branch: "main",
+              worktreePath: null,
+            } as never),
+          dispatch: () => Effect.succeed({} as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("Unique Sample App"),
+              workspaceRoot: TrimmedNonEmptyString.make(repoDir),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+
+    const initial = yield* releases.getDeployStatus({ threadId });
+    expect(initial.hasDeployScript).toBe(true);
+    expect(initial.isSelfApp).toBe(false);
+    expect(initial.autoDeploy).toBe(false);
+    expect(initial.autoRestartApp).toBe(true);
+    expect(initial.lastDeployedSha).toBeNull();
+    expect(initial.undeployedCommits).toBe(0);
+    expect(initial.headSha).toBeTruthy();
+
+    const started = yield* releases.start({
+      kind: "deploy",
+      threadId,
+      command: "echo deployed",
+    });
+    yield* releases.stream.pipe(
+      Stream.filter((jobs) =>
+        jobs.some((job) => job.id === started.id && job.status !== "running"),
+      ),
+      Stream.take(1),
+      Stream.runHead,
+    );
+
+    const afterDeploy = yield* releases.getDeployStatus({ threadId });
+    expect(afterDeploy.lastDeployedSha).toBe(initial.headSha);
+    expect(afterDeploy.undeployedCommits).toBe(0);
+
+    NodeFS.writeFileSync(NodePath.join(repoDir, "a.txt"), "one\n");
+    NodeChildProcess.execFileSync("git", ["add", "a.txt"], { cwd: repoDir });
+    NodeChildProcess.execFileSync("git", ["commit", "-m", "commit 1"], { cwd: repoDir });
+
+    NodeFS.writeFileSync(NodePath.join(repoDir, "b.txt"), "two\n");
+    NodeChildProcess.execFileSync("git", ["add", "b.txt"], { cwd: repoDir });
+    NodeChildProcess.execFileSync("git", ["commit", "-m", "commit 2"], { cwd: repoDir });
+
+    const afterCommits = yield* releases.getDeployStatus({ threadId });
+    expect(afterCommits.lastDeployedSha).toBe(initial.headSha);
+    expect(afterCommits.undeployedCommits).toBe(2);
+    expect(afterCommits.headSha).not.toBe(initial.headSha);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(repoDir, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect(
+  "deploy from a worktree thread lands on main beside newer work and refreshes the thread",
+  () => {
+    const tmp = createTempGitRepo("cue-release-wt-");
+    const origin = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-wt-origin-"));
+    const worktree = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-wt-thread-"));
+    NodeFS.rmSync(worktree, { recursive: true, force: true });
+    const git = (cwd: string, ...args: string[]) =>
+      NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+    git(origin, "init", "--bare");
+    git(tmp, "branch", "-M", "main");
+    git(tmp, "remote", "add", "origin", origin);
+    git(tmp, "push", "-u", "origin", "main");
+    git(tmp, "worktree", "add", "-b", "thread-x", worktree, "main");
+    NodeFS.writeFileSync(NodePath.join(worktree, "feature.txt"), "thread work\n");
+    git(worktree, "add", ".");
+    git(worktree, "commit", "-m", "thread work");
+    // Another thread landed first.
+    NodeFS.writeFileSync(NodePath.join(tmp, "other.txt"), "other work\n");
+    git(tmp, "add", ".");
+    git(tmp, "commit", "-m", "other work");
+    git(tmp, "push", "origin", "main");
+    const { restore: restoreCueHome } = withTempCueHome("cue-home-wt-test-");
+
+    const threadId = ThreadId.make("thread-deploy-wt-test");
+    const projectId = ProjectId.make("project-deploy-wt-test");
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: () =>
+              Effect.succeed({
+                id: threadId,
+                projectId,
+                title: "Worktree deploy test",
+                branch: "thread-x",
+                worktreePath: worktree,
+              } as never),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: () =>
+              Effect.succeedSome({
+                projectId,
+                title: TrimmedNonEmptyString.make("Worktree Test"),
+                workspaceRoot: TrimmedNonEmptyString.make(tmp),
+                scripts: [],
+              } as never),
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const started = yield* releases.start({
+        kind: "deploy",
+        threadId,
+        command: "test -f feature.txt && test -f other.txt",
+      });
+      const finalSnapshot = yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === started.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runHead,
+      );
+      const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+      expect(done?.status).toBe("succeeded");
+      expect(done?.prUrl).toBeNull();
+      const originMain = git(origin, "rev-parse", "main");
+      expect(git(origin, "show", `${originMain}:feature.txt`)).toBe("thread work");
+      expect(git(origin, "show", `${originMain}:other.txt`)).toBe("other work");
+      expect(git(worktree, "rev-parse", "HEAD")).toBe(originMain);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(worktree, { recursive: true, force: true });
+          NodeFS.rmSync(tmp, { recursive: true, force: true });
+          NodeFS.rmSync(origin, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+    );
+  },
+);
+
+it.effect("deploy merges a branch whose earlier work was already squash-merged", () => {
+  const tmp = createTempGitRepo("cue-release-sq-");
+  const origin = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-sq-origin-"));
+  const worktree = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-sq-thread-"));
+  NodeFS.rmSync(worktree, { recursive: true, force: true });
+  const git = (cwd: string, ...args: string[]) =>
+    NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+  const commit = (cwd: string, file: string, body: string) => {
+    NodeFS.writeFileSync(NodePath.join(cwd, file), body);
+    git(cwd, "add", ".");
+    git(cwd, "commit", "-m", `${file}: ${body.trim()}`);
+  };
+  git(origin, "init", "--bare");
+  git(tmp, "branch", "-M", "main");
+  git(tmp, "remote", "add", "origin", origin);
+  git(tmp, "push", "-u", "origin", "main");
+  git(tmp, "worktree", "add", "-b", "thread-sq", worktree, "main");
+  commit(worktree, "feature.txt", "draft\n");
+  commit(worktree, "feature.txt", "final\n");
+  // Earlier work landed on main as one squash commit, so the branch's own commits are not ancestors.
+  commit(tmp, "feature.txt", "final\n");
+  git(tmp, "push", "origin", "main");
+  commit(worktree, "more.txt", "new work\n");
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-sq-test-");
+
+  const threadId = ThreadId.make("thread-deploy-sq-test");
+  const projectId = ProjectId.make("project-deploy-sq-test");
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Squash deploy test",
+              branch: "thread-sq",
+              worktreePath: worktree,
+            } as never),
+          dispatch: () => Effect.succeed({} as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("Squash Test"),
+              workspaceRoot: TrimmedNonEmptyString.make(tmp),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const started = yield* releases.start({ kind: "deploy", threadId, command: "true" });
+    const finalSnapshot = yield* releases.stream.pipe(
+      Stream.filter((jobs) =>
+        jobs.some((job) => job.id === started.id && job.status !== "running"),
+      ),
+      Stream.take(1),
+      Stream.runHead,
+    );
+    const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+    expect(done?.status).toBe("succeeded");
+    const originMain = git(origin, "rev-parse", "main");
+    expect(git(origin, "show", `${originMain}:feature.txt`)).toBe("final");
+    expect(git(origin, "show", `${originMain}:more.txt`)).toBe("new work");
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(worktree, { recursive: true, force: true });
+        NodeFS.rmSync(tmp, { recursive: true, force: true });
+        NodeFS.rmSync(origin, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect(
+  "getDeployStatus prefers newer project-level deploys over stale branch records and records baseBranch on merge deploy",
+  () => {
+    const tmp = createTempGitRepo("cue-release-base-");
+    const origin = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-base-origin-"));
+    const worktree = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-base-wt-"));
+    NodeFS.rmSync(worktree, { recursive: true, force: true });
+    const git = (cwd: string, ...args: string[]) =>
+      NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+    const commit = (cwd: string, file: string, body: string) => {
+      NodeFS.writeFileSync(NodePath.join(cwd, file), body);
+      git(cwd, "add", ".");
+      git(cwd, "commit", "-m", `${file}: ${body.trim()}`);
+    };
+    git(origin, "init", "--bare");
+    git(tmp, "branch", "-M", "main");
+    git(tmp, "remote", "add", "origin", origin);
+    git(tmp, "push", "-u", "origin", "main");
+    const oldMainSha = git(tmp, "rev-parse", "HEAD");
+
+    git(tmp, "worktree", "add", "-b", "feature-branch", worktree, "main");
+    commit(worktree, "next.txt", "ship it\n");
+
+    const { cueHome, restore: restoreCueHome } = withTempCueHome("cue-home-base-test-");
+    const projectId = ProjectId.make("project-deploy-base-test");
+    const mainThreadId = ThreadId.make("thread-deploy-main-test");
+    const featureThreadId = ThreadId.make("thread-deploy-feature-test");
+
+    // Seed a stale main branch deploy record, simulating an earlier direct deploy on main.
+    NodeFS.writeFileSync(
+      NodePath.join(cueHome, "release-state.json"),
+      JSON.stringify({
+        deployments: {
+          [`${projectId}:main`]: {
+            lastDeployedSha: oldMainSha,
+            lastDeployedAt: "2026-11-30T00:00:00.000Z",
+          },
+          [projectId]: {
+            lastDeployedSha: oldMainSha,
+            lastDeployedAt: "2026-11-30T00:00:00.000Z",
+          },
+        },
+        prefs: {},
+      }),
+    );
+
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: (requestedId) =>
+              Effect.succeed(
+                requestedId === featureThreadId
+                  ? ({
+                      id: featureThreadId,
+                      projectId,
+                      title: "Feature deploy",
+                      branch: "feature-branch",
+                      worktreePath: worktree,
+                    } as never)
+                  : ({
+                      id: mainThreadId,
+                      projectId,
+                      title: "Main thread",
+                      branch: "main",
+                      worktreePath: null,
+                    } as never),
+              ),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: () =>
+              Effect.succeedSome({
+                projectId,
+                title: TrimmedNonEmptyString.make("Base Deploy Test"),
+                workspaceRoot: TrimmedNonEmptyString.make(tmp),
+                scripts: [
+                  {
+                    id: "deploy",
+                    name: "Deploy",
+                    command: "true",
+                    icon: "build",
+                    runOnWorktreeCreate: false,
+                  },
+                ],
+              } as never),
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const started = yield* releases.start({
+        kind: "deploy",
+        threadId: featureThreadId,
+        command: "true",
+      });
+      yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === started.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runHead,
+      );
+
+      // Pull the merged commit into the main checkout and verify main reports 0 undeployed commits.
+      git(tmp, "pull", "--ff-only", "origin", "main");
+      const mainStatus = yield* releases.getDeployStatus({ threadId: mainThreadId });
+      expect(mainStatus.undeployedCommits).toBe(0);
+      expect(mainStatus.lastDeployedSha).toBe(git(tmp, "rev-parse", "HEAD"));
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(worktree, { recursive: true, force: true });
+          NodeFS.rmSync(tmp, { recursive: true, force: true });
+          NodeFS.rmSync(origin, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+    );
+  },
+);
+
+it.effect(
+  "deploy from a fresh worktree without node_modules reuses dependencies from the main checkout",
+  () => {
+    const tmp = createTempGitRepo("cue-release-deps-");
+    const worktree = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-deps-wt-"));
+    NodeFS.rmSync(worktree, { recursive: true, force: true });
+    const git = (cwd: string, ...args: string[]) =>
+      NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+
+    NodeFS.writeFileSync(NodePath.join(tmp, "package.json"), JSON.stringify({ name: "demo" }));
+    git(tmp, "add", "package.json");
+    git(tmp, "commit", "-m", "add package.json");
+
+    // Main checkout has node_modules; the fresh feature worktree does not.
+    NodeFS.mkdirSync(NodePath.join(tmp, "node_modules", "demo-dep"), { recursive: true });
+    NodeFS.writeFileSync(
+      NodePath.join(tmp, "node_modules", "demo-dep", "index.js"),
+      "module.exports = 'ok';\n",
+    );
+    git(tmp, "worktree", "add", "-b", "fresh-wt", worktree, "HEAD");
+
+    const { restore: restoreCueHome } = withTempCueHome("cue-home-deps-test-");
+    const projectId = ProjectId.make("project-deploy-deps-test");
+    const threadId = ThreadId.make("thread-deploy-deps-test");
+
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: () =>
+              Effect.succeed({
+                id: threadId,
+                projectId,
+                title: "Fresh worktree deploy",
+                branch: "fresh-wt",
+                worktreePath: worktree,
+              } as never),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: () =>
+              Effect.succeedSome({
+                projectId,
+                title: TrimmedNonEmptyString.make("Deps Test"),
+                workspaceRoot: TrimmedNonEmptyString.make(tmp),
+                scripts: [],
+              } as never),
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const started = yield* releases.start({
+        kind: "deploy",
+        threadId,
+        command: "node -e \"require('./node_modules/demo-dep')\"",
+      });
+      const finalSnapshot = yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === started.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runHead,
+      );
+      const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+      expect(done?.status).toBe("succeeded");
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(worktree, { recursive: true, force: true });
+          NodeFS.rmSync(tmp, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+    );
+  },
+);
+
+it.effect("refuses to deploy when tracked files have uncommitted edits", () => {
+  const tmp = createTempGitRepo("cue-release-dirty-");
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-dirty-test-");
+  NodeFS.writeFileSync(NodePath.join(tmp, "README.md"), "uncommitted edit\n");
+
+  const projectId = ProjectId.make("project-deploy-dirty-test");
+  const threadId = ThreadId.make("thread-deploy-dirty-test");
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Dirty deploy",
+              branch: "main",
+              worktreePath: null,
+            } as never),
+          dispatch: () => Effect.succeed({} as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("Dirty Test"),
+              workspaceRoot: TrimmedNonEmptyString.make(tmp),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const error = yield* Effect.flip(releases.start({ kind: "deploy", threadId, command: "true" }));
+    expect(error.message).toContain("Uncommitted changes");
+    expect(error.message).toContain("README.md");
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(tmp, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect(
+  "returns the existing running job on duplicate deploy triggers for the same commit",
+  () => {
+    const tmp = createTempGitRepo("cue-release-dedupe-");
+    const { restore: restoreCueHome } = withTempCueHome("cue-home-dedupe-test-");
+
+    const projectId = ProjectId.make("project-deploy-dedupe-test");
+    const threadId = ThreadId.make("thread-deploy-dedupe-test");
+
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: () =>
+              Effect.succeed({
+                id: threadId,
+                projectId,
+                title: "Dedupe deploy",
+                branch: "main",
+                worktreePath: null,
+              } as never),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: () =>
+              Effect.succeedSome({
+                projectId,
+                title: TrimmedNonEmptyString.make("Dedupe Test"),
+                workspaceRoot: TrimmedNonEmptyString.make(tmp),
+                scripts: [],
+              } as never),
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const first = yield* releases.start({ kind: "deploy", threadId, command: "sleep 0.4" });
+      const second = yield* releases.start({ kind: "deploy", threadId, command: "sleep 0.4" });
+      expect(second.id).toBe(first.id);
+
+      yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === first.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runHead,
+      );
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(tmp, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+    );
+  },
+);
+
+it.effect("does not push to origin/main when the deploy build fails", () => {
+  const tmp = createTempGitRepo("cue-release-failbuild-");
+  const origin = NodeFS.mkdtempSync(
+    NodePath.join(NodeOS.tmpdir(), "cue-release-failbuild-origin-"),
+  );
+  const worktree = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-release-failbuild-wt-"));
+  NodeFS.rmSync(worktree, { recursive: true, force: true });
+  const git = (cwd: string, ...args: string[]) =>
+    NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+  git(origin, "init", "--bare");
+  git(tmp, "branch", "-M", "main");
+  git(tmp, "remote", "add", "origin", origin);
+  git(tmp, "push", "-u", "origin", "main");
+  const initialOriginMain = git(origin, "rev-parse", "main");
+
+  git(tmp, "worktree", "add", "-b", "broken-feature", worktree, "main");
+  NodeFS.writeFileSync(NodePath.join(worktree, "broken.txt"), "broken build\n");
+  git(worktree, "add", ".");
+  git(worktree, "commit", "-m", "broken work");
+
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-failbuild-");
+  const threadId = ThreadId.make("thread-deploy-failbuild");
+  const projectId = ProjectId.make("project-deploy-failbuild");
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Broken build test",
+              branch: "broken-feature",
+              worktreePath: worktree,
+            } as never),
+          dispatch: () => Effect.succeed({} as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("FailBuild Test"),
+              workspaceRoot: TrimmedNonEmptyString.make(tmp),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const started = yield* releases.start({
+      kind: "deploy",
+      threadId,
+      command: "echo 'compile failed' >&2; exit 1",
+    });
+    const finalSnapshot = yield* releases.stream.pipe(
+      Stream.filter((jobs) =>
+        jobs.some((job) => job.id === started.id && job.status !== "running"),
+      ),
+      Stream.take(1),
+      Stream.runHead,
+    );
+    const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+    expect(done?.status).toBe("failed");
+    expect(done?.error).toContain("compile failed");
+    // origin/main must stay completely untouched when the build fails.
+    expect(git(origin, "rev-parse", "main")).toBe(initialOriginMain);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(worktree, { recursive: true, force: true });
+        NodeFS.rmSync(tmp, { recursive: true, force: true });
+        NodeFS.rmSync(origin, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
+it.effect(
+  "reports a clear PR message when origin rejects direct pushes to a protected branch",
+  () => {
+    const tmp = createTempGitRepo("cue-release-protected-");
+    const origin = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "cue-release-protected-origin-"),
+    );
+    const worktree = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "cue-release-protected-wt-"),
+    );
+    NodeFS.rmSync(worktree, { recursive: true, force: true });
+    const git = (cwd: string, ...args: string[]) =>
+      NodeChildProcess.execFileSync("git", args, { cwd }).toString().trim();
+    git(origin, "init", "--bare");
+    git(tmp, "branch", "-M", "main");
+    git(tmp, "remote", "add", "origin", origin);
+    git(tmp, "push", "-u", "origin", "main");
+
+    // Simulate GitHub branch protection rejecting direct pushes to main.
+    const hookPath = NodePath.join(origin, "hooks", "pre-receive");
+    NodeFS.writeFileSync(
+      hookPath,
+      "#!/bin/sh\necho 'remote: error: GH006: Protected branch update failed for refs/heads/main.' >&2\nexit 1\n",
+      { mode: 0o755 },
+    );
+
+    git(tmp, "worktree", "add", "-b", "pr-feature", worktree, "main");
+    NodeFS.writeFileSync(NodePath.join(worktree, "feature.txt"), "needs pr\n");
+    git(worktree, "add", ".");
+    git(worktree, "commit", "-m", "pr feature");
+
+    const { restore: restoreCueHome } = withTempCueHome("cue-home-protected-");
+    const threadId = ThreadId.make("thread-deploy-protected");
+    const projectId = ProjectId.make("project-deploy-protected");
+
+    const testLayer = ReleaseServiceLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: () =>
+              Effect.succeed({
+                id: threadId,
+                projectId,
+                title: "Protected branch test",
+                branch: "pr-feature",
+                worktreePath: worktree,
+              } as never),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          Layer.mock(ProjectStoreV2)({
+            get: () =>
+              Effect.succeedSome({
+                projectId,
+                title: TrimmedNonEmptyString.make("Protected Test"),
+                workspaceRoot: TrimmedNonEmptyString.make(tmp),
+                scripts: [],
+              } as never),
+          }),
+        ),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      const releases = yield* ReleaseService;
+      const started = yield* releases.start({
+        kind: "deploy",
+        threadId,
+        command: "echo build-ok",
+      });
+      const finalSnapshot = yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === started.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runHead,
+      );
+      const done = Option.getOrUndefined(finalSnapshot)?.find((job) => job.id === started.id);
+      expect(done?.status).toBe("failed");
+      expect(done?.error).toContain("protected branch or PR required");
+      expect(done?.error).toContain("pr-feature");
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreCueHome();
+          NodeFS.rmSync(worktree, { recursive: true, force: true });
+          NodeFS.rmSync(tmp, { recursive: true, force: true });
+          NodeFS.rmSync(origin, { recursive: true, force: true });
+        }),
+      ),
+      Effect.provide(testLayer),
+    );
+  },
+);

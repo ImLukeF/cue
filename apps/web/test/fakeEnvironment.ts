@@ -44,6 +44,7 @@ import type {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { TASKS_RPC_METHODS } from "@t3tools/tasks-contracts/v1";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -155,6 +156,11 @@ const project: OrchestrationProjectShell = {
   updatedAt: "2026-03-17T19:12:28.000Z",
 };
 
+/** Another project in the environment, for `installFakeEnvironment`'s `projects`. */
+export function fakeProject(name: string): OrchestrationProjectShell {
+  return { ...project, id: ProjectId.make(name), title: name, workspaceRoot: `/workspace/${name}` };
+}
+
 const base = (threadId: ThreadId, runId: RunId, id: string, ordinal: number) => ({
   id: TurnItemId.make(id),
   threadId,
@@ -237,6 +243,8 @@ export interface FakeThread {
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
   readonly id: ThreadId;
+  /** The project of `fakeProject`'s name; without it, the environment's own project. */
+  readonly projectId?: ProjectId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
@@ -324,7 +332,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const modelSelection = thread.modelSelection ?? MODEL;
   return {
     id: thread.id,
-    projectId: PROJECT_ID,
+    projectId: thread.projectId ?? PROJECT_ID,
     title: thread.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
@@ -554,6 +562,8 @@ const handlers: Record<string, (input: never) => unknown> = {
     }),
   [WS_METHODS.subscribeServerConfig]: () =>
     subscribe([{ version: 1 as const, type: "snapshot" as const, config: serverConfig() }]),
+  // Cue: answers the Tasks check as a server without Tasks; Threads waits for it.
+  [TASKS_RPC_METHODS.runCounts]: () => Effect.die("Unknown request tag"),
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -611,6 +621,8 @@ export function installFakeEnvironment(
     readonly acceptCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
+    /** Full project shells listed after the default project, as given. */
+    readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
@@ -633,6 +645,7 @@ export function installFakeEnvironment(
       ...extra,
       workspaceRoot: `/workspace/${extra.title}`,
     })),
+    ...(options?.projects ?? []),
   ];
   holdCommand = options?.holdCommand ?? (() => false);
   globalThis.fetch = async (input, init) => {

@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useParams } from "@tanstack/react-router";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -31,6 +30,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 
 export function ProjectCloneToastCoordinator() {
   const { environments } = useEnvironments();
@@ -65,7 +65,7 @@ async function runCloneAction(
       stackedThreadToast({
         type: "error",
         title,
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        description: errorToastDescription(error),
       }),
     );
   }

@@ -84,6 +84,8 @@ import {
   getProviderSummary,
   getProviderVersionLabel,
   providerAuthLabel,
+  providerCompatibilityRowHint,
+  type ProviderStatusKey,
 } from "./providerStatus";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -722,6 +724,7 @@ interface ProviderInstanceCardProps {
   readonly onRunUpdate?: (() => void) | undefined;
   readonly onInstallRecommended?: (() => void) | undefined;
   readonly isUpdating?: boolean | undefined;
+  readonly canUpdateAll?: boolean | undefined;
   readonly onAcceptUrlAuth?: ((action: AcpRegistryUrlAuthAction) => void) | undefined;
   readonly environmentId?: EnvironmentId | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
@@ -793,6 +796,7 @@ export function ProviderInstanceCard({
   onRunUpdate,
   onInstallRecommended,
   isUpdating = false,
+  canUpdateAll = false,
   onAcceptUrlAuth,
   environmentId,
   acpProjects = EMPTY_ACP_PROJECTS,
@@ -804,7 +808,7 @@ export function ProviderInstanceCard({
   const enabled = projectOverride?.effectiveEnabled ?? resolveProviderInstanceEnabled(instance);
   const effectiveProvider = liveProvider && { ...liveProvider, enabled };
   const compatibility = enabled ? liveProvider?.compatibilityAdvisory : undefined;
-  const statusKey = enabled ? getProviderStatusKey(effectiveProvider) : "disabled";
+  const statusKey: ProviderStatusKey = getProviderStatusKey(effectiveProvider, enabled);
   const statusStyle = PROVIDER_STATUS_STYLES[statusKey];
   const summary = enabled
     ? getProviderSummary(effectiveProvider, m)
@@ -1010,13 +1014,19 @@ export function ProviderInstanceCard({
     ) : null;
   const needsAttention = statusKey === "warning" || statusKey === "error";
   const statusDiagnostic = hasCompatibilityWarning && needsAttention ? summary.detail : null;
-  const inlineStatusDetail = hasCompatibilityWarning
-    ? compatibility?.status === "broken"
-      ? gt("Incompatible")
-      : compatibility?.status === "unsupported"
-        ? gt("Unsupported")
-        : gt("Limited support")
-    : summary.detail;
+  // Cue: the next step for an old version, and the sign-in hint when it still applies.
+  const inlineStatusDetail =
+    hasCompatibilityWarning && compatibility
+      ? [
+          providerCompatibilityRowHint(compatibility, canUpdateAll, m),
+          liveProvider?.auth.status === "unauthenticated" &&
+          summary.detail !== compatibility.message
+            ? summary.detail
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : summary.detail;
   const editorStatusNode =
     isAuthenticated && authEmail ? (
       <>

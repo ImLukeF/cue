@@ -18,6 +18,7 @@ import type { Thread } from "../../types";
 import { focusTerminal } from "../../lib/terminalFocus";
 import { resolveVisibleWorktreeSetup, resolveWorktreeSetupProgress } from "../ChatView.logic";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import { isProductFeatureShown } from "../../product/productFlags";
 
 // Share in-flight preparation retries across ChatView instances.
 const retryingWorkspacePreparationRunIds = new Set<RunId>();
@@ -150,12 +151,14 @@ export function useWorktreeSetup(input: {
   // Failed bootstrap deletes threads and terminals; expose terminals only for active threads.
   const setupThreadRef =
     worktreeSetup && threadRef && worktreeSetup.threadId === threadRef.threadId ? threadRef : null;
-  const openSetupTerminal = setupThreadRef
-    ? (terminalId: string) => {
-        storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
-        focusTerminal(setupThreadRef, terminalId);
-      }
-    : null;
+  // Cue: no drawer terminal to open in a product without one.
+  const openSetupTerminal =
+    setupThreadRef && isProductFeatureShown("terminal")
+      ? (terminalId: string) => {
+          storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
+          focusTerminal(setupThreadRef, terminalId);
+        }
+      : null;
 
   return {
     worktreeSetup,

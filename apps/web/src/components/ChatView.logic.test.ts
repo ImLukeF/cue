@@ -25,6 +25,7 @@ import {
   rememberCheckoutIsRepo,
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
+import * as Schema from "effect/Schema";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
@@ -77,6 +78,7 @@ import {
   hasServerAcknowledgedLocalDispatch,
   waitForRevertedMessage,
 } from "./ChatView.logic";
+import { getLocalStorageItem } from "../hooks/useLocalStorage";
 
 const environmentId = EnvironmentId.make("environment-local");
 const projectId = ProjectId.make("project-1");
@@ -739,6 +741,34 @@ describe("resolveComposerProviderSelection", () => {
     ).toBe("Sign in to Antigravity in provider settings before sending.");
   });
 
+  it("skips an unauthenticated sticky candidate on a new draft when another provider is ready", () => {
+    const managedCodex = entry("codex", "codex", {
+      status: "warning",
+      auth: { status: "unauthenticated" },
+      models: [],
+    });
+    const existingCodex = entry("codex", "codex", {
+      status: "error",
+      auth: { status: "unauthenticated" },
+      models: [],
+    });
+    const opencode = entry("opencode", "opencode", {
+      status: "ready",
+      auth: { status: "authenticated" },
+    });
+
+    for (const codex of [managedCodex, existingCodex]) {
+      const selection = resolveComposerProviderSelection({
+        entries: [codex, opencode],
+        candidateInstanceIds: [codex.instanceId],
+        lockedProvider: null,
+        lockedInstanceId: null,
+        preferRunnableCandidate: true,
+      });
+      expect(selection.selectedProviderEntry?.instanceId).toBe(opencode.instanceId);
+    }
+  });
+
   it("blocks a saved model that a ready catalog no longer lists", () => {
     const provider = entry("antigravity", "google_work", {
       status: "ready",
@@ -798,6 +828,16 @@ describe("checkout Git memory", () => {
   it("does not confuse an environment id containing the separator with a path", () => {
     rememberCheckoutIsRepo(EnvironmentId.make("env"), "a:b", false);
     expect(recallCheckoutIsRepo(EnvironmentId.make("env:a"), "b")).toBeUndefined();
+  });
+  it("stays in the session on the upstream surface", () => {
+    rememberCheckoutIsRepo(environmentId, "/repo/session-folder", false);
+    expect(recallCheckoutIsRepo(environmentId, "/repo/session-folder")).toBe(false);
+    expect(
+      getLocalStorageItem(
+        "cue:checkout-is-repo:v1",
+        Schema.Record(Schema.String, Schema.Boolean),
+      ),
+    ).toBeNull();
   });
 });
 

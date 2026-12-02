@@ -1,4 +1,6 @@
 import * as Context from "effect/Context";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -43,10 +45,79 @@ export type RelayAgentAwarenessPreferences = typeof RelayAgentAwarenessPreferenc
 export const RelayApnsEnvironment = Schema.Literals(["sandbox", "production"]);
 export type RelayApnsEnvironment = typeof RelayApnsEnvironment.Type;
 
+// A browser or home-screen web app registers as a `web` device with its push
+// subscription. Device listings stay mobile-only (`RelayAgentAwarenessPlatform`),
+// so installed clients keep decoding them.
+export const RelayDeviceRegistrationPlatform = Schema.Literals(["ios", "android", "web"]);
+export type RelayDeviceRegistrationPlatform = typeof RelayDeviceRegistrationPlatform.Type;
+
+/**
+ * Push services the relay delivers web push to. The relay POSTs to the
+ * subscription endpoint, so any other host would let a signed-in user aim the
+ * relay at an arbitrary server. `*.` admits subdomains only. Chrome, Edge (FCM
+ * build), Opera and Brave use FCM; Safari uses Apple; Firefox uses Mozilla;
+ * legacy Edge uses WNS.
+ */
+const WEB_PUSH_SERVICE_HOSTS = [
+  "fcm.googleapis.com",
+  "*.push.apple.com",
+  "*.push.services.mozilla.com",
+  "*.notify.windows.com",
+] as const;
+
+export const MAX_WEB_PUSH_ENDPOINT_LENGTH = 2048;
+
+/**
+ * Whether the relay may send to this subscription endpoint: an https URL on a
+ * known push service, without credentials or a non-default port. IP literals
+ * never match a listed host. The relay checks this on registration and again
+ * before every send, since stored rows may predate the check.
+ */
+export function isAllowedWebPushEndpoint(endpoint: string): boolean {
+  if (endpoint.length > MAX_WEB_PUSH_ENDPOINT_LENGTH) return false;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  const host = url.hostname;
+  return WEB_PUSH_SERVICE_HOSTS.some((pattern) =>
+    pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : host === pattern,
+  );
+}
+
+function base64UrlByteLength(value: string): number | null {
+  const decoded = Base64Url.decode(value);
+  return Result.isSuccess(decoded) ? decoded.success.length : null;
+}
+
+export const RelayWebPushSubscription = Schema.Struct({
+  endpoint: TrimmedNonEmptyString.check(
+    Schema.makeFilter(isAllowedWebPushEndpoint, {
+      expected: "an https endpoint of a supported web push service",
+    }),
+  ),
+  // An uncompressed P-256 point (RFC 8291 section 3.2).
+  p256dh: TrimmedNonEmptyString.check(
+    Schema.makeFilter((value) => base64UrlByteLength(value) === 65, {
+      expected: "a base64url P-256 public key",
+    }),
+  ),
+  // The 16-byte authentication secret (RFC 8291 section 3.2).
+  auth: TrimmedNonEmptyString.check(
+    Schema.makeFilter((value) => base64UrlByteLength(value) === 16, {
+      expected: "a base64url 16-byte authentication secret",
+    }),
+  ),
+});
+export type RelayWebPushSubscription = typeof RelayWebPushSubscription.Type;
+
 export const RelayDeviceRegistrationRequest = Schema.Struct({
   deviceId: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
-  platform: RelayAgentAwarenessPlatform,
+  platform: RelayDeviceRegistrationPlatform,
   iosMajorVersion: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(18))),
   androidApiLevel: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(24))),
   appVersion: Schema.optional(TrimmedNonEmptyString),
@@ -55,15 +126,24 @@ export const RelayDeviceRegistrationRequest = Schema.Struct({
   apsEnvironment: Schema.optional(RelayApnsEnvironment),
   pushToken: Schema.optional(TrimmedNonEmptyString),
   pushToStartToken: Schema.optional(TrimmedNonEmptyString),
+  webPush: Schema.optional(RelayWebPushSubscription),
   preferences: RelayAgentAwarenessPreferences,
 }).check(
   Schema.makeFilter((device) =>
-    device.platform === "ios"
-      ? device.iosMajorVersion !== undefined
-      : device.androidApiLevel !== undefined &&
+    device.platform === "web"
+      ? device.webPush !== undefined &&
+        device.pushToken === undefined &&
         device.iosMajorVersion === undefined &&
+        device.androidApiLevel === undefined &&
         device.apsEnvironment === undefined &&
-        device.pushToStartToken === undefined,
+        device.pushToStartToken === undefined
+      : device.webPush === undefined &&
+        (device.platform === "ios"
+          ? device.iosMajorVersion !== undefined
+          : device.androidApiLevel !== undefined &&
+            device.iosMajorVersion === undefined &&
+            device.apsEnvironment === undefined &&
+            device.pushToStartToken === undefined),
   ),
 );
 export type RelayDeviceRegistrationRequest = typeof RelayDeviceRegistrationRequest.Type;
@@ -397,6 +477,13 @@ export const RelayEnvironmentEndpointFailure = Schema.Literals([
 ]);
 export type RelayEnvironmentEndpointFailure = typeof RelayEnvironmentEndpointFailure.Type;
 
+/**
+ * Why the relay refused an environment's signed answer: a signature its linked
+ * key rejects (`key_mismatch`) or signed times outside the window (`clock_skew`).
+ */
+export const RelayEnvironmentProofFailure = Schema.Literals(["key_mismatch", "clock_skew"]);
+export type RelayEnvironmentProofFailure = typeof RelayEnvironmentProofFailure.Type;
+
 export const RelayAgentActivityPublishProofInvalidReason = Schema.Literals([
   "invalid_signature_or_payload",
   "replayed_nonce",
@@ -501,12 +588,27 @@ export class RelayEnvironmentEndpointUnavailableError extends Schema.TaggedError
     reason: RelayEnvironmentEndpointUnavailableReason,
     endpointFailure: Schema.optionalKey(RelayEnvironmentEndpointFailure),
     endpointStatus: Schema.optionalKey(Schema.Number),
+    proofFailure: Schema.optionalKey(RelayEnvironmentProofFailure),
     traceId: TrimmedNonEmptyString,
   },
   { httpApiStatus: 502 },
 ) {
   override get message(): string {
     return `Relay environment endpoint is unavailable: ${this.reason}`;
+  }
+}
+
+/** The environment signed with a key other than the one its link holds; linking it again fixes it. */
+export class RelayEnvironmentKeyMismatchError extends Schema.TaggedError<RelayEnvironmentKeyMismatchError>()(
+  "RelayEnvironmentKeyMismatchError",
+  {
+    code: Schema.Literal("environment_key_mismatch"),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 401 },
+) {
+  override get message(): string {
+    return "Relay environment key does not match the linked key";
   }
 }
 
@@ -593,6 +695,19 @@ export class RelayAgentActivityPublishProofInvalidError extends Schema.TaggedErr
   }
 }
 
+export class RelayWebPushSubscriptionConflictError extends Schema.TaggedError<RelayWebPushSubscriptionConflictError>()(
+  "RelayWebPushSubscriptionConflictError",
+  {
+    code: Schema.Literal("web_push_subscription_conflict"),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 409 },
+) {
+  override get message(): string {
+    return "Relay refused the web push subscription: another account holds it";
+  }
+}
+
 export class RelayInternalError extends Schema.TaggedError<RelayInternalError>()(
   "RelayInternalError",
   {
@@ -613,17 +728,24 @@ export const RelayProtectedError = Schema.Union([
   RelayEnvironmentLinkProofInvalidError,
   RelayEnvironmentConnectNotAuthorizedError,
   RelayEnvironmentEndpointUnavailableError,
+  RelayEnvironmentKeyMismatchError,
   RelayEnvironmentEndpointTimedOutError,
   RelayEnvironmentLinkFailedError,
   RelayEnvironmentLinkUnavailableError,
   RelayEnvironmentLinkLimitExceededError,
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
+  RelayWebPushSubscriptionConflictError,
   RelayInternalError,
 ]);
 export type RelayProtectedError = typeof RelayProtectedError.Type;
 
 const RelayAuthAndInternalErrors = [RelayAuthInvalidError, RelayInternalError] as const;
+
+const RelayManagedEndpointRecoveryErrors = [
+  ...RelayAuthAndInternalErrors,
+  RelayEnvironmentKeyMismatchError,
+] as const;
 
 const RelayEnvironmentLinkErrors = [
   RelayAuthInvalidError,
@@ -1031,7 +1153,7 @@ export const RelayRegisterDeviceEndpoint = HttpApiEndpoint.post(
     headers: RelayDpopRequestHeaders,
     payload: RelayDeviceRegistrationRequest,
     success: RelayOkResponse,
-    error: RelayAuthAndInternalErrors,
+    error: [RelayAuthInvalidError, RelayWebPushSubscriptionConflictError, RelayInternalError],
   },
 ).annotate(OpenApi.Summary, "Register or update a mobile device");
 
@@ -1229,7 +1351,7 @@ const RelayServerGroup = HttpApiGroup.make("server")
         }),
         payload: RelayManagedEndpointRecoveryRegistrationRequest,
         success: RelayManagedEndpointRecoveryRegistrationResponse,
-        error: RelayAuthAndInternalErrors,
+        error: RelayManagedEndpointRecoveryErrors,
       },
     ).annotate(OpenApi.Summary, "Register managed tunnel recovery without provisioning"),
     HttpApiEndpoint.post("recoverManagedEndpoint", "/v1/environments/:environmentId/tunnel", {
@@ -1238,7 +1360,7 @@ const RelayServerGroup = HttpApiGroup.make("server")
       }),
       payload: RelayManagedEndpointRecoveryRequest,
       success: RelayManagedEndpointRecoveryResponse,
-      error: RelayAuthAndInternalErrors,
+      error: RelayManagedEndpointRecoveryErrors,
     }).annotate(OpenApi.Summary, "Recover an environment's managed tunnel"),
     HttpApiEndpoint.post(
       "publishAgentActivity",

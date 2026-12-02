@@ -17,11 +17,27 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "@clerk/electron-passkeys",
   "node-gyp-build",
   "node-addon-api",
+  // Computer use runs the native sidecar this package ships, found by resolving
+  // its package.json at runtime; the desktop unpacks it from app.asar.
+  "open-computer-use",
+  // The managed Chrome host. It reads its own files by resolving
+  // playwright-core/package.json, as the desktop main process does.
+  "playwright-core",
+  // The computer use MCP client; it imports zod, which stays on disk.
+  "@modelcontextprotocol/sdk",
+  // Kokoro local neural TTS loads native onnxruntime bindings and assets from disk.
+  "kokoro-js",
+  "onnxruntime-node",
+  "@huggingface/transformers",
+  "phonemizer",
   "bufferutil",
   "utf-8-validate",
 ] as const;
 
 // Match Cursor dependency boundaries so zod does not externalize zod-to-json-schema.
+// Externalizing one is global: bundled code that imports it (the MCP SDK behind
+// computer use imports zod) resolves it from apps/server, so the server declares
+// such a package itself.
 const CURSOR_RUNTIME_DEPENDENCIES = [
   "@bufbuild/protobuf",
   "@connectrpc/connect",

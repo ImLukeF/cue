@@ -4,8 +4,11 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 import {
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
+  T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
+  T3_PI_TURN_INSTRUCTIONS_PATH_ENV,
+  T3_PI_USER_INSTRUCTIONS_PATH_ENV,
 } from "./mcpExtensionSource.ts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -70,6 +73,15 @@ describe("pi T3 MCP injection", () => {
     assert.equal(launch.env[T3_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
     assert.equal(launch.env[T3_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");
+    assert.isUndefined(launch.env[T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]);
+
+    const withoutOrchestration = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: { [T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]: "inherited" },
+      mcpSession: { ...mcpSession, orchestrationInstructions: false },
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+    });
+    assert.equal(withoutOrchestration.env[T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV], "omit");
 
     const permissionOnly = buildPiRpcLaunch({
       launchArgs: [],
@@ -97,6 +109,37 @@ describe("pi T3 MCP injection", () => {
     );
   });
 
+  it("points the extension at the user's instructions file beside it", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {
+        [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: "/inherited/instructions.md",
+        [T3_PI_TURN_INSTRUCTIONS_PATH_ENV]: "/inherited/turn.md",
+      },
+      mcpSession: undefined,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      turnInstructionsPath: "/tmp/cache/pi-t3-turn-instructions-session.md",
+    });
+    assert.equal(
+      launch.env[T3_PI_USER_INSTRUCTIONS_PATH_ENV],
+      "/tmp/cache/pi-t3-user-instructions.md",
+    );
+    assert.equal(
+      launch.env[T3_PI_TURN_INSTRUCTIONS_PATH_ENV],
+      "/tmp/cache/pi-t3-turn-instructions-session.md",
+    );
+    const withoutExtension = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {
+        [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: "/inherited/instructions.md",
+        [T3_PI_TURN_INSTRUCTIONS_PATH_ENV]: "/inherited/turn.md",
+      },
+      mcpSession: undefined,
+      extensionPath: undefined,
+    });
+    assert.isUndefined(withoutExtension.env[T3_PI_USER_INSTRUCTIONS_PATH_ENV]);
+    assert.isUndefined(withoutExtension.env[T3_PI_TURN_INSTRUCTIONS_PATH_ENV]);
+  });
   it("forces tools and user extensions off for unattended text generation", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: [
@@ -138,7 +181,7 @@ describe("pi T3 MCP injection", () => {
     assert.deepEqual(alreadyOffline.args, ["--mode", "rpc", "--no-session", "--offline"]);
     assert.deepInclude(resolvePiLaunchArgs("--mode text"), {
       ok: false,
-      message: "Pi launch argument '--mode' is controlled by T3 Code and cannot be overridden.",
+      message: "Pi launch argument '--mode' is controlled by Cue and cannot be overridden.",
     });
     assert.deepInclude(resolvePiLaunchArgs("--session old.jsonl"), { ok: false });
     assert.deepInclude(resolvePiLaunchArgs("prompt pi immediately"), { ok: false });

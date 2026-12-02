@@ -7,6 +7,7 @@ import {
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,
+  providerSignInFromToolItem,
   toolOutputImages,
   toolOutputIndicatesFailure,
 } from "./toolOutput.ts";
@@ -48,6 +49,41 @@ describe("compactDynamicToolOutput", () => {
       compactT3McpToolOutput("t3-code.preview_recording_stop", { isError: true, id: "ignored" }),
     ).toEqual({ isError: true });
     expect(compactT3McpToolOutput("other.send_to_user", output)).toBeUndefined();
+  });
+
+  it("keeps what provider_sign_in shows, and nothing from a failed or other call", () => {
+    const output = JSON.stringify({
+      status: "opened",
+      command: "claude auth login",
+      signInTerminalId: "provider-sign-in-claudeAgent",
+      message: "Opened a terminal.",
+    });
+    const terminal = { kind: "terminal", terminalId: "provider-sign-in-claudeAgent" };
+    for (const toolName of [
+      "mcp__t3-code__provider_sign_in",
+      "t3-code_provider_sign_in",
+      "execute",
+    ]) {
+      expect(providerSignInFromToolItem({ toolName, output })).toEqual(terminal);
+    }
+    expect(compactDynamicToolOutput(output)).toEqual({
+      signInTerminalId: "provider-sign-in-claudeAgent",
+    });
+    expect(
+      providerSignInFromToolItem({
+        toolName: "mcp__t3-code__provider_sign_in",
+        output: { status: "appSetup", appSetupInstanceId: "antigravity", message: "Shown." },
+      }),
+    ).toEqual({ kind: "appSetup", instanceId: "antigravity" });
+    expect(providerSignInFromToolItem({ toolName: "mcp__other__provider_sign_in", output })).toBe(
+      undefined,
+    );
+    expect(
+      providerSignInFromToolItem({
+        toolName: "mcp__t3-code__provider_sign_in",
+        output: { isError: true, content: output },
+      }),
+    ).toBeUndefined();
   });
 
   it("keeps nested thread identity and scalar task IDs without result bodies", () => {

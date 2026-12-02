@@ -62,15 +62,16 @@ const resolveResourcePath = Effect.fn("desktop.assets.resolveResourcePath")(func
 });
 
 const sourceTreeIconFileNames = {
+  // Cue artwork; see scripts/lib/brand-assets.ts.
   dev: {
-    ico: "blueprint-windows.ico",
-    macPng: "blueprint-macos-1024.png",
-    universalPng: "blueprint-universal-1024.png",
+    ico: "cue-blueprint-windows.ico",
+    macPng: "cue-blueprint-macos-1024.png",
+    universalPng: "cue-blueprint-universal-1024.png",
   },
   prod: {
-    ico: "t3-black-windows.ico",
-    macPng: "black-macos-1024.png",
-    universalPng: "black-universal-1024.png",
+    ico: "cue-windows.ico",
+    macPng: "cue-macos-1024.png",
+    universalPng: "cue-universal-1024.png",
   },
 } as const;
 

@@ -11,8 +11,9 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { VERSION_PROBE_TIMEOUT_MS } from "@t3tools/provider-core/server/snapshotProbe";
 
-import { checkPiProviderStatus } from "./status.ts";
+import { buildInitialPiProviderSnapshot, checkPiProviderStatus } from "./status.ts";
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
@@ -182,6 +183,15 @@ const BROKEN_ADVISORY = {
 } as const;
 
 describe("PiProvider", () => {
+  it.effect("marks only the enabled placeholder as pending", () =>
+    Effect.gen(function* () {
+      const pending = yield* buildInitialPiProviderSnapshot(settings);
+      assert.equal(pending.statusPending, true);
+      const disabled = yield* buildInitialPiProviderSnapshot({ ...settings, enabled: false });
+      assert.equal(disabled.statusPending, undefined);
+    }),
+  );
+
   it.effect("reports a version the policy rates broken as an error", () =>
     Effect.gen(function* () {
       const snapshot = yield* checkPiProviderStatus(settings, undefined, undefined, () =>
@@ -190,6 +200,7 @@ describe("PiProvider", () => {
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, piProbeSpawner("0.84.2")),
       );
       assert.equal(snapshot.status, "error");
+      assert.equal(snapshot.statusPending, undefined);
       assert.equal(snapshot.version, "0.84.2");
       assert.include(snapshot.message ?? "", "Pi 0.84.2 does not work");
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -224,7 +235,7 @@ describe("PiProvider", () => {
       versionDelay: "Infinity",
       status: "error",
       version: null,
-      message: "Pi CLI is installed but timed out while running `pi --version`.",
+      message: "Pi is installed but didn't respond in time.",
       probesAfterVersion: false,
     },
   ] as const)("gives `pi --version` 10 s when it $label", (row) =>
@@ -243,7 +254,8 @@ describe("PiProvider", () => {
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.forkChild,
       );
-      yield* TestClock.adjust("10 seconds");
+      // Cue gives every CLI version probe the shared 20 s budget.
+      yield* TestClock.adjust(VERSION_PROBE_TIMEOUT_MS);
       const snapshot = yield* Fiber.join(fiber);
       assert.equal(snapshot.status, row.status);
       assert.equal(snapshot.version, row.version);

@@ -40,6 +40,7 @@ import {
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
   ProviderDriverKind,
+  providerMcpStatusEqual,
   ProviderMcpSignInError,
   ProviderSetupError,
   type ServerProviderCompatibilityAdvisory,
@@ -70,7 +71,11 @@ import type {
   OrchestrationV2PlanArtifact,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderFailureClass,
   OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderMcpFailureReason,
+  OrchestrationV2ProviderMcpOutcome,
+  OrchestrationV2ProviderMcpStatus,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
@@ -118,7 +123,11 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import {
+  buildCodexAdditionalContext,
+  CODEX_T3_MCP_SERVER,
+} from "../../provider/CodexDeveloperInstructions.ts";
+import type { ToolCallHint } from "../../provider/ToolCallHints.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -151,9 +160,11 @@ import {
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import {
+  makeNativeProviderFailure,
   makeProviderFailure,
   makeProviderFailureTurnItem,
   makeProviderRetryTurnItem,
+  usageLimitMessage,
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
@@ -171,6 +182,73 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 const CODEX_PROVIDER = ProviderDriverKind.make("codex");
+
+const CODEX_MODEL_NOT_SUPPORTED =
+  /The '([^']+)' model is not supported when using Codex with a ChatGPT account/u;
+
+/**
+ * Codex passes backend error bodies through unparsed. Known ChatGPT sharing
+ * codes and unsupported models get their own sentence; the body goes to the detail.
+ */
+function codexTurnFailure(input: {
+  readonly text: string | undefined;
+  readonly code: string | null | undefined;
+  readonly retrying?: boolean;
+  readonly usageLimit?: boolean;
+  /** The class Codex's error info gives the failure; `usage_limit` reads as `usageLimit`. */
+  readonly class?: OrchestrationV2ProviderFailureClass;
+}): OrchestrationV2ProviderFailure {
+  const usageLimit =
+    input.usageLimit ??
+    (input.class === undefined
+      ? input.code === "usageLimitExceeded" || input.code === "rateLimitExceeded"
+      : input.class === "usage_limit");
+  const managed = input.text === undefined ? undefined : classifyCodexManagedError(input.text);
+  if (managed !== undefined) {
+    return makeProviderFailure({
+      driver: CODEX_PROVIDER,
+      message: managed.message,
+      code: managed.code,
+      // Sharing allowance limits get the usage-limit recovery; failureResetAt gives them no reset.
+      class: managed.usageLimit ? "usage_limit" : "permission_error",
+      ...(input.retrying ? { retryable: true } : {}),
+      detail: input.text,
+    });
+  }
+  if (usageLimit) {
+    return makeProviderFailure({
+      driver: CODEX_PROVIDER,
+      message: usageLimitMessage("Codex", input.text),
+      code: input.code,
+      class: "usage_limit",
+      ...(input.retrying ? { retryable: true } : {}),
+      detail: input.text,
+    });
+  }
+  const model = input.text === undefined ? null : CODEX_MODEL_NOT_SUPPORTED.exec(input.text);
+  if (model !== null) {
+    return makeProviderFailure({
+      driver: CODEX_PROVIDER,
+      message: `${model[1]} isn't available with your ChatGPT account. Pick another model and send again.`,
+      code: "model_unavailable",
+      class: "validation_error",
+      retryable: false,
+      detail: input.text,
+    });
+  }
+  return makeNativeProviderFailure({
+    driver: CODEX_PROVIDER,
+    text: input.text,
+    code: input.code,
+    class:
+      input.class ??
+      (input.retrying === true &&
+      (input.code?.startsWith("http") === true || input.code?.startsWith("responseStream") === true)
+        ? "transport_error"
+        : "provider_error"),
+    ...(input.retrying ? { retryable: true } : {}),
+  });
+}
 const CODEX_CAPACITY_MAX_RETRIES = 5;
 // How long Stop waits for Codex to end the turn before the user is offered Force stop.
 const CODEX_STOP_CONFIRM_TIMEOUT_MS = 10_000;
@@ -899,6 +977,15 @@ function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
   }
 }
 
+/** Linked project folders become extra writable roots of a workspace-write sandbox. */
+function withLinkedProjectWritableRoots<
+  Policy extends CodexSchema.V2TurnStartParams__SandboxPolicy | null | undefined,
+>(policy: Policy, additionalDirectories: ReadonlyArray<string> | undefined): Policy {
+  if (policy?.type !== "workspaceWrite" || !additionalDirectories?.length) return policy;
+  const writableRoots = [...new Set([...(policy.writableRoots ?? []), ...additionalDirectories])];
+  return { ...policy, writableRoots };
+}
+
 const isCodexCyberAccessProgram = Schema.is(CodexSchema.V2TurnStartParams__CyberAccessProgram);
 
 function codexCyberAccess(
@@ -911,6 +998,16 @@ function codexCyberAccess(
   return descriptor?.type === "select" ? { defaultProgram: descriptor.currentValue } : undefined;
 }
 
+const CODEX_TURN_INSTRUCTIONS_CONTEXT_KEY = "t3_code_onboarding";
+
+function stripTurnOnlyAdditionalContext(
+  context: CodexTurnStartParams["additionalContext"],
+): NonNullable<CodexTurnStartParams["additionalContext"]> | undefined {
+  if (context === undefined) return undefined;
+  const { [CODEX_TURN_INSTRUCTIONS_CONTEXT_KEY]: _turnOnly, ...persistent } = context;
+  return Object.keys(persistent).length > 0 ? persistent : undefined;
+}
+
 export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTurnStartParams")(
   function* (input: {
     readonly nativeThreadId: string;
@@ -921,9 +1018,12 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
+    readonly orchestrationInstructions?: boolean;
+    readonly toolCallHints?: ReadonlyArray<ToolCallHint>;
     /** ChatGPT token sharing does not accept service tiers. */
     readonly omitServiceTier?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
+    readonly turnInstructions?: string;
     /** Set only for a model that offers Cyber Access; custom models never do. */
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
@@ -938,16 +1038,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       input.runtimePolicy.sandboxPolicy === undefined
         ? runtimeModeDefaults.sandboxPolicy
         : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
-    const extraRoots = input.runtimePolicy.workspace?.extraRoots ?? [];
-    const sandboxPolicy =
-      baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
-        ? {
-            ...baseSandboxPolicy,
-            writableRoots: [
-              ...new Set([...(baseSandboxPolicy.writableRoots ?? []), ...extraRoots]),
-            ],
-          }
-        : baseSandboxPolicy;
+    const extraRoots = [
+      ...(input.runtimePolicy.additionalDirectories ?? []),
+      ...(input.runtimePolicy.workspace?.extraRoots ?? []),
+    ];
+    const sandboxPolicy = withLinkedProjectWritableRoots(baseSandboxPolicy, extraRoots);
     const selectedEffort =
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
       codexDefaultReasoningEffortOverride(input.modelSelection.model);
@@ -983,8 +1078,19 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             {
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
+              orchestration: input.orchestrationInstructions ?? true,
+              ...(input.toolCallHints ? { toolCallHints: input.toolCallHints } : {}),
             },
           )
+        : undefined;
+    const turnInstructionsContext =
+      input.turnInstructions !== undefined && input.turnInstructions.length > 0
+        ? {
+            [CODEX_TURN_INSTRUCTIONS_CONTEXT_KEY]: {
+              kind: "application" as const,
+              value: input.turnInstructions,
+            },
+          }
         : undefined;
     // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
@@ -994,10 +1100,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const additionalContext =
       t3Context === undefined &&
+      turnInstructionsContext === undefined &&
       workspaceContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...turnInstructionsContext, ...workspaceContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -1420,7 +1527,6 @@ function withCodexManagedFailure(
         ...(managed.usageLimit ? { class: "usage_limit" } : {}),
       };
 }
-
 function failureResetAt(
   failure: OrchestrationV2ProviderFailure,
   snapshot: CodexRateLimitSnapshot | undefined,
@@ -1431,7 +1537,10 @@ function failureResetAt(
   if (classifyCodexManagedError(failure.code)?.usageLimit) return null;
   return (
     codexUsageLimitResetAt(snapshot) ??
-    (text === undefined ? null : codexMessageResetAt(failure.message, text.failedAt, text.zone))
+    (text === undefined
+      ? null
+      : // Cue: our usage-limit message rewrites Codex's text; its detail keeps the original.
+        codexMessageResetAt(failure.detail ?? failure.message, text.failedAt, text.zone))
   );
 }
 
@@ -1678,9 +1787,84 @@ export const CODEX_THREAD_CONFIG = {
   "features.concurrent_reasoning_summaries": true,
 } as const;
 
+/** What Codex last said about one MCP server; `starting` says nothing yet. */
+export type CodexMcpServerState =
+  | { readonly outcome: "starting" }
+  | {
+      readonly outcome: OrchestrationV2ProviderMcpOutcome;
+      readonly reason?: OrchestrationV2ProviderMcpFailureReason;
+    };
+
+/**
+ * Codex reports a startup failure as free text plus an optional reason enum. Only
+ * a timeout is told apart from the text; the text itself never leaves the server.
+ */
+export function codexMcpStartupState(update: {
+  readonly status: "starting" | "ready" | "failed" | "cancelled";
+  readonly error?: string | null;
+  readonly failureReason?: string | null;
+}): CodexMcpServerState {
+  switch (update.status) {
+    case "starting":
+      return { outcome: "starting" };
+    case "ready":
+      return { outcome: "attached" };
+    case "cancelled":
+      return { outcome: "failed", reason: "cancelled" };
+    case "failed":
+      if (update.failureReason === "reauthenticationRequired") {
+        return { outcome: "failed", reason: "needs_auth" };
+      }
+      return /timed? ?out/iu.test(update.error ?? "")
+        ? { outcome: "timeout", reason: "no_response" }
+        : { outcome: "failed", reason: "unknown" };
+  }
+}
+
+/** `runtimeStatus` from `mcpServerStatus/list`, for a t3-code server that had started. */
+export function codexMcpRuntimeState(
+  runtimeStatus: string | null | undefined,
+): CodexMcpServerState | undefined {
+  switch (runtimeStatus) {
+    case "connected":
+      return { outcome: "attached" };
+    case "authenticationRequired":
+      return { outcome: "failed", reason: "needs_auth" };
+    case "failed":
+    case "cancelled":
+    case "notStarted":
+      return { outcome: "disconnected", reason: "connection_lost" };
+    default:
+      return undefined;
+  }
+}
+
+export function codexMcpStatus(
+  servers: ReadonlyMap<string, CodexMcpServerState>,
+): OrchestrationV2ProviderMcpStatus {
+  const t3 = servers.get(CODEX_T3_MCP_SERVER);
+  // Servers still starting are left out until they settle, so startup is one update per server.
+  // The direct-only T3 registration is part of T3's server, not a user server.
+  const userServers = [...servers].filter(
+    ([name, state]) =>
+      name !== CODEX_T3_MCP_SERVER &&
+      name !== CODEX_T3_DIRECT_MCP_SERVER &&
+      state.outcome !== "starting",
+  );
+  return {
+    ...(t3 === undefined || t3.outcome === "starting"
+      ? {}
+      : { t3: t3.reason === undefined ? { outcome: t3.outcome } : t3 }),
+    userServerCount: userServers.length,
+    failedUserServers: userServers
+      .filter(([, state]) => state.outcome !== "attached")
+      .map(([name]) => name)
+      .toSorted(),
+  };
+}
+
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-const CODEX_T3_MCP_SERVER = "t3-code";
 // Holds T3 tools Codex must call directly, never from Code Mode. Calls arrive as
 // `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
 const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
@@ -2668,6 +2852,50 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
         // Setting a goal passes through cleared and paused states; publish only the result.
         const goalUpdatesHeld = new Set<string>();
+        // By server name across the session's native threads; the latest report wins.
+        const mcpServers = new Map<string, CodexMcpServerState>();
+        let reportedMcpStatus: OrchestrationV2ProviderMcpStatus | undefined;
+        const updateMcpServer = Effect.fnUntraced(function* (
+          name: string,
+          state: CodexMcpServerState,
+        ) {
+          // A late `starting` from another native thread must not hide a known outcome.
+          if (state.outcome === "starting" && mcpServers.has(name)) return;
+          mcpServers.set(name, state);
+          const next = codexMcpStatus(mcpServers);
+          if (next.t3 === undefined && next.userServerCount === 0) return;
+          if (providerMcpStatusEqual(reportedMcpStatus, next)) return;
+          reportedMcpStatus = next;
+          yield* emitProviderEvent({
+            type: "provider_session.updated",
+            driver: CODEX_PROVIDER,
+            providerSession: { ...session, mcp: next, updatedAt: yield* DateTime.now },
+          });
+        });
+        // Codex reports MCP startup only, so a t3-code server that drops mid-session
+        // shows only in the thread's runtime status, read when each turn ends.
+        const probeT3McpRuntime = Effect.fn("CodexAdapterV2.probeT3McpRuntime")(
+          function* (nativeThreadId: string) {
+            if (mcpServers.get(CODEX_T3_MCP_SERVER)?.outcome !== "attached") return;
+            const response = yield* client.request("mcpServerStatus/list", {
+              threadId: nativeThreadId,
+              serverName: CODEX_T3_MCP_SERVER,
+              detail: "toolsAndAuthOnly",
+            });
+            const state = codexMcpRuntimeState(
+              response.data.find((entry) => entry.name === CODEX_T3_MCP_SERVER)?.runtimeStatus,
+            );
+            if (state !== undefined) yield* updateMcpServer(CODEX_T3_MCP_SERVER, state);
+          },
+          (effect) =>
+            effect.pipe(
+              Effect.timeout("15 seconds"),
+              Effect.ignore,
+              Effect.forkIn(scope),
+              Effect.asVoid,
+            ),
+        );
+
         const emitGoalUpdate = Effect.fnUntraced(function* (nativeThreadId: string) {
           const providerThread = rootProviderThreads.get(nativeThreadId);
           if (
@@ -5632,17 +5860,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ...(payload.error.codexErrorInfo === undefined
                   ? {}
                   : { errorInfo: payload.error.codexErrorInfo }),
-                failure: withCodexManagedFailure(
-                  makeProviderFailure({
-                    message: payload.error.additionalDetails?.trim() || payload.error.message,
-                    code: notificationCode,
-                    class: codexTerminalFailureClass(
-                      payload.error.codexErrorInfo,
-                      notificationCode,
-                    ),
-                  }),
-                  payload.error,
-                ),
+                failure: codexTurnFailure({
+                  text: payload.error.additionalDetails?.trim() || payload.error.message,
+                  code: notificationCode,
+                  class: codexTerminalFailureClass(payload.error.codexErrorInfo, notificationCode),
+                }),
               };
               return;
             }
@@ -5657,22 +5879,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             };
             const code = codexErrorInfoCode(payload.error.codexErrorInfo);
             const additionalDetails = payload.error.additionalDetails?.trim();
-            const failure = withCodexManagedFailure(
-              makeProviderFailure({
-                message:
-                  additionalDetails === undefined || additionalDetails.length === 0
-                    ? payload.error.message
-                    : additionalDetails,
-                code,
-                class: codexUsageLimitError(code, payload.error.codexErrorInfo)
-                  ? "usage_limit"
-                  : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
-                    ? "transport_error"
-                    : "provider_error",
-                retryable: true,
-              }),
-              payload.error,
-            );
+            const failure = codexTurnFailure({
+              text:
+                additionalDetails === undefined || additionalDetails.length === 0
+                  ? payload.error.message
+                  : additionalDetails,
+              code,
+              usageLimit: codexUsageLimitError(code, payload.error.codexErrorInfo),
+              retrying: true,
+            });
             const itemOrdinal =
               previous?.itemOrdinal ??
               (yield* resolveItemOrdinal(context, codexFailureItemKey(context)));
@@ -6879,14 +7094,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 (failureCode === undefined || failureCode === previousFailure.nativeCode) &&
                 (!completionHasClass || previousFailure.failure.class === failureClass)
                   ? previousFailure.failure
-                  : withCodexManagedFailure(
-                      makeProviderFailure({
-                        message: input.failureMessage,
-                        code: failureCode,
-                        class: failureClass,
-                      }),
-                      input.failureMessage,
-                    );
+                  : codexTurnFailure({
+                      text: input.failureMessage,
+                      code: failureCode,
+                      class: failureClass,
+                    });
               const retry = input.providerRetry;
               const notification = input.context.latestProviderFailure;
               // Codex 0.164 reports an exhausted stream error as `other` with the same details.
@@ -7636,6 +7848,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }),
           );
 
+        yield* client.handleServerNotification("mcpServer/startupStatus/updated", (payload) =>
+          updateMcpServer(payload.name, codexMcpStartupState(payload)),
+        );
+
         // A retry that ends on 429 is the same exhaustion responseTooManyFailedAttempts reports.
         const failStalledProviderRetry = Effect.fn("CodexAdapterV2.failStalledProviderRetry")(
           function* (
@@ -7656,7 +7872,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   failure: {
                     ...state.failure,
                     retryable: false,
-                    ...(codexErrorHttpStatus(errorInfo) === 429 ? { class: "usage_limit" } : {}),
+                    // Cue: a usage limit reads as one, like codexTurnFailure's.
+                    ...(codexErrorHttpStatus(errorInfo) === 429
+                      ? {
+                          class: "usage_limit",
+                          message: usageLimitMessage(
+                            "Codex",
+                            state.failure.detail ?? state.nativeMessage,
+                          ),
+                        }
+                      : {}),
                   },
                 },
               },
@@ -7843,6 +8068,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (context === undefined) {
               return;
             }
+            if (context.subagent === null) yield* probeT3McpRuntime(payload.threadId);
             const nativeStatus = mapCodexTurnStatus(payload.turn.status);
             const status =
               nativeStatus === "completed" &&
@@ -8103,8 +8329,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
+              orchestrationInstructions:
+                McpProviderSession.wantsOrchestrationInstructions(mcpSession),
+              ...(mcpSession?.toolCallHints ? { toolCallHints: mcpSession.toolCallHints } : {}),
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
+              ...(turnInput.turnInstructions === undefined
+                ? {}
+                : { turnInstructions: turnInput.turnInstructions }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
             });
             const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0 };
@@ -8113,10 +8345,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               updated.set(threadId, pendingTurn);
               return updated;
             });
+            const persistentAdditionalContext = stripTurnOnlyAdditionalContext(
+              turnStartParams.additionalContext,
+            );
             yield* Ref.update(additionalContextByThread, (current) => {
               const next = new Map(current);
-              if (turnStartParams.additionalContext)
-                next.set(threadId, turnStartParams.additionalContext);
+              if (persistentAdditionalContext) next.set(threadId, persistentAdditionalContext);
               else next.delete(threadId);
               return next;
             });
@@ -9420,7 +9654,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   catch: () =>
                     new ProviderMcpSignInError({
                       server,
-                      detail: `Codex returned a sign-in page for ${server} that T3 Code can't open.`,
+                      detail: `Codex returned a sign-in page for ${server} that Cue can't open.`,
                     }),
                 });
                 const redirectUri = params.get("redirect_uri");

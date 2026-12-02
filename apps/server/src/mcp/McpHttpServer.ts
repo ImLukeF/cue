@@ -106,9 +106,12 @@ import {
   DeviceScreenshotToolkit,
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
+import { productMcpToolsLayer, whenProductFeature } from "../product/ServerProduct.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { ProviderToolkit } from "./toolkits/provider/tools.ts";
+import * as ProviderHandlers from "./toolkits/provider/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -140,7 +143,7 @@ const unauthorized = (input: {
   return HttpServerResponse.jsonUnsafe(
     {
       error: "invalid_mcp_credential",
-      message: "A valid T3 Code MCP credential is required.",
+      message: "A valid Cue MCP credential is required.",
     },
     {
       status: 401,
@@ -746,20 +749,25 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                   readonly data?: string;
                   readonly width: number;
                   readonly height: number;
-                };
+                } | null;
                 readonly fullScreenshot?: { readonly data: string };
               };
               const { screenshot, fullScreenshot, ...page } = snapshot;
               const includeImage = payload?.includeImage === true;
               const needsPixels = payload?.save === true || includeImage;
-              if (needsPixels && (screenshot.mimeType !== "image/png" || !screenshot.data)) {
+              // A null screenshot means the page could not paint; its `warning` says so.
+              if (
+                needsPixels &&
+                screenshot !== null &&
+                (screenshot.mimeType !== "image/png" || !screenshot.data)
+              ) {
                 return yield* new OrchestratorMcpFailure({
                   code: "invalid_request",
                   message: "Preview snapshot did not contain requested PNG pixels.",
                 });
               }
               const png =
-                needsPixels && screenshot.data
+                needsPixels && screenshot?.data
                   ? new Uint8Array(Buffer.from(screenshot.data, "base64"))
                   : undefined;
               const screenshotPath =
@@ -772,20 +780,9 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                     )
                   : undefined;
               // Providers replay images on later requests, and some reject them; include images only when requested.
-              if (screenshotPath !== undefined && !includeImage) {
-                const saved = {
-                  url: cutText(snapshot.url, MAX_SNAPSHOT_IDENTIFIER_CHARS),
-                  screenshotPath,
-                };
-                return new McpSchema.CallToolResult({
-                  isError: false,
-                  structuredContent: saved,
-                  content: [{ type: "text", text: encodeJsonText(saved) }],
-                });
-              }
               const metadata = {
                 ...page,
-                screenshot: {
+                screenshot: screenshot && {
                   mimeType: "image/png" as const,
                   width: screenshot.width,
                   height: screenshot.height,
@@ -842,6 +839,16 @@ interface ImageToolResult {
   readonly [key: string]: unknown;
 }
 
+/** A plain category from an error tag; the tag itself stays in structuredContent. */
+function imageToolFailureCategory(errorTag: string): string | undefined {
+  if (/timeout|timedout/iu.test(errorTag)) return "it took too long";
+  if (/notfound|missing|nodevice|noview|closed/iu.test(errorTag))
+    return "the preview or device isn't open";
+  if (/unavailable|offline|disconnect|notconnected/iu.test(errorTag)) return "it isn't connected";
+  if (/permission|denied|forbidden|scope/iu.test(errorTag)) return "this chat isn't allowed to";
+  return undefined;
+}
+
 /** Expose only undescribed failures' tags; remote messages may contain renderer or device output. */
 const imageToolFailure =
   <E>(toolName: string, operation: string, failureText: string | ((error: E) => string)) =>
@@ -876,7 +883,14 @@ const imageToolFailure =
       content: [
         {
           type: "text",
-          text: typeof failureText === "string" ? failureText : (message ?? `${toolName} failed.`),
+          text:
+            typeof failureText === "string"
+              ? `${failureText.replace(/\.$/u, "")}${
+                  imageToolFailureCategory(errorTag) === undefined
+                    ? ""
+                    : `: ${imageToolFailureCategory(errorTag)}`
+                }. Try again.`
+              : (message ?? `${toolName} didn't work. Try again.`),
         },
       ],
     });
@@ -987,7 +1001,7 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
       if (!isDeviceToolError(error)) {
         return isOrchestratorMcpFailure(error)
           ? error.message
-          : (parameterValidationMessage(error) ?? "Device screenshot failed.");
+          : (parameterValidationMessage(error) ?? "Couldn't take the screenshot");
       }
       return error._tag === "DeviceOperationError" && error.reason === "hub_rejected"
         ? `${error.message} Call device_list to check the device state, and device_open if it needs to be reopened.`
@@ -1019,7 +1033,7 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
     (error) =>
       isOrchestratorMcpFailure(error) || AiError.isAiError(error)
         ? error.message
-        : "HTML preview failed.",
+        : "Couldn't render the HTML preview. Try again.",
   );
 });
 
@@ -1425,6 +1439,92 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
 
+/**
+ * Registers a toolkit whose handlers answer with their own `CallToolResult`,
+ * such as a product's tools that take raw JSON Schema parameters
+ * (`Tool.dynamic`) and answer with text or images. Their handlers declared
+ * their access like every other tool on `/mcp`; a refusal answers as an error
+ * result with its message.
+ */
+export const resultToolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, RX>(
+  toolkit: Toolkit.Toolkit<Tools>,
+  handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
+) =>
+  Layer.effectDiscard(
+    withToolSpans(
+      Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        const built = yield* toolkit;
+        const services =
+          yield* Effect.context<
+            Exclude<
+              Tool.HandlerServices<Tools[keyof Tools]>,
+              McpInvocationContext.McpInvocationContext
+            >
+          >();
+        for (const tool of Object.values(toolkit.tools)) {
+          yield* server.addTool({
+            tool: new McpSchema.Tool({
+              name: tool.name,
+              description: Tool.getDescription(tool),
+              inputSchema:
+                Tool.isDynamic(tool) && tool.jsonSchema !== undefined
+                  ? (tool.jsonSchema as McpSchema.Tool["inputSchema"])
+                  : Tool.getJsonSchema(tool),
+              annotations: {
+                ...Context.getOption(tool.annotations, Tool.Title).pipe(
+                  Option.map((title) => ({ title })),
+                  Option.getOrUndefined,
+                ),
+                readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
+                destructiveHint: Context.get(tool.annotations, Tool.Destructive),
+                idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
+                openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
+              },
+            }),
+            annotations: tool.annotations,
+            handle: (payload) =>
+              Effect.withFiber((fiber) => {
+                const invocation = Context.getUnsafe(
+                  fiber.context,
+                  McpInvocationContext.McpInvocationContext,
+                );
+                return built.handle(tool.name as keyof Tools, payload ?? {}).pipe(
+                  Stream.unwrap,
+                  Stream.run(Sink.last()),
+                  Effect.flatMap(Effect.fromOption),
+                  Effect.map(({ result }) => result as McpSchema.CallToolResult),
+                  // Invalid arguments are the model's to fix, so it gets the schema's
+                  // explanation instead of an internal error.
+                  Effect.catch((error: unknown) =>
+                    isOrchestratorMcpFailure(error) ||
+                    (AiError.isAiError(error) &&
+                      error.reason._tag === "ToolParameterValidationError")
+                      ? Effect.succeed(
+                          new McpSchema.CallToolResult({
+                            isError: true,
+                            content: [{ type: "text", text: error.message }],
+                          }),
+                        )
+                      : Effect.die(error),
+                  ),
+                  // Schema services of a generic toolkit stay unresolved for the checker;
+                  // `services` holds every service the handlers declared.
+                  Effect.provideContext(
+                    Context.add(
+                      services,
+                      McpInvocationContext.McpInvocationContext,
+                      invocation,
+                    ) as Context.Context<unknown>,
+                  ),
+                );
+              }),
+          });
+        }
+      }),
+    ),
+  ).pipe(Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)));
+
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
@@ -1454,6 +1554,8 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
+
+const layerProviderToolkit = toolkitRegistration(ProviderToolkit, ProviderHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -1535,7 +1637,7 @@ export const layerInProcessMcpServer = McpServer.middleware<{
 
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
-    name: "T3 Code",
+    name: "Cue",
     version: packageJson.version,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
@@ -1556,11 +1658,12 @@ export const layerTools = Layer.mergeAll(
   layerThemeToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
-  layerPullRequestsToolkit,
+  whenProductFeature("pullRequestAgentTools", layerPullRequestsToolkit),
   layerIssuesToolkit,
-  layerDeviceToolkit,
+  whenProductFeature("devices", layerDeviceToolkit),
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerProviderToolkit,
 );
 
 const layerToolExposure = Layer.effect(
@@ -1569,15 +1672,11 @@ const layerToolExposure = Layer.effect(
     const server = yield* McpServer.McpServer;
     return McpToolExposure.make(
       () =>
-        server.tools
-          // Search finds only what this caller could list; these predicates read the request's scope.
-          .filter(({ annotations }) => {
-            const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-            return (
-              enabledWhen === undefined || enabledWhen({ protocolVersion: "", capabilities: {} })
-            );
-          })
-          .map(({ tool }) => ({ name: tool.name, description: tool.description ?? "" })),
+        server.tools.map(({ tool, annotations }) => ({
+          name: tool.name,
+          description: tool.description ?? "",
+          enabledWhen: Context.getOrUndefined(annotations, McpSchema.EnabledWhen),
+        })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
   }),
@@ -1585,8 +1684,9 @@ const layerToolExposure = Layer.effect(
 
 /**
  * A provider session that sends `MCP_TOOL_EXPOSURE_HEADER: deferred` lists only
- * the direct tools and what its `tool_search` calls loaded. Calls are never
- * gated, and every other client lists everything but `tool_search`.
+ * the direct tools and what its thread's `tool_search` calls loaded; `core` lists all
+ * but the search-only groups. Calls are never gated, and every other client lists
+ * everything but `tool_search`.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
@@ -1595,11 +1695,12 @@ const layerDeferredListing = McpServer.visibility(
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-      const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
-      if (headers[MCP_TOOL_EXPOSURE_HEADER] !== "deferred" || providerSessionId === undefined) {
+      const threadId = Option.getOrUndefined(scope)?.thread?.threadId;
+      const mode = headers[MCP_TOOL_EXPOSURE_HEADER];
+      if ((mode !== "deferred" && mode !== "core") || threadId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH;
       }
-      return exposure.isListed(providerSessionId, target);
+      return exposure.isListed(threadId, target, mode);
     });
   }),
   { global: true },
@@ -1672,6 +1773,11 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
+// Product tools register after core's, so a product tool replaces a core tool of the same name.
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+  Layer.mergeAll(
+    productMcpToolsLayer.pipe(Layer.provideMerge(layerTools)),
+    layerToolSearch,
+    layerMilestoneEvents,
+  ),
 );

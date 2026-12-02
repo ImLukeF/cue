@@ -198,7 +198,10 @@ const projectCommandUuid = SecureRandom.SecureRandom.pipe(
   ),
 );
 
-const makeProjectCliRuntimeLayer = (layerProjectService: typeof RuntimeLayer.layerProjectService) =>
+/** Core projects on a home whose server is not running; needs ServerConfig. */
+export const makeProjectCliRuntimeLayer = (
+  layerProjectService: typeof RuntimeLayer.layerProjectService,
+) =>
   layerProjectService.pipe(
     Layer.provideMerge(ProjectEnrichmentService.layer),
     Layer.provideMerge(RepositoryIdentityResolver.layer),

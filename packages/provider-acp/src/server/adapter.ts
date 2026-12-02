@@ -264,6 +264,8 @@ export interface AcpAdapterV2RuntimeInput {
   readonly extraRoots?: ReadonlyArray<string>;
   readonly mcpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  /** Linked project folders, sent with session setup to agents that read them. */
+  readonly additionalDirectories?: ReadonlyArray<string>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly resumeSessionId?: string;
@@ -3357,6 +3359,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           return {
             cwd: input.runtimePolicy.cwd ?? process.cwd(),
             runtimePolicy: input.runtimePolicy,
+            ...(input.runtimePolicy.additionalDirectories === undefined
+              ? {}
+              : { additionalDirectories: input.runtimePolicy.additionalDirectories }),
             ...(input.runtimePolicy.workspace === undefined
               ? {}
               : { extraRoots: input.runtimePolicy.workspace.extraRoots }),
@@ -9676,7 +9681,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ),
                   status: settledStatus,
                   ...(childTurnsContinue ? { childTurnsContinue: true } : {}),
-                  failure: failure ?? makeProviderFailure({ class: "provider_error" }),
+                  failure: failure ?? makeProviderFailure({ class: "provider_error", driver }),
                   ...(context.providerRetry === undefined
                     ? {}
                     : {
@@ -9863,7 +9868,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 recorded?.failure ??
                   makeProviderFailure({
                     class: "provider_error",
-                    message: `${flavor.runtimeHarness ?? driver} sent nothing for ${minutes} ${minutes === 1 ? "minute" : "minutes"}, so T3 Code stopped the turn and restarted the agent. Send a message to continue.`,
+                    message: `${flavor.runtimeHarness ?? driver} sent nothing for ${minutes} ${minutes === 1 ? "minute" : "minutes"}, so Cue stopped the turn and restarted the agent. Send a message to continue.`,
                   }),
                 recorded === undefined
                   ? undefined
@@ -9982,9 +9987,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           sessionId: string,
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+          const hasT3Mcp = mcpSession !== undefined;
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
-            hasT3Mcp: mcpSession !== undefined,
+            hasT3Mcp,
+            orchestrationInstructions:
+              hasT3Mcp && McpProviderSession.wantsOrchestrationInstructions(mcpSession),
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
           } satisfies T3AcpInstructionState;
           const userText =
@@ -10061,6 +10069,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
+          }
+          if (
+            !isNativeSlashCommand &&
+            turnInput.turnInstructions !== undefined &&
+            turnInput.turnInstructions.length > 0
+          ) {
+            prompt.push({ type: "text", text: turnInput.turnInstructions });
           }
           return {
             prompt,
@@ -10385,6 +10400,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       makeProviderFailure({
                         cause: failure,
                         class: "provider_error",
+                        driver,
                       }),
                   ).pipe(
                     Effect.andThen(

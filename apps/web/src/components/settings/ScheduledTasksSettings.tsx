@@ -3,6 +3,7 @@ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
+import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
   Clock3Icon,
@@ -49,7 +50,6 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 
 import { formatRelativeTime } from "../../timestampFormat";
@@ -147,6 +147,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { isProductFeatureShown } from "../../product/productFlags";
 import { useSearchableSetting } from "./settingsSearch";
 import {
   SettingsPageContainer,
@@ -466,6 +467,7 @@ export function ScheduledTasksSettings(target: {
     <SettingsPageContainer>
       <SettingsSection
         {...setting("scheduled-tasks")}
+        title={gt("Scheduled prompts")}
         variant="plain"
         headerAction={
           <Button
@@ -478,7 +480,7 @@ export function ScheduledTasksSettings(target: {
             }
           >
             <PlusIcon className="size-3" />
-            <T>New task</T>
+            <T>New prompt</T>
           </Button>
         }
       >
@@ -496,7 +498,7 @@ export function ScheduledTasksSettings(target: {
                 <T>No environments available</T>
               </EmptyTitle>
               <EmptyDescription>
-                <T>Connect an environment to manage scheduled tasks.</T>
+                <T>Connect an environment to manage scheduled prompts.</T>
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -732,29 +734,32 @@ function ScheduledTaskEnvironmentSection({
       {!connected ? (
         <SettingsRow
           title={gt("Environment disconnected")}
-          description={gt("Reconnect {label} to view its scheduled tasks.", {
-            label: environment.label,
+          description={gt("Reconnect {environment} to view its scheduled prompts.", {
+            environment: environment.label,
           })}
         />
       ) : tasksQuery.error ? (
-        <SettingsRow title={gt("Could not load scheduled tasks")} description={tasksQuery.error} />
+        <SettingsRow
+          title={gt("Could not load scheduled prompts")}
+          description={tasksQuery.error}
+        />
       ) : !tasks ? (
         <ScheduledTaskRowsSkeleton />
       ) : (
         <>
           {taskId && !linkedTask ? (
             <SettingsRow
-              title={gt("Task unavailable")}
+              title={gt("Prompt unavailable")}
               description={gt(
-                "This task was deleted or belongs to a different project. Check your project filter.",
+                "This prompt was deleted or belongs to a different project. Check your project filter.",
               )}
               role="status"
             />
           ) : null}
           {tasks.length === 0 ? (
             <SettingsRow
-              title={gt("No scheduled tasks")}
-              description={gt("No tasks match this environment and project selection.")}
+              title={gt("No scheduled prompts")}
+              description={gt("No prompts match this environment and project selection.")}
             />
           ) : (
             tasks.map((task) => (
@@ -855,7 +860,7 @@ function ScheduledTaskRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update scheduled task"),
+          title: gt("Could not update scheduled prompt"),
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -1482,7 +1487,7 @@ function ScheduledTaskDestination({
         <p className="text-muted-foreground">{detail}</p>
         {threadMode !== "new_thread" ? (
           <p className="text-muted-foreground">
-            <T>Deleting the thread also deletes this task.</T>
+            <T>Deleting the thread also deletes this prompt.</T>
           </p>
         ) : null}
       </div>
@@ -1646,7 +1651,7 @@ function ScheduledTaskEditorForm({
       selection === null
     ) {
       reportFailure(
-        gt("Scheduled task is incomplete"),
+        gt("Scheduled prompt is incomplete"),
         gt("Add a title, prompt, project, and model."),
       );
       return;
@@ -1682,7 +1687,7 @@ function ScheduledTaskEditorForm({
       reportFailure(
         gt("Once is not available here"),
         gt(
-          "This environment runs an older T3 Code. Update it to schedule a one-time task, or pick another schedule.",
+          "This environment runs an older Cue. Update it to schedule a one-time prompt, or pick another schedule.",
         ),
       );
       return;
@@ -1731,7 +1736,7 @@ function ScheduledTaskEditorForm({
     if (result._tag === "Failure") {
       submissionPending.current = false;
       if (!isAtomCommandInterrupted(result)) {
-        reportFailure(gt("Could not save scheduled task"), squashAtomCommandFailure(result));
+        reportFailure(gt("Could not save scheduled prompt"), squashAtomCommandFailure(result));
       }
       return;
     }
@@ -1741,7 +1746,7 @@ function ScheduledTaskEditorForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{draft.editingId ? gt("Edit task") : gt("New task")}</DialogTitle>
+        <DialogTitle>{draft.editingId ? gt("Edit prompt") : gt("New prompt")}</DialogTitle>
         <DialogDescription>
           <T>
             Run a prompt automatically on an interval, at a fixed time, once at a set date, or when
@@ -1826,7 +1831,7 @@ function ScheduledTaskEditorForm({
           ) : null}
           {editingTaskMissing ? (
             <p className="text-xs text-destructive" role="status">
-              <T>This scheduled task no longer exists.</T>
+              <T>This scheduled prompt no longer exists.</T>
             </p>
           ) : null}
           <Field label={gt("Name")} htmlFor="scheduled-task-title">
@@ -2073,12 +2078,15 @@ function ScheduledTaskEditorForm({
                 <Toggle value="interval">
                   <T>Every interval</T>
                 </Toggle>
-                <Toggle
-                  value="webhook"
-                  disabled={webhookDenial !== undefined && draft.scheduleMode !== "webhook"}
-                >
-                  <T>On webhook</T>
-                </Toggle>
+                {isProductFeatureShown("scheduledTaskWebhooks") ||
+                draft.scheduleMode === "webhook" ? (
+                  <Toggle
+                    value="webhook"
+                    disabled={webhookDenial !== undefined && draft.scheduleMode !== "webhook"}
+                  >
+                    <T>On webhook</T>
+                  </Toggle>
+                ) : null}
               </ToggleGroup>
             </div>
 
@@ -2086,7 +2094,7 @@ function ScheduledTaskEditorForm({
               <ManagedNotice>
                 {draft.scheduleMode === "webhook"
                   ? gt(
-                      "{webhookDenial} Switch this task to a time or an interval, or turn it off, to save it.",
+                      "{webhookDenial} Switch this prompt to a time or an interval, or turn it off, to save it.",
                       { webhookDenial },
                     )
                   : webhookDenial}

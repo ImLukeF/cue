@@ -23,6 +23,7 @@ import {
   shortcutKeyFromEvent,
 } from "../../keybindings";
 import { isMacPlatform } from "../../lib/utils";
+import { isProductFeatureShown } from "../../product/productFlags";
 import { METRIC_OPTIONS, WINDOW_OPTIONS } from "../usage/usageShortcuts";
 
 // Rank every usage command; mixing rank and alphabetical comparisons makes order input-dependent.
@@ -540,6 +541,10 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
 };
 
 export function commandLabel(command: KeybindingCommand, resolve: MessageResolver = m): string {
+  // Cue: without pull requests the command only copies the thread link.
+  if (command === "thread.copyReference" && !isProductFeatureShown("pullRequests")) {
+    return resolve(msg("Copy Thread Link"));
+  }
   const label = COMMAND_LABELS[command];
   if (label) return resolve(label);
   const usageLabel = USAGE_COMMAND_LABELS[command as keyof typeof USAGE_COMMAND_LABELS];

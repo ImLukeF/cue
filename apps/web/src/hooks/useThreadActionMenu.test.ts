@@ -35,12 +35,29 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+// Its toast description is a React element; this test's React mock renders none.
+vi.mock("../components/errors/ErrorDetails", () => ({
+  errorToastDescription: (error: unknown) => String(error),
+}));
+vi.mock("../product/threadActions", () => ({
+  productThreadActions: () => [
+    { id: "feature:test:act", label: "Act", run: () => recordEffect("feature") },
+  ],
+  runProductThreadAction: (
+    actions: ReadonlyArray<{ readonly id: string; readonly run: () => void }>,
+    menuId: string,
+  ) => actions.find((action) => action.id === menuId)?.run(),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
 }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
+}));
+vi.mock("gt-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("gt-react")>()),
+  useMessages: () => (message: string) => message,
 }));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
@@ -180,6 +197,14 @@ describe("thread menu permissions", () => {
       expect(state.effects).toEqual([]);
     },
   );
+
+  it("runs a feature entry once chosen", async () => {
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("feature:test:act");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual(["feature"]);
+  });
 
   it("offers find only to a header that can open it, without task permission", async () => {
     createMenu().openMenu(position);

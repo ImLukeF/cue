@@ -2,9 +2,11 @@ import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  getProviderStatusKey,
   getProviderSummary,
   getProviderVersionAdvisoryPresentation,
-  getProviderStatusKey,
+  isManagedOpenCodeBinaryPath,
+  withoutManagedOpenCodeNote,
 } from "./providerStatus";
 
 const provider: ServerProvider = {
@@ -22,6 +24,24 @@ const provider: ServerProvider = {
 };
 
 describe("getProviderSummary", () => {
+  it("shows a provider whose first check is still running as checking, without a warning", () => {
+    // The placeholder a driver publishes at startup: not installed, warning,
+    // unknown auth. Before this it read "Not found" or "Needs attention".
+    const pending: ServerProvider = {
+      ...provider,
+      installed: false,
+      version: null,
+      status: "warning",
+      auth: { status: "unknown" },
+      message: "OpenCode provider status has not been checked in this session yet.",
+      statusPending: true,
+    };
+    expect(getProviderSummary(pending)).toEqual({ headline: "Checking…", detail: null });
+    expect(getProviderStatusKey(pending, true)).toBe("checking");
+    expect(getProviderStatusKey(undefined, true)).toBe("checking");
+    expect(getProviderStatusKey(pending, false)).toBe("disabled");
+    expect(getProviderStatusKey({ ...pending, statusPending: false }, true)).toBe("warning");
+  });
   it("does not hide a provider error behind a previous authenticated state", () => {
     expect(
       getProviderSummary({
@@ -231,5 +251,57 @@ it("shows compatibility in the version popover even when the installed version i
     updateCommand: null,
     emphasis: "normal",
     targetVersion: null,
+  });
+});
+
+describe("isManagedOpenCodeBinaryPath", () => {
+  it("recognizes only the OpenCode the app installed", () => {
+    expect(isManagedOpenCodeBinaryPath("/Users/a/.cue/tools/opencode/1.19.3/opencode")).toBe(
+      true,
+    );
+    expect(
+      isManagedOpenCodeBinaryPath(
+        "C:\\Users\\a\\.cue\\tools\\opencode\\1.19.3\\opencode.exe",
+      ),
+    ).toBe(true);
+    expect(isManagedOpenCodeBinaryPath("/Users/a/.opencode/bin/opencode")).toBe(false);
+    expect(isManagedOpenCodeBinaryPath("opencode")).toBe(false);
+  });
+});
+
+describe("withoutManagedOpenCodeNote", () => {
+  const openCode: ServerProvider = {
+    ...provider,
+    instanceId: ProviderInstanceId.make("opencode"),
+    driver: ProviderDriverKind.make("opencode"),
+    version: "1.19.3",
+    compatibilityAdvisory: {
+      status: "graceful",
+      message: "This provider version has limited compatibility with this Cue release.",
+      recommendedVersion: null,
+      recommendedRange: null,
+    },
+  };
+  const managed =
+    "/Users/me/Library/Application Support/Cue/tools/opencode/1.19.3/opencode";
+
+  it("drops the 1.x note for the OpenCode the app pinned and installed", () => {
+    expect(withoutManagedOpenCodeNote(openCode, managed)?.compatibilityAdvisory).toBeUndefined();
+    expect(
+      withoutManagedOpenCodeNote(openCode, "C:\\Up\\tools\\opencode\\1.19.3\\opencode.exe")
+        ?.compatibilityAdvisory,
+    ).toBeUndefined();
+  });
+
+  it("keeps it for the user's own OpenCode and for any other advisory", () => {
+    expect(withoutManagedOpenCodeNote(openCode, "")).toBe(openCode);
+    expect(withoutManagedOpenCodeNote(openCode, "/Users/me/.opencode/bin/opencode")).toBe(openCode);
+    const other = { ...openCode, version: "1.19.4" };
+    expect(withoutManagedOpenCodeNote(other, managed)).toBe(other);
+    const broken = {
+      ...openCode,
+      compatibilityAdvisory: { ...openCode.compatibilityAdvisory!, status: "broken" as const },
+    };
+    expect(withoutManagedOpenCodeNote(broken, managed)).toBe(broken);
   });
 });

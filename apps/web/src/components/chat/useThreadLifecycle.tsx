@@ -2,6 +2,7 @@ import { msg, useGT, useMessages } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
@@ -13,6 +14,7 @@ import {
   shouldShowBranchMismatchBanner,
   chatActionErrorMessage,
   makeThreadErrorSetter,
+  threadActionErrorText,
 } from "../ChatView.logic";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useDeadlinePassed, useNowAfter } from "../../hooks/useDeadline";
@@ -269,7 +271,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         stackedThreadToast({
           type: "error",
           title: m(msg("Failed to un-settle thread")),
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
     }
@@ -312,7 +314,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         stackedThreadToast({
           type: "error",
           title: m(msg("Failed to wake thread")),
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
     }
@@ -542,8 +544,13 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     messages,
   );
 
-  const sendStandaloneCommand = async (text: string, failureMessage: string) => {
+  const sendStandaloneCommand = async (
+    text: string,
+    action: string,
+    resent?: Pick<ChatMessage, "attachments" | "context">,
+  ) => {
     if (!activeThread || !clientSettingsHydrated || sendInFlightRef.current) return;
+    const attachments = resent?.attachments ?? [];
     const context = composerRef.current?.getSendContext();
     if (!context?.providerAvailable) return;
 
@@ -559,6 +566,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         id: messageId,
         role: "user",
         text,
+        ...(attachments.length > 0 ? { attachments } : {}),
+        ...(resent?.context ? { context: resent.context } : {}),
         runId: null,
         createdAt,
         updatedAt: createdAt,
@@ -581,7 +590,13 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             environmentId,
             input: {
               threadId,
-              message: { messageId, role: "user", text, attachments: [] },
+              message: {
+                messageId,
+                role: "user",
+                text,
+                attachments,
+                ...(resent?.context ? { context: resent.context } : {}),
+              },
               modelSelection: context.selectedModelSelection,
               runtimeMode,
               interactionMode: DEFAULT_INTERACTION_MODE,
@@ -595,7 +610,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       resetLocalDispatch();
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        setThreadError(threadId, thrownErrorMessage(error, m) ?? failureMessage);
+        setThreadError(threadId, threadActionErrorText(error, action, "Try again."));
       }
     } else {
       clearUsageLimitsFor(routeThreadKey);
@@ -702,7 +717,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         stackedThreadToast({
           type: "error",
           title,
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          description: errorToastDescription(error),
         }),
       );
     };

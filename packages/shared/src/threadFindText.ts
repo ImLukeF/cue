@@ -234,7 +234,8 @@ export function searchableMessageSegments(
   return markdownThreadFindText(message.text || (message.streaming ? "" : "(empty response)"), {
     cwd,
     skills,
-    lineBreaks: shouldPreserveAssistantLineBreaks(message.text),
+    // Assistant rows render single line breaks as lines.
+    lineBreaks: true,
     renderInsights: true,
     theme,
   });

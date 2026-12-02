@@ -1,7 +1,14 @@
-import { msg, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import {
+  checkMachineTools,
+  MACHINE_TOOL_LABELS,
+  updateMachineTools,
+  useMachineToolUpdates,
+} from "@t3tools/tasks-web/machineTools";
+import { useEffect } from "react";
 
 import { APP_VERSION } from "~/branding";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
@@ -13,7 +20,13 @@ import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification.logic";
 import { useProviderUpdates } from "../ProviderUpdatesAction";
-import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
+import { SERVER_UP_TO_DATE_NOTE, useIsServerStillUpToDate } from "~/serverUpToDate/serverUpToDate";
+import {
+  canUpdateServer,
+  type ServerUpdateOutcome,
+  type ServerUpdateTarget,
+  useServerUpdate,
+} from "../ServerUpdateAction";
 import {
   type ChannelSwitchRelease,
   closeFinishedUpdateRun,
@@ -23,6 +36,7 @@ import {
   collectUpdateEverythingResult,
   describeUpdateEverything,
   runUpdateEverything,
+  type SkippedMachine,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -55,6 +69,7 @@ export function useUpdateEverything(
   localUpdateVersion: string | null,
   channelSwitch?: ChannelSwitchRelease,
 ) {
+  const gt = useGT();
   const targetVersion = localUpdateVersion ?? APP_VERSION;
   const { environments } = useEnvironments();
   const resolve = useMessages();
@@ -72,15 +87,118 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
-  const { targets: servers, skipped } = channelSwitch
+  const { targets: candidateServers, skipped: unreachable } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
     : collectServerUpdateTargets(machines, targetVersion, resolve);
+  // Cue: a boot-service host (the VPS) installs Cue builds from its own release mirror.
+  // Other servers install `t3` from npm, which Cue does not publish.
+  const isStillUpToDate = useIsServerStillUpToDate();
+  const stillUpToDate = (server: ServerUpdateTarget) =>
+    channelSwitch === undefined && isStillUpToDate(server);
+  const servers = candidateServers.filter(
+    (server) =>
+      (server.selfUpdate === "desktop-managed" || server.selfUpdate === "boot-service") &&
+      !stillUpToDate(server),
+  );
+  const skipped: ReadonlyArray<SkippedMachine> = [
+    ...unreachable,
+    ...candidateServers
+      .filter((server) => !servers.includes(server))
+      .map((server) => ({
+        environmentId: server.environmentId,
+        label: server.serverLabel,
+        reason: stillUpToDate(server)
+          ? resolve(SERVER_UP_TO_DATE_NOTE)
+          : gt("Update it on that machine"),
+      })),
+  ];
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
   const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);
   const providerUpdates = useProviderUpdates();
   // A track switch moves app and servers only; provider updates stay a separate choice.
   const providers = channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
+  const connectedKey = environments
+    .filter((environment) => environment.connection.phase === "connected")
+    .map((environment) => environment.environmentId)
+    .join(",");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks each newly connected machine which of gh, node and pnpm are behind
+  useEffect(() => {
+    if (connectedKey === "") return;
+    void checkMachineTools(
+      connectedKey.split(",") as Array<(typeof environments)[number]["environmentId"]>,
+    );
+  }, [connectedKey]);
+  const toolsByEnvironment = useMachineToolUpdates();
+  // Cue: gh, node and pnpm update with the providers on each machine.
+  const toolMachines = channelSwitch
+    ? []
+    : environments.flatMap((environment) => {
+        const tools = (toolsByEnvironment.get(environment.environmentId) ?? []).filter(
+          (tool) => tool.updateAvailable,
+        );
+        return environment.connection.phase === "connected" && tools.length > 0
+          ? [{ environmentId: environment.environmentId, label: environment.label, tools }]
+          : [];
+      });
+  const updateTools = () =>
+    Promise.all(
+      toolMachines.map(async (machine) => {
+        const result = await updateMachineTools(
+          machine.environmentId,
+          machine.tools.map((tool) => tool.name),
+        ).catch((error: unknown) => ({
+          results: [
+            {
+              name: machine.tools[0]!.name,
+              ok: false,
+              version: null,
+              message: error instanceof Error ? error.message : String(error),
+            },
+          ],
+        }));
+        const failed = result.results.filter((entry) => !entry.ok);
+        return {
+          environmentId: machine.environmentId,
+          failure:
+            failed.length === 0
+              ? null
+              : failed
+                  .map((entry) => `${MACHINE_TOOL_LABELS[entry.name]}: ${entry.message ?? ""}`)
+                  .join("; "),
+        };
+      }),
+    );
+  const providerMachineRows = new Map<
+    (typeof environments)[number]["environmentId"],
+    {
+      environmentId: (typeof environments)[number]["environmentId"];
+      label: string;
+      providers: Array<string>;
+    }
+  >();
+  for (const machine of providers.machines) {
+    providerMachineRows.set(machine.environmentId, {
+      environmentId: machine.environmentId,
+      label: machine.label,
+      providers: machine.candidates.map(
+        (candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver,
+      ),
+    });
+  }
+  for (const machine of toolMachines) {
+    const row = providerMachineRows.get(machine.environmentId) ?? {
+      environmentId: machine.environmentId,
+      label: machine.label,
+      providers: [],
+    };
+    row.providers.push(
+      ...machine.tools.map((tool) =>
+        `${MACHINE_TOOL_LABELS[tool.name]} ${tool.latestVersion ?? ""}`.trim(),
+      ),
+    );
+    providerMachineRows.set(machine.environmentId, row);
+  }
   const updateServer = useServerUpdate();
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
@@ -92,19 +210,13 @@ export function useUpdateEverything(
       localMachines: machines.filter((machine) => machine.hostedByThisApp),
       servers: moving,
       skipped,
-      providerMachines: providers.machines.map((machine) => ({
-        environmentId: machine.environmentId,
-        label: machine.label,
-        providers: machine.candidates.map(
-          (candidate) => PROVIDER_DISPLAY_NAMES[candidate.driver] ?? candidate.driver,
-        ),
-      })),
+      providerMachines: Array.from(providerMachineRows.values()),
     },
     resolve,
   );
 
   return {
-    hasUpdates: servers.length > 0 || providers.machines.length > 0,
+    hasUpdates: servers.length > 0 || providerMachineRows.size > 0,
     machines,
     ...view,
     restarts,
@@ -121,7 +233,7 @@ export function useUpdateEverything(
       };
       const startedAt = Date.now();
       const machinesById = new Map<UpdateRunMachine["environmentId"], UpdateRunMachine>();
-      for (const machine of providers.machines) {
+      for (const machine of providerMachineRows.values()) {
         machinesById.set(machine.environmentId, {
           environmentId: machine.environmentId,
           label: machine.label,
@@ -162,7 +274,18 @@ export function useUpdateEverything(
         const outcome = await runUpdateEverything({
           ...(downloadLocal ? { downloadLocal: () => downloadLocal(reportLocalError) } : {}),
           updateProviders: async () => {
-            const runs = await providers.updateAll({ quiet: true });
+            const [runs, toolRuns] = await Promise.all([
+              providers.updateAll({ quiet: true }),
+              updateTools(),
+            ]);
+            for (const toolRun of toolRuns) {
+              if (toolRun.failure === null) continue;
+              const earlier = providerFailures.get(toolRun.environmentId);
+              providerFailures.set(
+                toolRun.environmentId,
+                earlier ? `${earlier}; ${toolRun.failure}` : toolRun.failure,
+              );
+            }
             const outcomes = runs.map((run) => {
               const runOutcome = getProviderUpdateRunOutcome(run);
               if (runOutcome.status !== "updated") {
@@ -196,7 +319,7 @@ export function useUpdateEverything(
             );
             return outcomes;
           },
-          ...(providers.machines.length > 0
+          ...(providerMachineRows.size > 0
             ? {
                 stageServers: () =>
                   new Map(

@@ -271,7 +271,12 @@ it.effect.each([false, true])(
       const events: string[] = [];
       const app = yield* runStubbedDesktop({
         localEnvironmentEnabled: true,
-        environment: {},
+        environment: {
+          // Cue's V1 data upgrade check reads these before the backend starts.
+          path: {
+            join: (...parts: ReadonlyArray<string>) => parts.join("/"),
+          } as unknown as Path.Path,
+        },
         fileSystem: FileSystem.layerNoop({}),
         record: (event) =>
           Effect.sync(() => {

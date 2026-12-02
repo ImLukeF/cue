@@ -6,6 +6,7 @@ import {
   RELAY_HOOK_DELIVERY_TYP,
   verifyRelayJwt,
 } from "@t3tools/shared/relayJwt";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -14,6 +15,7 @@ import * as Option from "effect/Option";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CLOUD_MINT_PUBLIC_KEY, RELAY_ISSUER_SECRET, RELAY_URL_SECRET } from "../cloud/config.ts";
+import { inRelayTime, RelayClock } from "../cloud/RelayClock.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 /** Covers the relay's 24-hour hold plus a margin. */
@@ -54,6 +56,7 @@ const make = Effect.gen(function* () {
       const relayIssuer = Option.isSome(issuer) ? issuer : relayUrl;
       if (Option.isNone(publicKey) || Option.isNone(relayIssuer)) return Option.none();
       const environmentId = yield* environment.getEnvironmentId;
+      const clock = inRelayTime(yield* Clock.Clock, yield* (yield* RelayClock).offsetMillis);
       const payload = yield* verifyRelayJwt(RelayHookDeliveryProofPayload, {
         publicKey: publicKey.value,
         token: proof,
@@ -61,7 +64,11 @@ const make = Effect.gen(function* () {
         issuer: normalizeRelayIssuer(relayIssuer.value),
         audience: `t3-env:${environmentId}`,
         maxTokenAge: MAX_PROOF_AGE,
-      }).pipe(Effect.provideService(Signature.Signature, signature), Effect.option);
+      }).pipe(
+        Effect.provideService(Signature.Signature, signature),
+        Effect.provideService(Clock.Clock, clock),
+        Effect.option,
+      );
       // The proof must name exactly this delivery, so it cannot be lifted onto another one.
       if (
         Option.isNone(payload) ||

@@ -8,6 +8,7 @@ import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 import { useStableCallback } from "./useStableCallback";
+import { useGT } from "gt-react";
 
 /** `msg()` sentences, resolved when the error is shown, so users read whole ones. */
 export interface ClipboardTarget {
@@ -233,6 +234,20 @@ export async function readTextFromClipboard(target?: ClipboardTarget): Promise<s
   }
 }
 
+// Loaded lazily, and outside the hook for the React Compiler: the toast module imports this hook.
+function showCopyFailedToast(gt: ReturnType<typeof useGT>) {
+  void import("~/components/ui/toast").then(({ toastManager }) =>
+    toastManager.add({
+      type: "error",
+      title: gt("Couldn't copy"),
+      description: gt(
+        "Cue couldn't copy to your clipboard. Select the text and copy it yourself.",
+      ),
+      data: { hideCopyButton: true },
+    }),
+  );
+}
+
 export function useCopyToClipboard<TContext = void>({
   timeout = 2000,
   target,
@@ -254,6 +269,7 @@ export function useCopyToClipboard<TContext = void>({
   ) => void;
   isCopied: boolean;
 } {
+  const gt = useGT();
   const [isCopied, setIsCopied] = React.useState(false);
   const timeoutIdRef = React.useRef<NodeJS.Timeout | null>(null);
   const copyToClipboard = useStableCallback(
@@ -282,7 +298,12 @@ export function useCopyToClipboard<TContext = void>({
         },
         (error) => {
           console.error(error);
-          onError?.(error, ctx);
+          if (onError) {
+            onError(error, ctx);
+            return;
+          }
+          // Most callers pass no onError; a silent failed copy reads as success.
+          showCopyFailedToast(gt);
         },
       );
     },

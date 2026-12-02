@@ -15,6 +15,27 @@ afterEach(() => {
 });
 
 describe("loadRepoEnv", () => {
+  it("reads Cue CUE_ names from every source", () => {
+    const repoRoot = makeTemporaryDirectory();
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env"),
+      "T3CODE_RELAY_URL=https://root.example.test\nCUE_DEV_AUTH_TOKEN=root-token\n",
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env.local"),
+      "CUE_RELAY_URL=https://local.example.test\n",
+    );
+
+    const env = loadRepoEnv({
+      baseEnv: { CUE_CLERK_PUBLISHABLE_KEY: "pk_process" },
+      repoRoot,
+    });
+
+    expect(env.T3CODE_RELAY_URL).toBe("https://local.example.test");
+    expect(env.T3CODE_DEV_AUTH_TOKEN).toBe("root-token");
+    expect(env.T3CODE_CLERK_PUBLISHABLE_KEY).toBe("pk_process");
+    expect(env.VITE_CLERK_PUBLISHABLE_KEY).toBe("pk_process");
+  });
   it("applies process, root local, and root precedence in that order", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
@@ -49,6 +70,19 @@ describe("loadRepoEnv", () => {
       EXPO_PUBLIC_CLERK_JWT_TEMPLATE: "template_ci",
       T3CODE_RELAY_URL: "https://ci.example.test",
       VITE_T3CODE_RELAY_URL: "https://ci.example.test",
+    });
+  });
+
+  it("projects the web push VAPID public key to the web build alias", () => {
+    expect(
+      loadRepoEnv({
+        baseEnv: { CUE_WEB_PUSH_VAPID_PUBLIC_KEY: "BPublicKey" },
+        repoRoot: makeTemporaryDirectory(),
+      }),
+    ).toEqual({
+      CUE_WEB_PUSH_VAPID_PUBLIC_KEY: "BPublicKey",
+      T3CODE_WEB_PUSH_VAPID_PUBLIC_KEY: "BPublicKey",
+      VITE_WEB_PUSH_VAPID_PUBLIC_KEY: "BPublicKey",
     });
   });
 });

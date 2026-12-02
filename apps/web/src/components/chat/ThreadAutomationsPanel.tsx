@@ -77,6 +77,7 @@ export function ThreadAutomationsPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const gt = useGT();
   const canOperate = useAtomValue(
     serverEnvironment.runScheduledTaskNow.permissionAtom(props.environmentId),
   );
@@ -92,7 +93,6 @@ export function ThreadAutomationsPanel(props: {
   });
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const navigate = useNavigate();
-  const gt = useGT();
   const m = useMessages();
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
@@ -125,7 +125,7 @@ export function ThreadAutomationsPanel(props: {
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt("Could not update automation"), squashAtomCommandFailure(result));
+      reportFailure(gt("Could not update scheduled prompt"), squashAtomCommandFailure(result));
     }
   };
 
@@ -142,14 +142,14 @@ export function ThreadAutomationsPanel(props: {
     });
     setBusyTaskId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt("Could not run automation"), squashAtomCommandFailure(result));
+      reportFailure(gt("Could not run scheduled prompt"), squashAtomCommandFailure(result));
     }
   };
 
   return (
     <ThreadDetailsSection
       headingId="thread-details-automations-heading"
-      title={gt("Automations")}
+      title={gt("Scheduled prompts")}
       data-thread-automations-panel
       actions={
         <SharedTooltipTrigger
@@ -158,7 +158,7 @@ export function ThreadAutomationsPanel(props: {
               size="icon-xs"
               variant="ghost"
               part="icon"
-              aria-label={gt("Manage scheduled tasks")}
+              aria-label={gt("Manage scheduled prompts")}
               onClick={() =>
                 void navigate({
                   to: "/settings/scheduled-tasks",
@@ -171,7 +171,7 @@ export function ThreadAutomationsPanel(props: {
           }
           label={
             <>
-              <T>Manage scheduled tasks</T>
+              <T>Manage scheduled prompts</T>
             </>
           }
         />

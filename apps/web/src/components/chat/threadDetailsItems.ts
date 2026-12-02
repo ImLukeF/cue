@@ -1,6 +1,8 @@
 import type { ClientSettings } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
+import { isProductFeatureShown } from "../../product/productFlags";
+
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_ITEMS = [
   { id: "environment", label: msg("Environment and worktree"), defaultVisible: true },
@@ -28,6 +30,10 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },
   { id: "context", label: msg("Context window"), defaultVisible: false },
 ] as const;
+
+// Cue: project scripts run in the terminal, which a product can hide.
+export const shownThreadDetailsItems = () =>
+  THREAD_DETAILS_ITEMS.filter((item) => item.id !== "scripts" || isProductFeatureShown("terminal"));
 
 export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];
 export type ThreadDetailsVisibility = Readonly<Record<ThreadDetailsItemId, boolean>>;

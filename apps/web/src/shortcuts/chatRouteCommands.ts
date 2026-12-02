@@ -1,4 +1,6 @@
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { newThreadStartsWithoutProject } from "../sidebarProjects/SidebarThreadsSection";
+import { sidebarComputerScratchTarget } from "../sidebarComputers/sidebarComputerSelection";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
@@ -141,7 +143,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
-        const environmentId = scratch.scratchEnvironmentId(
+        const environmentId = sidebarComputerScratchTarget(
+          scratch,
           activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
         );
         if (environmentId === null) return;
@@ -149,6 +152,20 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        const { boringSidebarEnabled } = getClientSettings();
+        // Cue: New thread opens a chat without a project, as the sidebar's Threads pencil does.
+        if (newThreadStartsWithoutProject(boringSidebarEnabled)) {
+          const { activeThread, activeDraftThread } = readThreadContext();
+          const environmentId = sidebarComputerScratchTarget(
+            scratch,
+            activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
+          );
+          if (environmentId !== null) {
+            claim(event);
+            void scratch.startScratchThread(environmentId);
+            return;
+          }
+        }
         const groups = readProjectGroups();
         if (
           !shouldCreateNewThreadInCurrentProject(
@@ -174,7 +191,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
             stackedThreadToast({
               type: "info",
               title: m(msg("Preview is desktop-only")),
-              description: m(msg("Open T3 Code in the desktop app to use the in-app preview.")),
+              description: m(msg("Open Cue in the desktop app to use the in-app preview.")),
             }),
           );
           return;

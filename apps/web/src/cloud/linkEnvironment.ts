@@ -23,7 +23,11 @@ import {
 } from "@t3tools/contracts/relay";
 import { EnvironmentRegistry, EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { request, runStream } from "@t3tools/client-runtime/rpc";
-import { ManagedRelay, relayRequestFailureDetail } from "@t3tools/client-runtime/relay";
+import {
+  environmentLinkFailureDetail,
+  ManagedRelay,
+  relayRequestFailureDetail,
+} from "@t3tools/client-runtime/relay";
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 
 import { m } from "../i18n/messages";
@@ -69,7 +73,7 @@ const ensureRelayClientAvailable = Effect.fn("linkEnvironment.ensureRelayClientA
     if (status.status === "unsupported") {
       return yield* new CloudEnvironmentLinkError({
         message: m(
-          msg("T3 Code cannot install the relay client automatically on {platform}-{arch}.", {
+          msg("Cue cannot install the relay client automatically on {platform}-{arch}.", {
             platform: status.platform,
             arch: status.arch,
           }),
@@ -110,10 +114,13 @@ const ensureRelayClientAvailable = Effect.fn("linkEnvironment.ensureRelayClientA
         message:
           installedStatus.status === "unsupported"
             ? m(
-                msg("T3 Code cannot install the relay client automatically on {platform}-{arch}.", {
-                  platform: installedStatus.platform,
-                  arch: installedStatus.arch,
-                }),
+                msg(
+                  "Cue cannot install the relay client automatically on {platform}-{arch}.",
+                  {
+                    platform: installedStatus.platform,
+                    arch: installedStatus.arch,
+                  },
+                ),
               )
             : m(msg("The relay client is still unavailable after installation.")),
       });
@@ -132,11 +139,17 @@ const isEnvironmentCloudApiError = Schema.is(
   ]),
 );
 
-function decodedRelayClientError(message: string) {
+function decodedRelayClientError(
+  message: string,
+  link?: { readonly challenge: string; readonly proof: string },
+) {
   return (cause: ManagedRelay.ManagedRelayClientError) => {
     const failed = cause._tag === "ManagedRelayRequestFailedError" ? cause : undefined;
     const traceId = "traceId" in cause ? cause.traceId : undefined;
-    const detail = (failed && relayRequestFailureDetail(failed)) ?? cause.message;
+    const detail =
+      (failed &&
+        (link ? environmentLinkFailureDetail(failed, link) : relayRequestFailureDetail(failed))) ??
+      cause.message;
     return new CloudEnvironmentLinkError({
       message: detail ? m(msg("{message}: {detail}", { message, detail })) : message,
       cause,
@@ -300,8 +313,8 @@ export const checkCloudReachability: (input: {
         request: ({ client, headers }) => client.checkReachability({ headers }),
       },
       {
-        message: msg("Could not check T3 Connect."),
-        withDetail: msg("Could not check T3 Connect: {detail}"),
+        message: msg("Could not check Cue Connect."),
+        withDetail: msg("Could not check Cue Connect: {detail}"),
       },
     );
   });
@@ -369,7 +382,7 @@ export const unlinkEnvironmentFromCloud: (input: {
           decodedRelayClientError(
             m(
               msg(
-                "Disconnected locally, but T3 Connect did not confirm it removed this environment",
+                "Disconnected locally, but Cue Connect did not confirm it removed this environment",
               ),
             ),
           ),
@@ -467,6 +480,10 @@ export const linkEnvironmentToCloud: (input: {
       Effect.mapError(
         decodedRelayClientError(
           m(msg("{url} failed", { url: `${configuredRelayUrl}/v1/client/environment-links` })),
+          {
+            challenge: challenge.challenge,
+            proof,
+          },
         ),
       ),
     );

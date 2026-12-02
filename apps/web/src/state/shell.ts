@@ -72,6 +72,11 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   if (Option.isNone(catalog)) {
     return false;
   }
+  // Cue: the persisted catalog can emit before the primary environment
+  // registers; its projects are unknown then, not absent.
+  if (expectsPrimaryEnvironment() && !hasPrimaryEnvironment(catalog.value)) {
+    return false;
+  }
   for (const environmentId of enabledEnvironmentIds(catalog.value)) {
     if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
       continue;
@@ -90,18 +95,19 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   return true;
 }).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
 
+export function hasPrimaryEnvironment(catalog: EnvironmentCatalogState): boolean {
+  return Array.from(catalog.entries.values()).some(
+    (entry) => entry.target._tag === "PrimaryConnectionTarget",
+  );
+}
+
 // Catalog can precede primary discovery; an empty or incomplete catalog cannot prove absence.
 function catalogIsComplete(
   catalog: EnvironmentCatalogState,
   requiresPrimaryEnvironment: boolean,
 ): boolean {
   if (!catalog.isReady || catalog.entries.size === 0) return false;
-  return (
-    !requiresPrimaryEnvironment ||
-    Array.from(catalog.entries.values()).some(
-      (entry) => entry.target._tag === "PrimaryConnectionTarget",
-    )
-  );
+  return !requiresPrimaryEnvironment || hasPrimaryEnvironment(catalog);
 }
 
 export function createAllEnvironmentProjectSnapshotsReadyAtom(input: {

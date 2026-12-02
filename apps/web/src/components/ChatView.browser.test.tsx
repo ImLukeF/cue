@@ -33,6 +33,7 @@ import stylesheet from "~/index.css?inline";
 import { environmentContextRecord } from "~/lib/composerContextRecords";
 import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { usePromptStashStore } from "~/promptStashStore";
+import { isProductFeatureShown } from "~/product/productFlags";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -131,6 +132,12 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
+}));
+// Upstream's Issues, which the Cue product leaves off until a setting turns them on.
+vi.mock(import("~/issuesSetting/issuesShown"), () => ({
+  isIssuesSettingShown: () => false,
+  areIssuesShown: () => true,
+  useIssuesShown: () => true,
 }));
 
 it("opens a linked Linear issue from an inactive thread's sidebar badge", async () => {
@@ -232,6 +239,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    // Cue: issue badges are on upstream's detailed rows, not our compact ones.
+    sidebarThreadList: "detailed",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   await page.viewport(1400, 900);
@@ -283,6 +292,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${linked.id}`);
   await expect.element(page.getByRole("heading", { name: liveTitle })).toBeVisible();
   await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
+  // Cue: Thread details shows linked items with the pull request screens, which we hide.
+  if (!isProductFeatureShown("pullRequests")) return;
   await expect
     .element(
       page.getByRole("region", { name: "Thread details" }).getByRole("link", {
@@ -615,6 +626,8 @@ it("opens the thread actions menu for an older settled thread the shell leaves o
   using _environment = installFakeEnvironment([thread]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    // Cue: our compact rows name their menu button like the header's; upstream's rows do not.
+    sidebarThreadList: "detailed",
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
 
@@ -764,7 +777,8 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
 
   await rejectPendingCommand("Attachment 'sample.png' cannot be sent.");
 
-  await expect.element(page.getByText("Attachment 'sample.png' cannot be sent.")).toBeVisible();
+  // Cue's banner wraps the reason in its own sentence.
+  await expect.element(page.getByText(/attachment 'sample\.png' cannot be sent\./i)).toBeVisible();
   await expect.element(page.getByText("Failed prompt")).not.toBeInTheDocument();
   expect(editor.element().textContent).toContain("Next draft");
 });

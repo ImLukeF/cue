@@ -2,9 +2,11 @@ import {
   type DraftId,
   deriveEffectiveComposerModelState,
   useComposerDraftModelState,
+  useComposerDraftReleaseKey,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
 import {
+  type EnvironmentId,
   type ModelSelection,
   type ProjectId,
   ProviderDriverKind,
@@ -17,6 +19,7 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { type UnifiedSettings } from "@t3tools/contracts/settings";
+import { productSurface } from "../../product/productFlags";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
 import { resolveComposerProviderSelection } from "../ChatView.logic";
 
@@ -36,6 +39,8 @@ export function useComposerProviderModel(
     readonly threadModelSelection: ModelSelection | null | undefined;
     readonly projectModelSelection: ModelSelection | null | undefined;
     readonly promptInjectionState: ReturnType<typeof getComposerPromptInjectionState>;
+    /** The environment whose providers `providerStatuses` are. */
+    readonly environmentId: EnvironmentId;
     readonly threadStarted: boolean;
   },
 ) {
@@ -50,9 +55,11 @@ export function useComposerProviderModel(
     candidateInstanceIds,
     lockedProvider,
     lockedInstanceId,
+    environmentId,
     threadStarted,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
+  const draftKey = useComposerDraftReleaseKey(threadRef);
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
     providerStatuses,
     settings,
@@ -68,6 +75,7 @@ export function useComposerProviderModel(
     ],
     lockedProvider,
     lockedInstanceId,
+    preferRunnableCandidate: !threadStarted && !draftModelState.modelSelectionExplicit,
   });
   const selectedInstanceId =
     selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;
@@ -83,6 +91,11 @@ export function useComposerProviderModel(
     threadModelSelection,
     projectModelSelection,
     settings,
+    // Upstream follows the catalog's default as it changes.
+    shownDefaultScope:
+      productSurface("composerContextRow") === "cue" && draftKey !== null
+        ? { draftKey, environmentId }
+        : null,
   });
   const selectedProviderModels = selection.selectedProviderEntry?.models ?? NO_PROVIDER_MODELS;
   const composerProviderState = getComposerProviderState({

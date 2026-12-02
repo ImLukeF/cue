@@ -1,8 +1,9 @@
-import type { ProviderInteractionMode } from "@t3tools/contracts";
+import type { ProviderInteractionMode, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const T3_CODE_ORCHESTRATION_SECTIONS: ReadonlyArray<string> = [
-  `## T3 Code orchestration
+  `## Cue orchestration
 
 Ordinary coding tasks need no T3 tools.
 
@@ -29,16 +30,86 @@ export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
 ${T3_CODE_ORCHESTRATION_SECTIONS.join("\n\n")}
 `;
 
+/** Tools the orchestration block teaches; `*` ends a prefix. */
+const T3_CODE_ORCHESTRATION_TOOLS = [
+  "orchestrator_capabilities",
+  "delegate_task",
+  "task_status",
+  "task_cancel",
+  "create_threads",
+  "schedule_task",
+  "t3_thread_*",
+  "t3_worktree_*",
+  "html_preview",
+  "html_render",
+];
+
+/**
+ * Whether a configured tool list names a tool the orchestration block
+ * teaches. Names may carry a harness MCP prefix such as `mcp__t3-code__`.
+ */
+export function namesOrchestrationTool(tools: ReadonlyArray<string>): boolean {
+  return tools.some((tool) => {
+    const prefixEnd = tool.lastIndexOf("__");
+    const name = prefixEnd < 0 ? tool : tool.slice(prefixEnd + 2);
+    return T3_CODE_ORCHESTRATION_TOOLS.some((pattern) =>
+      pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : name === pattern,
+    );
+  });
+}
+
+/**
+ * Decides whether a thread's agent gets the orchestration block. `undefined`
+ * keeps the default, which every session with the T3 MCP server gets. A
+ * product feature that starts agents with a narrower job (task agents)
+ * registers one at activation; chats are never narrowed.
+ */
+export type OrchestrationInstructionsResolver = (
+  threadId: ThreadId,
+) => Effect.Effect<boolean | undefined>;
+
+let orchestrationInstructionsResolver: OrchestrationInstructionsResolver | undefined;
+
+/** Registers the resolver for the lifetime of the calling scope. */
+export const registerOrchestrationInstructionsResolver = (
+  resolver: OrchestrationInstructionsResolver,
+) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      orchestrationInstructionsResolver = resolver;
+    }),
+    () =>
+      Effect.sync(() => {
+        if (orchestrationInstructionsResolver === resolver) {
+          orchestrationInstructionsResolver = undefined;
+        }
+      }),
+  );
+
+/** Read when a thread's MCP session is prepared; a failing resolver keeps the block. */
+export const orchestrationInstructionsFor = (threadId: ThreadId): Effect.Effect<boolean> =>
+  orchestrationInstructionsResolver === undefined
+    ? Effect.succeed(true)
+    : orchestrationInstructionsResolver(threadId).pipe(
+        Effect.map((wanted) => wanted ?? true),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not resolve orchestration instructions; keeping them.", {
+            threadId,
+            cause,
+          }).pipe(Effect.as(true)),
+        ),
+      );
+
 export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
-## T3 Code browser
+## Cue browser
 
 When browser work was asked, \`preview_*\` is the browser you share with the user: \`preview_status\` first, then \`preview_open\` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or \`preview_open\` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.
 `;
 
 const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot", "device_close"];
 
-const deviceToolInstructions = (loadTools: string) => `## T3 Code devices
+const deviceToolInstructions = (loadTools: string) => `## Cue devices
 
 When a task needs an iOS Simulator or Android Emulator, on this machine or on an SSH device host such as a remote Mac, use the device tools so the user can watch it in the Device panel.${loadTools}
 1. Call \`device_list\` unless you already have the device's \`hostId\` and \`id\`.
@@ -59,17 +130,19 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
 // its tools, so they need the terminal transport other harnesses never use.
 const T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS = `ACP fallback: if the T3 tools are absent and \`T3_ACP_MCP_NODE\` is present, call them through the terminal: \`ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" \${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities '{}'\` (\`T3_ACP_MCP_ENTRYPOINT\` is unset for a standalone executable). Delegate with \`acp-mcp-call delegate_task '{"task":"...","target":{"providerInstanceId":"...","model":"..."},"mode":"async","clientRequestId":"..."}'\`. On Windows, run \`T3_ACP_MCP_CALL\` instead and pipe the JSON to stdin, as in PowerShell \`'{}' | & $env:T3_ACP_MCP_CALL orchestrator_capabilities -\`, writing non-ASCII characters as \`\\uXXXX\` escapes.`;
 
-const T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS = `## T3 Code interaction mode: Default
+const T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS = `## Cue interaction mode: Default
 
-Prefer making reasonable assumptions and carrying out the user's request. Ask a concise question only when a missing user decision would materially change the result. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.`;
+Prefer making reasonable assumptions and carrying out the user's request. Ask a concise question only when a missing user decision would materially change the result. Treat this mode as active until Cue supplies a different interaction-mode instruction.`;
 
-const T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS = `## T3 Code interaction mode: Plan
+const T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS = `## Cue interaction mode: Plan
 
-Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until T3 Code supplies a different interaction-mode instruction.`;
+Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until Cue supplies a different interaction-mode instruction.`;
 
 export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
+  /** Absent means the orchestration block follows `hasT3Mcp`. */
+  readonly orchestrationInstructions?: boolean;
   readonly hasDeviceTools: boolean;
 }
 
@@ -81,9 +154,12 @@ export function t3AcpPromptWithInstructions(input: {
 }): string {
   // Native slash commands must remain at the start of the prompt.
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
+  const orchestration = input.state.hasT3Mcp && input.state.orchestrationInstructions !== false;
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
+    (input.previousState.orchestrationInstructions !== false) ===
+      (input.state.orchestrationInstructions !== false) &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools
   ) {
     return input.prompt;
@@ -92,14 +168,12 @@ export function t3AcpPromptWithInstructions(input: {
     input.state.interactionMode === "plan"
       ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
-    ...(input.state.hasT3Mcp
-      ? [
-          T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
-          ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
-          T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
-        ]
+    ...(input.state.hasT3Mcp ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
+    ...(input.state.hasT3Mcp && input.state.hasDeviceTools
+      ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS]
       : []),
+    ...(orchestration ? [T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()] : []),
+    ...(input.state.hasT3Mcp ? [T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS] : []),
   ];
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
@@ -116,6 +190,7 @@ function prependT3OrchestrationInstructions(prompt: string, instructions: string
 /** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
 export function t3OrchestrationPrompt(input: {
   readonly prompt: string;
+  /** Whether the session has the T3 MCP server and its agent should get the block. */
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly orchestrationDelivered: boolean;

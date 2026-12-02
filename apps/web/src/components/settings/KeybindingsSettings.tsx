@@ -103,6 +103,10 @@ import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  isProductKeybindingShown,
+  withoutHiddenProductKeybindings,
+} from "../../product/productFlags";
 
 function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
   const parts = formatShortcutKeyParts(shortcut);
@@ -265,8 +269,8 @@ function UnknownWhenVariableWarning({
   return (
     <WarningTooltipIcon label={label} focusable={focusable} className="size-4.5">
       <T>
-        T3 Code does not recognize this condition yet. It can still be saved, but it may not match
-        unless the runtime provides it.
+        Cue does not recognize this condition yet. It can still be saved, but it may not
+        match unless the runtime provides it.
       </T>
     </WarningTooltipIcon>
   );
@@ -1495,10 +1499,12 @@ function keybindingAnchorIds(rows: ReturnType<typeof buildKeybindingRows>) {
 function useKeybindingCatalog() {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
-  const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
+  const merged = withoutHiddenProductKeybindings(
+    mergeWithDefaultKeybindings(serverKeybindings ?? []),
+  );
   const m = useMessages();
   return {
-    commandOptions: buildKeybindingCommandOptions(merged, m),
+    commandOptions: buildKeybindingCommandOptions(merged, m).filter(isProductKeybindingShown),
     allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m),
   };
 }

@@ -1,5 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   getAddProjectInitialQuery,
@@ -34,7 +32,8 @@ import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { newProjectId } from "~/lib/utils";
-import { useProjects, useThreadShells, waitForProject } from "~/state/entities";
+import { isProductFeatureShown } from "~/product/productFlags";
+import { useProjects, useQuietThreadShells, waitForProject } from "~/state/entities";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
@@ -52,6 +51,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { suggestAppAccessForRemote } from "../sourceControlAppAccessToast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 
 type LinkState =
   | { readonly status: "opening" }
@@ -66,7 +66,10 @@ type LinkState =
 type LinkLaunch =
   | {
       readonly kind: "thread";
-      readonly thread: Pick<ReturnType<typeof useThreadShells>[number], "environmentId" | "id">;
+      readonly thread: Pick<
+        ReturnType<typeof useQuietThreadShells>[number],
+        "environmentId" | "id"
+      >;
     }
   | { readonly kind: "draft"; readonly project: EnvironmentProject }
   | { readonly kind: "scratch" }
@@ -110,7 +113,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   const navigate = useNavigate();
   const ready = useAtomValue(allReachableShellsLiveAtom);
   const projects = useProjects();
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const handleNewThread = useNewThreadHandler();
@@ -145,7 +148,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       replace: true,
     }).catch(() => null);
     if (opened === null) {
-      setState({ status: "failed", message: gt("T3 Code could not open a new thread.") });
+      setState({ status: "failed", message: gt("Cue could not open a new thread.") });
       return;
     }
     setState({ status: "opened" });
@@ -218,7 +221,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       setState({
         status: "failed",
         message: gt(
-          "This machine cannot clone from a link. Update T3 Code on it, or clone the repository from the command palette.",
+          "This machine cannot clone from a link. Update Cue on it, or clone the repository from the command palette.",
         ),
       });
       return;
@@ -248,7 +251,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
           stackedThreadToast({
             type: "error",
             title: gt("Clone failed"),
-            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            description: errorToastDescription(error),
           }),
         );
       }
@@ -314,7 +317,10 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     const repository = link.kind === "new" ? link.repository : link.pullRequest;
     const project =
       repository === null ? undefined : findPromptLinkProjects(recentProjects(), repository)[0];
-    if (pullRequestThread !== undefined) {
+    if (link.kind === "pull-request" && !isProductFeatureShown("pullRequests")) {
+      setState({ status: "failed", message: gt("Cue does not open pull request links.") });
+      setLaunch({ kind: "settled" });
+    } else if (pullRequestThread !== undefined) {
       setState({ status: "opened" });
       setLaunch({ kind: "thread", thread: pullRequestThread });
     } else if (repository === null) {

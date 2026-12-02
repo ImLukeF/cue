@@ -346,10 +346,16 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
 });
 
+/** The desktop app's `cue` command on PATH, managed from Settings. */
 export const DesktopCliCommandStateSchema = Schema.Struct({
   supported: Schema.Boolean,
+  /** The `cue` the app installed, or null when it is not installed. */
   installedPath: Schema.NullOr(Schema.String),
   onPath: Schema.Boolean,
+  /**
+   * Another `cue` a new terminal runs instead, earlier on PATH. Install refuses
+   * while it is there, since a link behind it would never run.
+   */
   shadowedBy: Schema.optionalKey(Schema.String),
   /** For an installed `t3` that is off PATH: the shell startup file that adds it, and whether it has. */
   pathSetup: Schema.optionalKey(Schema.Struct({ file: Schema.String, added: Schema.Boolean })),
@@ -1106,10 +1112,40 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
-export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
+export const SystemSettingsPaneSchema = Schema.Literals([
+  "full-disk-access",
+  "accessibility",
+  "screen-recording",
+]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+/** The user's own Grok Bot Mac app, streamed into Cue. macOS only. */
+export interface DesktopGrokBotBridge {
+  start: (size: {
+    width: number;
+    height: number;
+    scale: number;
+    /** Quit and reopen a Grok Bot that is running without Cue's switches. */
+    restart: boolean;
+    /** The tab asking; only its own stop ends the stream. */
+    owner: string;
+  }) => Promise<{
+    status: "streaming" | "not-installed" | "needs-restart" | "error";
+    message?: string;
+  }>;
+  stop: (owner: string) => Promise<void>;
+  input: (
+    method: "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent" | "Input.insertText",
+    params: Record<string, unknown>,
+  ) => Promise<void>;
+  /** A base64 JPEG of the app's page, with the page size it shows in CSS pixels. */
+  onFrame: (
+    listener: (frame: { data: string; width: number; height: number }) => void,
+  ) => () => void;
+}
+
 export interface DesktopBridge {
+  grokBot?: DesktopGrokBotBridge | undefined;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   /** `null` until the desktop host has read the login shell's environment; ask again later. */
@@ -1231,6 +1267,7 @@ export interface DesktopBridge {
   /** With a version, installs only that downloaded build. */
   installUpdate: (expectedVersion?: string) => Promise<DesktopUpdateActionResult>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
+  /** Settings → `cue` command. */
   cliCommand: {
     getState: () => Promise<DesktopCliCommandState>;
     install: () => Promise<DesktopCliCommandState>;

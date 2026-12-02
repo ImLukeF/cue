@@ -99,10 +99,11 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           cause: forkableSourceRunStatusError(sourceRun),
         });
       }
-      // The remote parent delegated the source thread, not its forks.
-      // Nor is a fork a step of the run its source was one of.
+      // The remote parent delegated the source thread, not its forks, and a rename
+      // named only the source. Nor is a fork a step of the run its source was one of.
       const {
         delegatedFrom: _delegatedFrom,
+        titleManuallySet: _titleManuallySet,
         workflowRun: _workflowRun,
         ...inherited
       } = input.sourceProjection.thread;
@@ -116,6 +117,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         creationSource: input.creationSource,
         id: input.targetThreadId,
         title: input.title ?? `${input.sourceProjection.thread.title} fork`,
+        ...(input.title === undefined ? {} : { titleManuallySet: true }),
         // The source's title job and rename stay with the source thread.
         titleRegeneration: null,
         titleRenamed: false,

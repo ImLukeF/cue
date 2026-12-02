@@ -322,7 +322,10 @@ function clearOutput(
   return { ...cleared, textStartOffset: cleared.nextOffset };
 }
 
-/** Everything a fresh emulator replays: retained output from outside any control sequence. */
+/**
+ * Everything a fresh emulator replays: retained output from outside any control sequence.
+ * @public Used by apps/mobile, which Cue keeps outside the pnpm workspace.
+ */
 export function terminalOutputReplay(output: TerminalOutputState): string {
   const text = output.chunks.map((chunk) => chunk.data).join("");
   return text.slice(terminalSequenceEnd(output.sequenceState, text));

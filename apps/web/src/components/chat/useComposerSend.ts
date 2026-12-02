@@ -19,6 +19,8 @@ import {
   snapshotComposerSend,
   withMessageContext,
   makeThreadErrorSetter,
+  SEND_FAILURE_TAIL,
+  threadActionErrorText,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import {
@@ -51,6 +53,8 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { createModelSelection } from "@t3tools/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
+import { setDraftFirstSendPending } from "../../draftFirstSend";
 import { useNavigate } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
@@ -70,6 +74,7 @@ import { newMessageId, newThreadId } from "~/lib/utils";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { trySendComposerRecipient } from "../../composerRecipients/composerRecipients";
 import {
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
@@ -299,6 +304,8 @@ interface ComposerSendInput {
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
+  /** Cue: a fixed title for the thread this send creates, kept over a generated one. */
+  readonly newThreadTitle?: string | null;
 }
 
 /**
@@ -382,6 +389,7 @@ export function useComposerSend(input: ComposerSendInput) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+    newThreadTitle,
   } = input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
@@ -747,6 +755,21 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       return;
     }
+    const recipientHandled = await trySendComposerRecipient({
+      sendContext: sendCtx,
+      blocked: answeringQuestion || Boolean(directAnnotation) || queuedRunEdit.isEditing,
+      prompt: promptAtSend,
+      environmentId,
+      threadId: activeThread.id,
+      draftTarget: composerDraftTarget,
+      routeThreadKey,
+      currentRouteThreadKeyRef,
+      promptRef,
+      composerRef,
+      setPrompt: setComposerDraftPrompt,
+      navigate: (options) => navigate(options),
+    });
+    if (recipientHandled) return;
     if (answeringQuestion) {
       if (directAnnotation) {
         notifyDirectAnnotationAttached();
@@ -1162,6 +1185,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
+    let draftHeroDocked = false;
     if (
       isCurrentRouteThread() &&
       multipleModelSelections === null &&
@@ -1179,7 +1203,11 @@ export function useComposerSend(input: ComposerSendInput) {
         },
       );
       // Awaiting only a real transition keeps an inline dock in the same render as the send.
-      if (docking) await docking;
+      if (docking) {
+        await docking;
+        // Cue: the sent message then lands in the docked composer's next frame.
+        draftHeroDocked = true;
+      }
     }
 
     const attachmentCapabilitiesBeforeDispatch = readLiveAttachmentCapabilities();
@@ -1419,12 +1447,6 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const optimisticAttachments = optimisticMessageAttachments(composerAttachmentsSnapshot);
-    if (!shouldQueueBehindActiveRun) {
-      anchorNewTurn(
-        scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
-        messageIdForSend,
-      );
-    }
     const optimisticMessage: ChatMessage = {
       id: messageIdForSend,
       role: "user",
@@ -1448,7 +1470,23 @@ export function useComposerSend(input: ComposerSendInput) {
     } else {
       optimisticBlobPreviews.release(optimisticMessage);
     }
-    setOptimisticUserMessages((existing) => [...existing, optimisticMessage]);
+    // Cue: when the draft hero docked, the docked composer is already on
+    // screen and the composer clears synchronously below; a slow machine painted
+    // the empty thread in between until the message rendered.
+    const showSentMessage = () => {
+      if (!shouldQueueBehindActiveRun) {
+        anchorNewTurn(
+          scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
+          messageIdForSend,
+        );
+      }
+      setOptimisticUserMessages((existing) => [...existing, optimisticMessage]);
+    };
+    if (draftHeroDocked) flushSync(showSentMessage);
+    else showSentMessage();
+    if (draftId && isLocalDraftThread && submissionIntent !== "background") {
+      setDraftFirstSendPending(draftId, true);
+    }
     setThreadError(threadIdForSend, null);
     if (expiredTerminalContextCount > 0) {
       const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -1476,6 +1514,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const title = deriveComposerSendTitle(sendSnapshot);
+    const fixedTitle = isLocalDraftThread ? newThreadTitle : null;
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1543,7 +1582,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 ? {
                     createThread: {
                       projectId: activeProject.id,
-                      title,
+                      title: fixedTitle ?? title,
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
@@ -1594,7 +1633,8 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
+          // A fixed title needs no seed: the new thread keeps it and generates none.
+          ...(fixedTitle ? {} : { titleSeed: title }),
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
@@ -1680,6 +1720,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      if (draftId) setDraftFirstSendPending(draftId, false);
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,
@@ -1757,7 +1798,7 @@ export function useComposerSend(input: ComposerSendInput) {
         const error = squashAtomCommandFailure(failure);
         setThreadError(
           threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+          threadActionErrorText(error, "send your message", SEND_FAILURE_TAIL),
         );
         if (
           draftId &&

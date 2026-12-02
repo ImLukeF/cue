@@ -330,6 +330,15 @@ describe("ClientSettings notifications", () => {
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("inAppNotificationsEnabled");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("notificationMode");
   });
+
+  describe("ClientSettings thread details", () => {
+    it("defaults the thread details card on and accepts turning it off", () => {
+      expect(decodeClientSettings({}).threadDetailsEnabled).toBe(true);
+      expect(decodeClientSettingsPatch({ threadDetailsEnabled: false }).threadDetailsEnabled).toBe(
+        false,
+      );
+    });
+  });
 });
 
 describe("ClientSettings quit confirmation", () => {
@@ -341,6 +350,21 @@ describe("ClientSettings quit confirmation", () => {
 
     expect(settings.confirmQuit).toBe(mode);
     expect(encodeClientSettings(settings).confirmQuit).toBe(mode);
+  });
+
+  describe("ServerSettings task completion wake", () => {
+    it("wakes a chat on task completion when no value is stored", () => {
+      expect(decodeServerSettings({}).wakeChatOnTaskCompletion).toBe(true);
+    });
+
+    it("keeps a stored opt-out", () => {
+      expect(decodeServerSettings({ wakeChatOnTaskCompletion: false })).toMatchObject({
+        wakeChatOnTaskCompletion: false,
+      });
+      expect(decodeServerSettingsPatch({ wakeChatOnTaskCompletion: false })).toEqual({
+        wakeChatOnTaskCompletion: false,
+      });
+    });
   });
 });
 
@@ -457,6 +481,13 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
 });
 
+it("defaults existing settings to the cue static prefix", () => {
+  expect(decodeServerSettings({})).toMatchObject({
+    branchNamingMode: "static",
+    branchNamePrefix: "cue",
+    branchNameInstructions: "",
+  });
+});
 describe("ServerSettings project overrides across versions", () => {
   it("sends back an override key from a newer server when an older client edits the entry", () => {
     const projectId = ProjectId.make("project-a");

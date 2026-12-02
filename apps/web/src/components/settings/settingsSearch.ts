@@ -16,6 +16,7 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
+import { isProductFeatureShown } from "../../product/productFlags";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -58,6 +59,8 @@ export interface SettingsSearchItem {
   readonly searchTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
+  // Its row only renders in a browser, never in the desktop app.
+  readonly browserOnly?: boolean;
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
@@ -102,14 +105,16 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
-  "/settings/diffs": msg("Diffs & pull requests"),
+  get "/settings/diffs"() {
+    return isProductFeatureShown("pullRequests") ? msg("Diffs & pull requests") : msg("Diffs");
+  },
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
-  "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/scheduled-tasks": msg("Scheduled prompts"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
@@ -203,7 +208,10 @@ const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right
   );
   return {
     id: keybindingSearchAnchorId(command),
-    title: commandLabel(command, untranslated),
+    // A getter: the label reads product flags, which are set after this module loads.
+    get title() {
+      return commandLabel(command, untranslated);
+    },
     to: "/settings/keybindings" as const,
     searchTerms: [command, ...defaultKeys],
     secondary: true,
@@ -251,6 +259,11 @@ const SOURCE_CONTROL_HOST_LABELS = sourceControlClients.definitions
 const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
+
+/** Search words for a row whose words name pull requests, which stay out while they are hidden. */
+function pullRequestSearchTerms(withPullRequests: string, withoutPullRequests: string) {
+  return [isProductFeatureShown("pullRequests") ? withPullRequests : withoutPullRequests];
+}
 
 export const SETTINGS_SEARCH_ITEMS = [
   {
@@ -381,6 +394,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("wide full width column layout messages composer monitor")],
   },
   {
+    id: "thread-list",
+    title: msg("Thread list"),
+    to: "/settings/appearance",
+    searchTerms: ["sidebar threads compact detailed rows cards density"],
+  },
+  {
+    id: "panel-menu-tasks",
+    title: msg("Tasks in the panel menu"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("right panel menu tasks my tasks worker tasks automations my routines show hide"),
+    ],
+  },
+  {
     id: "html-preview-width",
     title: msg("HTML preview width"),
     to: "/settings/appearance",
@@ -390,11 +417,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "thread-details-items",
     title: msg("Thread details"),
     to: "/settings/appearance",
-    searchTerms: [
-      msg(
-        "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
-      ),
-    ],
+    get searchTerms() {
+      return pullRequestSearchTerms(
+        msg(
+          "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
+        ),
+        msg(
+          "customize show hide panel card environment editor scripts branch git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
+        ),
+      );
+    },
   },
   {
     id: "effort-display",
@@ -469,6 +501,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
   },
   {
+    id: "thread-details",
+    title: msg("Thread details button"),
+    to: "/settings/appearance",
+    searchTerms: [
+      "environment open in editor git initialize workspace card toggle composer header",
+    ],
+  },
+  {
     id: "project-grouping",
     title: msg("Project grouping"),
     to: "/settings/general",
@@ -507,6 +547,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "issues-page",
+    title: msg("Issues"),
+    to: "/settings/general",
+    searchTerms: [msg("issues page sidebar tracker github linear bugs")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
@@ -518,7 +564,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
     targetId: "boring-sidebar",
-    searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
+    get searchTerms() {
+      return pullRequestSearchTerms(
+        msg("beta boring sidebar folder rows multiline branch pull request details"),
+        msg("beta boring sidebar folder rows multiline branch details"),
+      );
+    },
   },
 
   {
@@ -556,7 +607,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Guest links"),
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+    searchTerms: [msg("beta share guest invite link teammate watch cue connect tunnel")],
   },
   {
     id: "linked-environments-beta",
@@ -763,6 +814,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "web-push-notifications",
+    title: msg("Notifications on this device"),
+    to: "/settings/general",
+    searchTerms: ["web push phone iphone android home screen browser closed alerts"],
+    browserOnly: true,
+    cloudOnly: true,
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
@@ -801,7 +860,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "default-diff-file-state",
     title: msg("Default diff file state"),
     to: "/settings/diffs",
-    searchTerms: [msg("collapsed expanded collapse expand files pull request pr code tab")],
+    get searchTerms() {
+      return pullRequestSearchTerms(
+        msg("collapsed expanded collapse expand files pull request pr code tab"),
+        msg("collapsed expanded collapse expand files"),
+      );
+    },
   },
   {
     id: "diff-layout",
@@ -811,11 +875,19 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "proactive-panels",
-    title: msg("Open pull requests and changes panels proactively"),
+    // Without pull requests the setting still opens Changes, so it stays under Diffs.
+    get title() {
+      return isProductFeatureShown("pullRequests")
+        ? msg("Open pull requests and changes panels proactively")
+        : msg("Open the changes panel after large edits");
+    },
     to: "/settings/diffs",
-    searchTerms: [
-      msg("proactive automatically open diff pull request pr right panel agent completion"),
-    ],
+    get searchTerms() {
+      return pullRequestSearchTerms(
+        msg("proactive automatically open diff pull request pr right panel agent completion"),
+        msg("proactive automatically open diff changes right panel agent completion"),
+      );
+    },
   },
   {
     id: "skills-in-slash-menu",
@@ -828,6 +900,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Rich text composer"),
     to: "/settings/chat",
     searchTerms: [msg("composer rich text tiptap bold italic markdown styled wysiwyg")],
+  },
+  {
+    id: "composer-compact",
+    title: msg("Full composer in bot chats"),
+    to: "/settings/chat",
+    searchTerms: ["composer bots compact one line single line expand footer model controls"],
   },
   {
     id: "send-shortcut",
@@ -925,6 +1003,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("ghq clone destination host owner repository root layout")],
   },
   {
+    id: "wake-chat-on-task-completion",
+    title: msg("Wake chat when tasks complete"),
+    to: "/settings/threads",
+    searchTerms: [
+      "task agent worker run done finished orchestrator notify reply tokens card delegate",
+    ],
+  },
+  {
     id: "unpin-confirmation",
     title: msg("Unpin confirmation"),
     to: "/settings/general",
@@ -984,9 +1070,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "cli-command",
-    title: msg("t3 command"),
+    title: msg("up command"),
     to: "/settings/about",
-    searchTerms: [msg("cli terminal shell path install command line")],
+    searchTerms: [msg("up t3 cli terminal shell path install command line")],
     desktopOnly: true,
   },
   {
@@ -996,11 +1082,24 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {
+    id: "about-cue-intro",
+    title: msg("About Cue guide"),
+    to: "/settings/about",
+    searchTerms: [msg("splash intro overview what cue does how it works different t3 code fork")],
+  },
+  {
     id: "welcome-page",
     title: msg("Welcome page"),
     to: "/settings/about",
     primaryEnvironmentOnly: true,
     searchTerms: [msg("onboarding setup first run getting started agents import projects")],
+  },
+  {
+    id: "usage-data",
+    title: msg("Share anonymous usage data"),
+    to: "/settings/about",
+    primaryEnvironmentOnly: true,
+    searchTerms: [msg("telemetry analytics usage data tracking privacy opt out")],
   },
   {
     id: "privacy-policy",
@@ -1015,6 +1114,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "telemetry-export",
     scope: "environment",
     searchTerms: [msg("OTel OTLP telemetry export endpoints logs traces metrics Grafana")],
+  },
+  {
+    id: "internal-device",
+    title: msg("Internal device"),
+    to: "/settings/diagnostics",
+    targetId: "product-usage-data",
+    scope: "environment",
+    searchTerms: ["product usage data analytics telemetry team test device"],
   },
   {
     id: "diagnostics",
@@ -1127,8 +1234,10 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "scheduled-tasks",
-    title: msg("Scheduled tasks"),
+    title: msg("Scheduled prompts"),
     to: "/settings/scheduled-tasks",
+    // Upstream's name for the page.
+    searchTerms: ["scheduled tasks"],
   },
   {
     id: "agent-browser-access",
@@ -1229,7 +1338,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in Cue"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -1315,18 +1424,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "follow-change-request-templates",
     title: msg("Follow pull request templates"),
     to: "/settings/source-control",
-    searchTerms: [
-      msg("repository pr pull request merge request change request description structure"),
-    ],
+    // Create PR in the git actions menu still follows templates while pull requests are hidden.
+    get searchTerms() {
+      return pullRequestSearchTerms(
+        msg("repository pr pull request merge request change request description structure"),
+        msg("repository description structure"),
+      );
+    },
     environmentOnly: true,
   },
   {
     id: "source-control-writer-model",
     title: msg("Source control writer model"),
     to: "/settings/source-control",
-    searchTerms: [
-      msg("override generated commit change request pr titles descriptions branch bookmark"),
-    ],
+    get searchTerms() {
+      return pullRequestSearchTerms(
+        msg("override generated commit change request pr titles descriptions branch bookmark"),
+        msg("override generated commit change request titles descriptions branch bookmark"),
+      );
+    },
     environmentOnly: true,
     scope: "project-defaults",
   },
@@ -1416,7 +1532,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "t3-connect",
     localEnvironmentOnly: true,
-    title: msg("T3 Connect"),
+    title: msg("Cue Connect"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
@@ -1429,7 +1545,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [
-      msg("t3 connect devices approve deny trust revoke pairing code security account"),
+      msg("cue connect devices approve deny trust revoke pairing code security account"),
     ],
     cloudOnly: true,
     managedTunnelOnly: true,
@@ -1440,7 +1556,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Hold webhooks while offline"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("webhook automations offline queue mailbox t3 connect")],
+    searchTerms: [msg("webhook automations offline queue mailbox up connect")],
     cloudOnly: true,
     managedTunnelOnly: true,
   },
@@ -1484,7 +1600,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved up connect")],
   },
   {
     id: "load-balancing",
@@ -1705,6 +1821,7 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
+      (!isElectron || item.browserOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),

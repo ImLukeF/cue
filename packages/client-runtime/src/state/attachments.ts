@@ -40,6 +40,8 @@ export function createAttachmentEnvironmentAtoms<R, E>(
  * Pending uploads expire, so this is the signal to upload the bytes again rather than retry the
  * lookup. A structural `_tag` check rather than a schema check: the squashed cause of a failed
  * RPC is not guaranteed to be a decoded error class instance, only a tagged value.
+ *
+ * @public Used by apps/mobile, which Cue keeps outside the pnpm workspace.
  */
 export function isAssetAttachmentNotFoundFailure(error: unknown): boolean {
   return (

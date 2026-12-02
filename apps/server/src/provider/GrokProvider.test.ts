@@ -17,6 +17,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
+import { VERSION_PROBE_TIMEOUT_MS } from "@t3tools/provider-core/server/snapshotProbe";
 import { GrokSettings } from "@t3tools/provider-grok/settings";
 
 import {
@@ -225,7 +226,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
       expect(snapshot.enabled).toBe(true);
       expect(snapshot.installed).toBe(true);
       expect(snapshot.status).toBe("error");
-      expect(snapshot.message).toBe("Grok CLI is installed but failed to run.");
+      expect(snapshot.message).toBe(
+        "Grok is installed but didn't respond. Open a terminal and run `grok --version` to see what's wrong, then refresh.",
+      );
       expect(snapshot.message).not.toContain(secretStderr);
     }),
   );
@@ -235,14 +238,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
       label: "answers after 6 s",
       versionDelay: "6 seconds",
       version: "1.0.52",
-      message: "Grok CLI is installed but ACP initialize failed. Model options may be incomplete.",
+      message:
+        "Grok is installed but didn't report its models. Some model choices may be missing; refresh to try again.",
       probesAfterVersion: true,
     },
     {
       label: "never answers",
       versionDelay: "Infinity",
       version: null,
-      message: "Grok CLI is installed but timed out while running `grok --version`.",
+      message:
+        "Grok is installed but didn't respond in time. Open a terminal and run `grok --version` to see what's wrong, then refresh.",
       probesAfterVersion: false,
     },
   ] as const)("gives `grok --version` 10 s when it $label", (row) =>
@@ -283,7 +288,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.forkChild,
       );
-      yield* TestClock.adjust("10 seconds");
+      // Cue gives every CLI version probe the shared 20 s budget.
+      yield* TestClock.adjust(VERSION_PROBE_TIMEOUT_MS);
       const snapshot = yield* Fiber.join(fiber);
       expect(snapshot.installed).toBe(true);
       expect(snapshot.version).toBe(row.version);
@@ -418,7 +424,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
         ["grok-4.6", true],
         ["grok-4.5", false],
       ]);
-      expect(snapshot.message).toContain("ACP initialize failed");
+      expect(snapshot.message).toContain("didn't report its models");
       expect(snapshot.slashCommands.map((command) => command.name)).toEqual(["compact"]);
     }),
   );
@@ -439,7 +445,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
       );
 
       expect(snapshot.status).toBe("warning");
-      expect(snapshot.message).toContain("did not list any models");
+      expect(snapshot.message).toContain("didn't list any models");
       expect(snapshot.models.map((model) => model.slug)).toEqual(["grok-build"]);
     }),
   );

@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import {
@@ -15,10 +14,10 @@ import {
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { configuredHostedAppUrl } from "~/hostedPairing";
 import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
@@ -33,7 +32,9 @@ export function promptLinkFor(
 ): string | null {
   const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : prompt.trim();
   if (trimmed.length === 0 || trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
-  return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
+  // Without a configured hosted app (desktop and local builds) the link points at app.heyparley.app.
+  const origin = import.meta.env.VITE_HOSTED_APP_URL?.trim();
+  return buildNewThreadLink({ prompt: trimmed, ...context, ...(origin ? { origin } : {}) });
 }
 
 export function promptLinkRepositoryOf(
@@ -81,7 +82,7 @@ export async function copyPromptLink(link: string): Promise<void> {
       stackedThreadToast({
         type: "error",
         title: m(msg("Could not copy the prompt link")),
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        description: errorToastDescription(error),
       }),
     );
   }

@@ -305,7 +305,7 @@ describe("deriveMessagesTimelineRows", () => {
       toolSource: { key: "mcp:node_repl", name: "node repl", kind: "integration" as const },
       input: {
         title: "Restrict the breakpoint to Git actions",
-        code: "await sky.type_text({app:'T3 Code (Nightly)',text:'debug(ga.run)'});",
+        code: "await sky.type_text({app:'Cue (Nightly)',text:'debug(ga.run)'});",
       },
     };
     const entries = deriveTimelineEntriesFromVisibleTurnItems({
@@ -1496,6 +1496,80 @@ describe("deriveMessagesTimelineRows", () => {
         expanded: false,
       }),
     ]);
+  });
+
+  it("keeps a finished turn's duration once a later turn starts", () => {
+    const time = (seconds: number) => new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString();
+    const message = (
+      id: string,
+      role: "user" | "assistant",
+      seconds: number,
+      runId: string | null,
+    ) => ({
+      id: `${id}-entry`,
+      kind: "message" as const,
+      createdAt: time(seconds),
+      message: {
+        id: MessageId.make(id),
+        role,
+        text: id,
+        runId: runId === null ? null : RunId.make(runId),
+        createdAt: time(seconds),
+        updatedAt: time(seconds),
+        streaming: false,
+      },
+    });
+    const firstTurn = [
+      message("prompt-1", "user", 0, null),
+      {
+        id: "work-entry",
+        kind: "work" as const,
+        createdAt: time(5),
+        entry: {
+          id: "work",
+          createdAt: time(5),
+          runId: RunId.make("turn-1"),
+          label: "Ran command",
+          tone: "tool" as const,
+        },
+      },
+      message("reply-1", "assistant", 11, "turn-1"),
+    ];
+    const firstRun = { startedAt: time(1.7), completedAt: time(11) };
+    const foldLabel = (rows: ReturnType<typeof deriveMessagesTimelineRows>) =>
+      rows.find(
+        (row): row is Extract<(typeof rows)[number], { kind: "turn-fold" }> =>
+          row.kind === "turn-fold" && row.runId === "turn-1",
+      )?.label;
+    const settled = foldLabel(
+      deriveMessagesTimelineRows({
+        timelineEntries: firstTurn,
+        latestRun: { runId: RunId.make("turn-1"), status: "completed", ...firstRun },
+        finishedRunElapsedMs: new Map([[RunId.make("turn-1"), 9_300]]),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }),
+    );
+    expect(settled).toBe("Worked for 9.3s");
+    // The QA saw "Worked for 9.3s" become "Worked for 11s" once the next message was sent.
+    const later = foldLabel(
+      deriveMessagesTimelineRows({
+        timelineEntries: [...firstTurn, message("prompt-2", "user", 20, null)],
+        latestRun: {
+          runId: RunId.make("turn-2"),
+          status: "running",
+          startedAt: time(20),
+          completedAt: null,
+        },
+        finishedRunElapsedMs: new Map([[RunId.make("turn-1"), 9_300]]),
+        isWorking: true,
+        activeTurnStartedAt: time(20),
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }),
+    );
+    expect(later).toBe(settled);
   });
 
   it.each(["steer", "promoted_queued_to_steer"] as const)(
@@ -4513,6 +4587,83 @@ it.each([true, false])(
     expect(ids).toContain(boundary);
     expect(ids.indexOf("notification-b")).toBeLessThan(ids.indexOf(boundary));
     if (isWorking) expect(rows.find((row) => row.id === boundary)?.createdAt).toBe(time(40));
+  },
+);
+
+it.each([true, false])(
+  "a card recorded without a run starts no response of its own, working=%s",
+  (isWorking) => {
+    const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+    const runId = RunId.make("chat-run");
+    const work = (id: string, second: number, run: RunId | null, notification = false) => ({
+      kind: "work" as const,
+      id,
+      createdAt: time(second),
+      entry: {
+        id,
+        runId: run,
+        createdAt: time(second),
+        label: id,
+        tone: "info" as const,
+        ...(notification ? { itemType: "notification" as const } : {}),
+      },
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          kind: "message" as const,
+          id: "prompt",
+          createdAt: time(0),
+          message: {
+            id: MessageId.make("prompt"),
+            role: "user" as const,
+            text: "Queue the tasks",
+            runId,
+            createdAt: time(0),
+            updatedAt: time(0),
+            streaming: false,
+          },
+        },
+        work("read", 1, runId),
+        // The chat's tasks finished while its agent was still working.
+        work("tasks-done", 10, null, true),
+        work("write", 11, runId),
+        ...(isWorking
+          ? []
+          : [
+              {
+                kind: "message" as const,
+                id: "answer",
+                createdAt: time(15),
+                message: {
+                  id: MessageId.make("answer"),
+                  role: "assistant" as const,
+                  text: "Queued.",
+                  runId,
+                  createdAt: time(15),
+                  updatedAt: time(15),
+                  streaming: false,
+                },
+              },
+            ]),
+      ],
+      latestRun: {
+        runId,
+        status: isWorking ? "running" : "completed",
+        startedAt: time(0),
+        completedAt: isWorking ? null : time(15),
+      },
+      isWorking,
+      activeTurnStartedAt: time(0),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    // The turn's header stays under its prompt, and the card stays visible beside the work.
+    expect(rows.map((row) => row.id).slice(0, 4)).toEqual(
+      isWorking
+        ? ["prompt", "working-indicator-row", "work-toggle:read", "tasks-done"]
+        : ["prompt", "turn-fold:chat-run", "tasks-done", "answer"],
+    );
   },
 );
 

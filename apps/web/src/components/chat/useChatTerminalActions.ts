@@ -5,6 +5,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import type { Dispatch } from "react";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
@@ -35,6 +36,7 @@ import { openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { terminalCommandTarget } from "../../product/productFlags";
 import { cycleThreadTerminal } from "../../lib/cycleThreadTerminal";
 import { confirmTerminalClose } from "../../lib/terminalCloseConfirm";
 import { findReusableProjectScriptTerminal } from "../../lib/projectScriptTerminal";
@@ -316,7 +318,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
           stackedThreadToast({
             type: "error",
             title: m(msg("Could not open preview")),
-            description: thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
+            description: errorToastDescription(error),
           }),
         );
       }
@@ -435,29 +437,36 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       if (!activeThreadRef || !terminalFocusOwner) return false;
       return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "next");
     },
+    // Cue: products without the drawer send these to the right-panel terminal.
     "terminal.split": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
-      if (terminalFocusOwner === "right-panel") return void splitPanelTerminal();
+      const terminalTarget = terminalCommandTarget(terminalFocusOwner);
+      if (terminalTarget === null || !hasTerminalWriteAccess()) return false;
+      if (terminalTarget === "right-panel") return void splitPanelTerminal();
       openTerminalIfClosed();
       splitTerminal();
     },
     "terminal.splitVertical": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
-      if (terminalFocusOwner === "right-panel") return void splitPanelTerminal("vertical");
+      const terminalTarget = terminalCommandTarget(terminalFocusOwner);
+      if (terminalTarget === null || !hasTerminalWriteAccess()) return false;
+      if (terminalTarget === "right-panel") return void splitPanelTerminal("vertical");
       openTerminalIfClosed();
       splitTerminal("vertical");
     },
     "terminal.close": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
-      if (terminalFocusOwner === "right-panel" && activeRightPanelSurface?.kind === "terminal") {
-        requestClosePanelTerminal(activeRightPanelSurface.activeTerminalId);
+      const terminalTarget = terminalCommandTarget(terminalFocusOwner);
+      if (terminalTarget === null || !hasTerminalWriteAccess()) return false;
+      if (terminalTarget === "right-panel") {
+        if (activeRightPanelSurface?.kind === "terminal") {
+          requestClosePanelTerminal(activeRightPanelSurface.activeTerminalId);
+        }
         return;
       }
       if (terminalUiState.terminalOpen) requestCloseTerminal(terminalUiState.activeTerminalId);
     },
     "terminal.new": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
-      if (terminalFocusOwner === "right-panel") return void addTerminalSurface();
+      const terminalTarget = terminalCommandTarget(terminalFocusOwner);
+      if (terminalTarget === null || !hasTerminalWriteAccess()) return false;
+      if (terminalTarget === "right-panel") return void addTerminalSurface();
       openTerminalIfClosed();
       createNewTerminal();
     },

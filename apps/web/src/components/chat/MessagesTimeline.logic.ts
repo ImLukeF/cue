@@ -59,6 +59,7 @@ import {
   isOrchestrationV2WorkActive,
   type MessageId,
   type OrchestrationV2IdleCompaction,
+  type OrchestrationV2Run,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
@@ -70,7 +71,7 @@ import {
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import { compactDynamicToolOutput, type ProviderSignInSurface } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -91,7 +92,12 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "provider-sign-in"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -494,6 +500,19 @@ export function resolveTimelineMinimapNavigationInteractive(collapsedWidth: numb
   return collapsedWidth >= TIMELINE_MINIMAP_NAVIGATION_REACH;
 }
 
+/** How long each finished run took, by its own start and end. */
+export function finishedRunElapsedMs(
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "startedAt" | "completedAt">>,
+): Map<RunId, number> {
+  const elapsed = new Map<RunId, number>();
+  for (const run of runs) {
+    if (run.startedAt === null || run.completedAt === null) continue;
+    const ms = run.completedAt.epochMilliseconds - run.startedAt.epochMilliseconds;
+    if (ms >= 0) elapsed.set(run.id, ms);
+  }
+  return elapsed;
+}
+
 function computeElapsedMs(startIso: string, endIso: string): number | null {
   const start = Date.parse(startIso);
   const end = Date.parse(endIso);
@@ -681,6 +700,13 @@ type MessagesTimelineRowContent =
       itemId: TurnItemId;
       revision: string;
       mcpApp: McpAppReference;
+    }
+  | {
+      kind: "provider-sign-in";
+      id: string;
+      createdAt: string;
+      sourceThreadId: ThreadId;
+      surface: ProviderSignInSurface;
     };
 
 export interface StableMessagesTimelineRowsState {
@@ -857,6 +883,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "provider-sign-in" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -962,10 +989,14 @@ function timelineEntryIsSteer(entry: TimelineEntry): boolean {
   );
 }
 
+/**
+ * A steer adds input to its existing turn, without creating a new header. A notification
+ * recorded without a run started no turn, so it starts no response either.
+ */
 export function timelineEntryStartsResponse(entry: TimelineEntry): boolean {
   return (
     (entry.kind === "message" && entry.message.role === "user" && !timelineEntryIsSteer(entry)) ||
-    (entry.kind === "work" && entry.entry.itemType === "notification")
+    (entry.kind === "work" && entry.entry.itemType === "notification" && entry.entry.runId != null)
   );
 }
 
@@ -1065,6 +1096,7 @@ function deriveTurnFolds(input: {
   timelineEntries: ReadonlyArray<TimelineEntry>;
   terminalAssistantMessageIds: ReadonlySet<string>;
   latestRun: TimelineLatestRun | null;
+  finishedRunElapsedMs?: ReadonlyMap<RunId, number> | undefined;
   unfoldedRunIds: ReadonlySet<RunId>;
   runlessWorkActive: boolean;
   liveSubagentEntryIds: ReadonlySet<string>;
@@ -1242,14 +1274,16 @@ function deriveTurnFolds(input: {
     const lastTurnEntry =
       group.entries.findLast((entry) => !lateSubagentIds.has(entry.id)) ?? lastEntry;
     const lastEntryEnd = timelineEntryEnd(lastTurnEntry);
+    // A finished run keeps its own time once a later run becomes the latest.
     const elapsedMs =
-      input.latestRun?.runId === runId && input.latestRun.startedAt && input.latestRun.completedAt
+      input.finishedRunElapsedMs?.get(runId) ??
+      (input.latestRun?.runId === runId && input.latestRun.startedAt && input.latestRun.completedAt
         ? computeElapsedMs(input.latestRun.startedAt, input.latestRun.completedAt)
         : computeElapsedMs(
             group.startBoundary ?? firstEntry.createdAt,
             maxIsoTimestamp(group.terminalEntry?.message.updatedAt ?? null, lastEntryEnd) ??
               lastEntryEnd,
-          );
+          ));
     const { resolve } = input;
     const duration = elapsedMs !== null ? formatDuration(elapsedMs, resolve) : null;
     const label = isLatestInterruptedTurn
@@ -1612,6 +1646,8 @@ export function deriveMessagesTimelineRows(
     timelineEntries: ReadonlyArray<TimelineEntry>;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
     latestRun?: TimelineLatestRun | null;
+    /** Each finished run's own duration, from `finishedRunElapsedMs`. */
+    finishedRunElapsedMs?: ReadonlyMap<RunId, number>;
     /** The usage-limited run whose failure row the recovery notice replaces. */
     usageLimitRunId?: RunId | null;
     runningRunId?: RunId | null;
@@ -1688,6 +1724,7 @@ export function deriveMessagesTimelineRows(
           timelineEntries: timelineEntries,
           terminalAssistantMessageIds,
           latestRun: input.latestRun ?? null,
+          finishedRunElapsedMs: input.finishedRunElapsedMs,
           unfoldedRunIds: new Set([...activeVisualResponseRunIds, ...failedRunIds]),
           runlessWorkActive,
           liveSubagentEntryIds,
@@ -2230,6 +2267,17 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         text: timelineEntry.text,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "provider-sign-in") {
+      nextRows.push({
+        kind: "provider-sign-in",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        sourceThreadId: timelineEntry.sourceThreadId,
+        surface: timelineEntry.surface,
       });
       continue;
     }
@@ -2849,6 +2897,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return a.createdAt === bs.createdAt && a.text === bs.text;
     }
 
+    case "provider-sign-in": {
+      const bt = b as typeof a;
+      return (
+        a.createdAt === bt.createdAt &&
+        a.sourceThreadId === bt.sourceThreadId &&
+        JSON.stringify(a.surface) === JSON.stringify(bt.surface)
+      );
+    }
+
     case "mcp-app": {
       const bm = b as typeof a;
       return (
@@ -2943,4 +3000,30 @@ export function sameRowsInput(
     return false;
   }
   return Object.keys(left).length === Object.keys(right).length;
+}
+
+export interface TimelineListMount {
+  readonly identity: string | null;
+  readonly forSentMessage: boolean;
+}
+
+/**
+ * Cue: whether the shown list mounted for a message just sent. LegendList
+ * keeps its rows hidden until a scroll to the end has landed, two frames after
+ * it mounts; the list that mounts for a message sent from the draft hero has
+ * nothing below it, and on a slow Mac those frames showed the docked composer
+ * over an empty thread for about 0.23 s. Latched per list, so the anchor of a
+ * later send never changes how a mounted list scrolls.
+ */
+export function resolveTimelineListMount(
+  previous: TimelineListMount | null,
+  input: {
+    readonly listShown: boolean;
+    readonly identity: string | null;
+    readonly anchoring: boolean;
+  },
+): TimelineListMount | null {
+  if (!input.listShown) return null;
+  if (previous !== null && previous.identity === input.identity) return previous;
+  return { identity: input.identity, forSentMessage: input.anchoring };
 }

@@ -38,6 +38,16 @@ export function useEnvironmentScope(
   );
 }
 
+/** Whether the environment's session has loaded, so a missing scope is a real answer. */
+export function useEnvironmentSessionKnown(environmentId: EnvironmentId | null): boolean {
+  const result = useAtomValue(
+    environmentId === null
+      ? EMPTY_SESSION_STATE_ATOM
+      : environmentSession.sessionStateAtom(environmentId),
+  );
+  return !AsyncResult.isInitial(result);
+}
+
 export function useEnvironmentCanConfigureRelay(environmentId: EnvironmentId | null): boolean {
   return useAtomValue(
     environmentId === null

@@ -7,6 +7,7 @@ export {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   mediaKindFromPath,
+  /** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
   mediaMimeTypeFromExtension,
 } from "./mediaPreview.ts";
 import { GENERIC_MIME_TYPES } from "./image.ts";
@@ -232,6 +233,7 @@ function hasPreviewExtension(path: string, extensions: ReadonlyArray<string>): b
   return extensions.some((extension) => literalPath.endsWith(extension));
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function isWorkspaceBrowserPreviewPath(path: string): boolean {
   return hasPreviewExtension(path, WORKSPACE_BROWSER_PREVIEW_EXTENSIONS);
 }

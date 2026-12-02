@@ -43,6 +43,10 @@
       "types": "./src/server/failure.ts",
       "import": "./src/server/failure.ts"
     },
+    "./server/freeAgentSetup": {
+      "types": "./src/server/freeAgentSetup.ts",
+      "import": "./src/server/freeAgentSetup.ts"
+    },
     "./server/handoffBudget": {
       "types": "./src/server/handoffBudget.ts",
       "import": "./src/server/handoffBudget.ts"
@@ -131,6 +135,10 @@
       "types": "./src/server/ProviderLatestVersions.ts",
       "import": "./src/server/ProviderLatestVersions.ts"
     },
+    "./server/pullRequestAgentTools": {
+      "types": "./src/server/pullRequestAgentTools.ts",
+      "import": "./src/server/pullRequestAgentTools.ts"
+    },
     "./server/randomUuid": {
       "types": "./src/server/randomUuid.ts",
       "import": "./src/server/randomUuid.ts"
@@ -138,6 +146,10 @@
     "./server/runtimeInstructions": {
       "types": "./src/server/runtimeInstructions.ts",
       "import": "./src/server/runtimeInstructions.ts"
+    },
+    "./server/userInstructions": {
+      "types": "./src/server/userInstructions.ts",
+      "import": "./src/server/userInstructions.ts"
     },
     "./server/selectionTransition": {
       "types": "./src/server/selectionTransition.ts",

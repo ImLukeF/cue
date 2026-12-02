@@ -11,6 +11,7 @@ import {
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
+import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "./i18n/messages";
@@ -108,6 +109,10 @@ export function resolveSidebarProjectScopeKey(input: {
         candidate.isScratch &&
         resolveScratchProjectScopeKey(input.key, candidate.memberProjects, input.settings) ===
           candidate.projectKey,
+    ) ??
+    // Cue: a project just added is selected by its ref (`selectAddedProjectInSidebar`).
+    input.groups.find((candidate) =>
+      candidate.memberProjectRefs.some((ref) => scopedProjectKey(ref) === input.key),
     );
   return group?.projectKey ?? (input.canClearMissingScope ? null : input.key);
 }

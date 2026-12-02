@@ -234,6 +234,7 @@ export function resolveScratchProjectScopeKey(
     : key;
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;

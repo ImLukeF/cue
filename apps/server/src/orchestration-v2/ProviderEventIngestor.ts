@@ -7,6 +7,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
   type ModelSelection,
   ProviderInstanceId,
   ProviderSessionId,
@@ -30,6 +31,8 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
+  type ProviderTurnFailureAnalytics,
+  type ProviderTurnReport,
 } from "../telemetry/ProviderUsageAnalytics.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -38,7 +41,10 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
+import {
+  makeProviderFailureTurnItem,
+  providerFailureName,
+} from "@t3tools/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
@@ -84,6 +90,56 @@ export const ProviderEventIngestorV2Error = Schema.Union([
   ProviderEventPublishError,
 ]);
 export type ProviderEventIngestorV2Error = typeof ProviderEventIngestorV2Error.Type;
+
+/** Items the model produced, as opposed to the prompt or the app's own notices. */
+const MODEL_OUTPUT_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+  "assistant_message",
+  "reasoning",
+  "proposed_plan",
+  "todo_list",
+  "command_execution",
+  "file_change",
+  "file_search",
+  "web_search",
+  "dynamic_tool",
+  "subagent",
+]);
+
+type ProviderTurnTerminal = Extract<
+  ProviderAdapter.ProviderAdapterV2Event,
+  { readonly type: "turn.terminal" }
+>;
+
+/**
+ * Why a turn did not complete: the adapter's failure class, or `interrupted`.
+ * `retryable` is left out when the adapter does not know.
+ */
+function providerTurnFailureAnalytics(
+  terminal: ProviderTurnTerminal,
+): ProviderTurnFailureAnalytics | undefined {
+  if (terminal.status === "failed") {
+    return {
+      failureClass: terminal.failure.class,
+      ...(terminal.failure.retryable === null ? {} : { retryable: terminal.failure.retryable }),
+    };
+  }
+  if (terminal.status === "interrupted") {
+    return { failureClass: "interrupted", retryable: terminal.threadDisposition !== "broken" };
+  }
+  return undefined;
+}
+
+const MAX_TRACKED_TURN_ANALYTICS = 4096;
+// A failed turn whose terminal never arrives is still reported, without a failure class.
+const TURN_TERMINAL_WAIT = "30 seconds";
+
+const rememberBounded = <V>(map: Map<string, V>, key: string, value: V) => {
+  map.set(key, value);
+  if (map.size > MAX_TRACKED_TURN_ANALYTICS) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+};
 
 type TodoListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;
 
@@ -260,6 +316,45 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
+    // When each running turn's first model output arrived, for its time to first token.
+    const turnFirstOutputAt = new Map<string, DateTime.Utc>();
+    // `provider_turn.updated` carries the turn's usage and `turn.terminal` its failure, in
+    // either order, so a failed or interrupted turn is recorded once both have arrived.
+    const turnsAwaitingTerminal = new Map<string, ProviderTurnReport>();
+    const terminalsAwaitingTurn = new Map<string, ProviderTurnFailureAnalytics>();
+    const recordTurnTerminal = Effect.fn("ProviderEventIngestor.recordTurnTerminal")(function* (
+      key: string,
+      terminal: ProviderTurnTerminal,
+    ) {
+      const failure = providerTurnFailureAnalytics(terminal);
+      if (failure === undefined) return;
+      const turn = turnsAwaitingTerminal.get(key);
+      if (turn === undefined) {
+        rememberBounded(terminalsAwaitingTurn, key, failure);
+        return;
+      }
+      turnsAwaitingTerminal.delete(key);
+      yield* analytics.turnCompleted({ ...turn, failure });
+    });
+    const recordUnfinishedTurn = (key: string, turn: ProviderTurnReport) => {
+      const failure = terminalsAwaitingTurn.get(key);
+      if (failure !== undefined) {
+        terminalsAwaitingTurn.delete(key);
+        return analytics.turnCompleted({ ...turn, failure });
+      }
+      rememberBounded(turnsAwaitingTerminal, key, turn);
+      return Effect.sleep(TURN_TERMINAL_WAIT).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            if (turnsAwaitingTerminal.get(key) !== turn) return Effect.void;
+            turnsAwaitingTerminal.delete(key);
+            return analytics.turnCompleted(turn);
+          }),
+        ),
+        Effect.forkDetach,
+        Effect.asVoid,
+      );
+    };
 
     const makeDomainEvent =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -700,7 +795,12 @@ export const layer: Layer.Layer<
               }
               const occurredAt = yield* DateTime.now;
               const reported = (yield* agentScope.oomKilled(input.threadId))
-                ? { ...input.event.failure, message: "Killed: out of memory.", code: "oom_kill" }
+                ? {
+                    ...input.event.failure,
+                    message: `${providerFailureName(input.event.driver)} was stopped because it ran out of memory. Close other heavy work or split the task, then send the message again.`,
+                    code: "oom_kill",
+                    retryable: true,
+                  }
                 : input.event.failure;
               // A proxied CLI can drop the reset time; the hub still knows when its pool refills.
               const endpoint =
@@ -890,6 +990,22 @@ export const layer: Layer.Layer<
               ),
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
+                  if (input.event.type === "turn_item.updated") {
+                    const item = input.event.turnItem;
+                    if (item.providerTurnId === null || !MODEL_OUTPUT_ITEM_TYPES.has(item.type))
+                      return;
+                    const key = `${input.providerInstanceId}:${item.providerTurnId}`;
+                    if (!turnFirstOutputAt.has(key) && !completedTurnAnalytics.has(key)) {
+                      rememberBounded(turnFirstOutputAt, key, item.startedAt ?? item.updatedAt);
+                    }
+                    return;
+                  }
+                  if (input.event.type === "turn.terminal") {
+                    return yield* recordTurnTerminal(
+                      `${input.providerInstanceId}:${input.event.providerTurnId}`,
+                      input.event,
+                    );
+                  }
                   if (storedEvents.length === 0 || input.event.type !== "provider_turn.updated")
                     return;
                   const providerTurn = input.event.providerTurn;
@@ -907,13 +1023,19 @@ export const layer: Layer.Layer<
                     const oldest = completedTurnAnalytics.values().next().value;
                     if (oldest !== undefined) completedTurnAnalytics.delete(oldest);
                   }
-                  yield* analytics.turnCompleted({
+                  const firstOutputAt = turnFirstOutputAt.get(key);
+                  turnFirstOutputAt.delete(key);
+                  const report: ProviderTurnReport = {
                     driver: input.event.driver,
                     providerTurn,
                     ...(input.analyticsContext === undefined
                       ? {}
                       : { context: input.analyticsContext }),
-                  });
+                    ...(firstOutputAt === undefined ? {} : { firstOutputAt }),
+                  };
+                  yield* providerTurn.status === "failed" || providerTurn.status === "interrupted"
+                    ? recordUnfinishedTurn(key, report)
+                    : analytics.turnCompleted(report);
                 }),
               ),
               (effect) =>

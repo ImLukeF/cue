@@ -5,9 +5,11 @@ import {
   listLoginShellCandidates,
   mergePathValues,
   readUserLoginShell,
+  resolveKnownPosixCliDirs,
   setWindowsPath,
   windowsEnvironmentValueCommand,
 } from "@t3tools/shared/shell";
+import { applyCueEnvAliases } from "@t3tools/shared/cueEnv";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -123,6 +125,8 @@ const LOGIN_SHELL_ENV_NAMES = [
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",
   "T3CODE_TELEMETRY_ENABLED",
+  // The documented opt-out name. The server copies it to T3CODE_TELEMETRY_ENABLED.
+  "CUE_TELEMETRY_ENABLED",
   "DO_NOT_TRACK",
   "T3CODE_FEATURE_FLAGS",
   "T3CODE_RELEASE_BASE_URL",
@@ -135,6 +139,7 @@ const WINDOWS_PROFILE_ENV_NAMES = [
   "FNM_DIR",
   "FNM_MULTISHELL_PATH",
   "T3CODE_TELEMETRY_ENABLED",
+  "CUE_TELEMETRY_ENABLED",
   "DO_NOT_TRACK",
 ] as const;
 const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
@@ -461,11 +466,17 @@ const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWin
     if (!config.env.FNM_MULTISHELL_PATH && profile.FNM_MULTISHELL_PATH) {
       config.env.FNM_MULTISHELL_PATH = profile.FNM_MULTISHELL_PATH;
     }
-    for (const name of ["T3CODE_TELEMETRY_ENABLED", "DO_NOT_TRACK"] as const) {
+    for (const name of [
+      "T3CODE_TELEMETRY_ENABLED",
+      "CUE_TELEMETRY_ENABLED",
+      "DO_NOT_TRACK",
+    ] as const) {
       if (!config.env[name] && profile[name]) {
         config.env[name] = profile[name];
       }
     }
+    // Cue: the documented CUE_ name wins, as it does on macOS and Linux.
+    applyCueEnvAliases(config.env);
     return Boolean(noProfile.PATH && profile.PATH);
   },
 );
@@ -527,6 +538,7 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     const mergedPath = mergePaths(config.platform, [
       nonEmptyPath(shellEnvironment.PATH).pipe(Option.orElse(() => launchctlPath)),
       readEnvPath(config.env),
+      trimNonEmpty(resolveKnownPosixCliDirs(config.env).join(":")),
     ]);
 
     if (Option.isSome(mergedPath)) {
@@ -566,6 +578,7 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "JAVA_HOME",
       "PNPM_HOME",
       "T3CODE_TELEMETRY_ENABLED",
+      "CUE_TELEMETRY_ENABLED",
       "DO_NOT_TRACK",
       "T3CODE_FEATURE_FLAGS",
       "T3CODE_RELEASE_BASE_URL",
@@ -574,6 +587,8 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
         config.env[name] = shellEnvironment[name];
       }
     }
+    // Cue: the published patch carries only T3CODE_ names, so a shell-only opt-out is copied.
+    applyCueEnvAliases(config.env);
 
     // The device host picks the Android SDK from ANDROID_HOME before ANDROID_SDK_ROOT,
     // so a profile-only ANDROID_HOME must not shadow an inherited ANDROID_SDK_ROOT.

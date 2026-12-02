@@ -353,6 +353,86 @@ describe("sidebar drag projection", () => {
     },
   );
 
+  // Cue: Threads is a real 32px header, and so is Pinned once something is
+  // pinned (before that, an empty drag boundary). New-chat drafts sit below the
+  // Threads header, outside the sortable list.
+  it.each([
+    [
+      "pins a thread dropped into the Pinned section",
+      ["p1", "p2"],
+      "a1",
+      "p2",
+      { p2: 33, divider: 33, a2: 0 },
+    ],
+    [
+      "unpins a thread dropped into the Threads section",
+      ["p1", "p2"],
+      "p2",
+      "a1",
+      { a1: -33, divider: -33, a2: 0 },
+    ],
+    [
+      "pins the first thread dropped above the Threads header",
+      [],
+      "a1",
+      sidebarMarkerId("pinned-header"),
+      { divider: 33, a2: 0 },
+    ],
+  ] as const)(
+    "%s, keeping the drafts' space below the Threads header",
+    (_, pins, active, over, offsets) => {
+      const items = [
+        pinnedHeader,
+        ...pins.map((key) => thread(key, "pinned")),
+        divider,
+        marker("active-placeholder"),
+        thread("a1", "active"),
+        thread("a2", "active"),
+      ];
+      const draftSpace = 66;
+      let top = 100;
+      const rects = items.map((item) => {
+        const height =
+          item.kind === "marker" &&
+          (item.marker === "active-placeholder" ||
+            (item.marker === "pinned-header" && pins.length === 0))
+            ? 0
+            : 32;
+        const rect = { top, height, bottom: top + height, left: 0, right: 260, width: 260 };
+        // The placeholder's negative margin takes back the list gap. The projection
+        // counts one for an empty Pinned boundary, as upstream's labels need.
+        top += height === 0 && item !== pinnedHeader ? 0 : height + 1;
+        if (item === divider) top += draftSpace;
+        return rect;
+      });
+      const strategy = createSidebarSortingStrategy({
+        items,
+        settledOrder: [],
+        settledExpanded: true,
+        boundaryLabelHeight: 0,
+      });
+      const activeIndex = items.findIndex((item) => sidebarListItemId(item) === active);
+      const args = {
+        activeIndex,
+        overIndex: items.findIndex((item) => sidebarListItemId(item) === over),
+        activeNodeRect: rects[activeIndex]!,
+        rects,
+        index: 0,
+      } satisfies Parameters<SortingStrategy>[0];
+      const offset = (id: string) =>
+        strategy({ ...args, index: items.findIndex((item) => sidebarListItemId(item) === id) })?.y;
+      expect(resolveSidebarDropTarget(items, active, over)?.section).toBe(
+        active === "a1" ? "pinned" : "active",
+      );
+      expect(offset(sidebarMarkerId("pinned-header"))).toBe(0);
+      expect(offset(sidebarMarkerId("pinned-divider"))).toBe(offsets.divider);
+      expect(offset(active)).toBe(0);
+      for (const [key, y] of Object.entries(offsets)) {
+        if (key !== "divider") expect(offset(key)).toBe(y);
+      }
+    },
+  );
+
   it("opens label space below each pinned boundary while dragging", () => {
     const items = [
       pinnedHeader,

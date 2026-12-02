@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import indexHtml from "../index.html?raw";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
+  DEFAULT_THEME_PREFERENCE,
   ENVIRONMENT_THEMES_STORAGE_KEY,
   getDefaultThemeColors,
   getThemeColorsForMode,
@@ -18,6 +19,7 @@ import {
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
+  CUE_THEME,
 } from "./themePalette";
 
 const THEME_STORAGE_KEY = "t3code:theme";
@@ -80,6 +82,10 @@ function runBootScript(options: {
         if (options.storageThrows) throw new Error("storage blocked");
         return options.storage?.[key] ?? null;
       },
+      setItem: (key: string, value: string) => {
+        if (options.storageThrows) throw new Error("storage blocked");
+        if (options.storage) options.storage[key] = value;
+      },
     },
     matchMedia: () => ({ matches: options.prefersDark }),
   };
@@ -112,7 +118,7 @@ function runtimeResolvedAppearance(
   invalidateCustomThemes();
   try {
     const raw = storage[THEME_STORAGE_KEY] ?? null;
-    const theme = raw !== null && isKnownThemePreference(raw) ? raw : "system";
+    const theme = raw !== null && isKnownThemePreference(raw) ? raw : DEFAULT_THEME_PREFERENCE;
     const followRaw = storage[THEME_FOLLOW_SYSTEM_STORAGE_KEY] ?? null;
     const appearanceRaw = storage[THEME_APPEARANCE_MODE_STORAGE_KEY] ?? null;
     const appearanceMode =
@@ -122,7 +128,7 @@ function runtimeResolvedAppearance(
           ? "system"
           : followRaw === "false"
             ? null
-            : theme === "system"
+            : theme === "system" || theme === DEFAULT_THEME_PREFERENCE
               ? "system"
               : null;
     const followSystem = appearanceMode === "system";
@@ -148,6 +154,34 @@ const CHARCOAL_DARK_ONLY = {
 };
 
 describe("index.html boot script", () => {
+  it.each([
+    ["light", false, false],
+    ["dark", false, true],
+    ["system", true, true],
+  ] as const)(
+    "carries a Cue V1 %s choice over as the Cue theme",
+    (v1Theme, prefersDark, isDark) => {
+      const storage: Record<string, string> = { "cue:theme": v1Theme };
+      const result = runBootScript({ storage, prefersDark });
+      expect(storage[THEME_STORAGE_KEY]).toBe(CUE_THEME.id);
+      expect(storage[THEME_APPEARANCE_MODE_STORAGE_KEY]).toBe(v1Theme);
+      expect(storage["cue:theme"]).toBe(v1Theme);
+      expect(result.themeId).toBe(CUE_THEME.id);
+      expect(result.isDark).toBe(isDark);
+      expect(runtimeResolvedAppearance(storage, prefersDark)).toBe(isDark ? "dark" : "light");
+    },
+  );
+
+  it("leaves a theme chosen on v2 alone", () => {
+    const storage: Record<string, string> = {
+      "cue:theme": "dark",
+      [THEME_STORAGE_KEY]: "grove",
+    };
+    runBootScript({ storage, prefersDark: false });
+    expect(storage[THEME_STORAGE_KEY]).toBe("grove");
+    expect(storage[THEME_APPEARANCE_MODE_STORAGE_KEY]).toBeUndefined();
+  });
+
   const parityCases: ReadonlyArray<{
     name: string;
     storage: Record<string, string>;
@@ -310,7 +344,14 @@ describe("index.html boot script", () => {
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
+    for (const theme of [
+      CUE_THEME,
+      T3_CHAT_THEME,
+      GROVE_THEME,
+      OCEAN_THEME,
+      EMBER_THEME,
+      IRIS_THEME,
+    ]) {
       expect(theme.appearance).toBe("light");
       for (const mode of ["light", "dark"] as const) {
         const colors = getThemeColorsForMode(theme, mode);
@@ -397,10 +438,19 @@ describe("index.html boot script", () => {
     expect(boot.metaContent).toBe(DEFAULT_DARK_CHROME);
   });
 
+  it("puts missing and unknown preferences on the default theme, following the OS", () => {
+    for (const storage of [{}, { [THEME_STORAGE_KEY]: "gone-theme" }]) {
+      const boot = runBootScript({ storage, prefersDark: true });
+      expect(boot.themeId).toBe(DEFAULT_THEME_PREFERENCE);
+      expect(boot.isDark).toBe(true);
+      expect(boot.backgroundColor).toBe(CUE_THEME.variants!.dark!.chrome);
+    }
+  });
   it("follows the OS appearance when storage is unavailable", () => {
     const light = runBootScript({ storageThrows: true, prefersDark: false });
     expect(light.isDark).toBe(false);
-    expect(light.themeId).toBeUndefined();
+    expect(light.themeId).toBe(DEFAULT_THEME_PREFERENCE);
+    expect(light.backgroundColor).toBe(CUE_THEME.colors.chrome);
 
     const dark = runBootScript({ storageThrows: true, prefersDark: true });
     expect(dark.isDark).toBe(true);

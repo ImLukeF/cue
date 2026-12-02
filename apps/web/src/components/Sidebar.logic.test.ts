@@ -1,3 +1,4 @@
+import { gtFallback } from "gt-react";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { isThreadWorking as isSidebarThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
@@ -36,6 +37,8 @@ import {
   type SidebarListMarker,
   type SidebarSection,
   resolveSidebarDropVerb,
+  describeWorkspaceWaiting,
+  resolveSidebarListVisibility,
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
@@ -1565,6 +1568,93 @@ describe("Working shelf (beta)", () => {
         unsettle: false,
         unsnooze: false,
       });
+    });
+  });
+});
+
+describe("resolveSidebarListVisibility", () => {
+  const visibility = (
+    surface: "upstream" | "cue",
+    workspaceKnown: boolean,
+    workspaceSettled: boolean,
+    workspaceDelivered: boolean,
+  ) =>
+    resolveSidebarListVisibility({ surface, workspaceKnown, workspaceSettled, workspaceDelivered });
+
+  it("keeps Cue's Projects rows and empty state back until their data is known", () => {
+    // The relaunch frame that showed "No threads yet" without "All projects"
+    // and "No project" while a thread existed.
+    expect(visibility("cue", false, false, false)).toEqual({
+      projectRowsShown: false,
+      emptyState: "hidden",
+    });
+    // Cached shells and server configs place the Projects rows; the empty
+    // state waits for live shells.
+    expect(visibility("cue", true, false, false)).toEqual({
+      projectRowsShown: true,
+      emptyState: "hidden",
+    });
+    expect(visibility("cue", true, true, true)).toEqual({
+      projectRowsShown: true,
+      emptyState: "empty",
+    });
+  });
+
+  it("says it is waiting, not empty, when the deadline passed without live data", () => {
+    // Astra review G2: a slow cold start reached the deadline and claimed
+    // "No threads yet" while the primary was still connecting.
+    expect(visibility("cue", true, true, false)).toEqual({
+      projectRowsShown: true,
+      emptyState: "waiting",
+    });
+  });
+
+  it("keeps upstream's lists as they were", () => {
+    expect(visibility("upstream", false, false, false)).toEqual({
+      projectRowsShown: true,
+      emptyState: "empty",
+    });
+  });
+});
+
+describe("describeWorkspaceWaiting", () => {
+  const environment = (label: string, unreachable = false, isPrimary = false) => ({
+    label,
+    isPrimary,
+    unreachable,
+  });
+
+  it("names the environment it is connecting to", () => {
+    expect(describeWorkspaceWaiting([], gtFallback)).toEqual({
+      text: "Connecting…",
+      unreachable: false,
+    });
+    expect(describeWorkspaceWaiting([environment("Local", false, true)], gtFallback)).toEqual({
+      text: "Connecting to this device…",
+      unreachable: false,
+    });
+    expect(
+      describeWorkspaceWaiting([environment("Cloud VM"), environment("Laptop")], gtFallback),
+    ).toEqual({
+      text: "Connecting to 2 environments…",
+      unreachable: false,
+    });
+  });
+
+  it("says which environment it cannot reach, so the user can check its connection", () => {
+    expect(
+      describeWorkspaceWaiting([environment("Laptop"), environment("Cloud VM", true)], gtFallback),
+    ).toEqual({ text: "Can’t reach Cloud VM right now.", unreachable: true });
+    expect(
+      describeWorkspaceWaiting(
+        [environment("Laptop", true), environment("Cloud VM", true)],
+        gtFallback,
+      ),
+    ).toEqual({ text: "Can’t reach 2 environments right now.", unreachable: true });
+    // Cue's Notifications card says it instead; the list only says what it waits for.
+    expect(describeWorkspaceWaiting([environment("Cloud VM", true)], gtFallback, true)).toEqual({
+      text: "Connecting to Cloud VM…",
+      unreachable: false,
     });
   });
 });

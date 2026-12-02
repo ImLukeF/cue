@@ -7,6 +7,7 @@ import {
   mergePathValues,
   readEnvironmentFromLoginShell,
   readPathFromLaunchctl,
+  resolveKnownPosixCliDirs,
   resolveWindowsEnvironment,
   setWindowsPath,
   WindowsShellEnvironment,
@@ -22,6 +23,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
+import { CUE_HOME_DIRECTORY_NAME } from "@t3tools/shared/cueIdentity";
 
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
@@ -71,7 +73,7 @@ function applyLoginShellEnvironment(
       : path;
   const mergedPath = mergePathEntries(
     withoutStale(shellPath ?? fallbackPath),
-    withoutStale(env.PATH),
+    withoutStale([env.PATH ?? "", ...resolveKnownPosixCliDirs(env)].join(":")),
     platform,
   );
   if (mergedPath) {
@@ -276,7 +278,7 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    return join(yield* HostProcess.HomeDirectory, CUE_HOME_DIRECTORY_NAME);
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });

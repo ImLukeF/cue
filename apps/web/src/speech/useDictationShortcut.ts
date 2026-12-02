@@ -45,6 +45,15 @@ type ShortcutInput = {
 
 // Several editors can bind the chord; the busy one, then the focused one, then the untargeted one wins.
 const shortcutTargets = new Map<symbol, () => ShortcutInput>();
+const dictationStartListeners = new Set<() => void>();
+
+/** Notifies voice briefings the instant the dictation chord is pressed, before mic capture begins. */
+export function subscribeDictationShortcut(listener: () => void): () => void {
+  dictationStartListeners.add(listener);
+  return () => {
+    dictationStartListeners.delete(listener);
+  };
+}
 
 function ownsShortcut(id: symbol) {
   const entries = [...shortcutTargets];
@@ -159,6 +168,7 @@ export function useDictationShortcut(input: ShortcutInput) {
         },
       });
       if (command !== "composer.dictation") return;
+      for (const listener of dictationStartListeners) listener();
       const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
       if (canStart && (!speech.available || disabled)) return;
       event.preventDefault();

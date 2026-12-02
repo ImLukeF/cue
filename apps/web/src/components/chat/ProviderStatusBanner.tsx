@@ -26,7 +26,8 @@ function getIncompatibleVersion(status: ServerProvider) {
 }
 
 export function getProviderStatusBannerKey(status: ServerProvider | null): string | null {
-  if (!status || status.status === "disabled") return null;
+  // Cue: the placeholder before a provider's first check is not a result.
+  if (!status || status.status === "disabled" || status.statusPending === true) return null;
   const incompatible = getIncompatibleVersion(status);
   if (incompatible) {
     return [
@@ -116,7 +117,7 @@ export function getProviderStatusMessage(
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
     return resolve(
-      msg("Open provider setup to install {provider} on this environment.", {
+      msg("{provider} isn't installed on this computer. Open provider setup to install it.", {
         provider: formatProviderDriverKindLabel(status.driver),
       }),
     );
@@ -127,13 +128,26 @@ export function getProviderStatusMessage(
         ? resolve(msg("Open provider setup to sign in with Google."))
         : resolve(msg("Open provider setup to sign in."));
     }
-    return resolve(msg("Sign in via the CLI to authenticate again."));
+    return resolve(
+      msg(
+        "{provider} isn't signed in on this computer, so it can't run. Sign in again from a terminal on this computer.",
+        { provider: providerName },
+      ),
+    );
   }
   return status.status === "ready"
     ? resolve(msg("No models are available for this provider."))
     : status.status === "error"
-      ? resolve(msg("{provider} provider is unavailable.", { provider: providerName }))
-      : resolve(msg("{provider} provider has limited availability.", { provider: providerName }));
+      ? resolve(
+          msg("{provider} isn't working right now. Check it in Settings, Providers.", {
+            provider: providerName,
+          }),
+        )
+      : resolve(
+          msg("{provider} may not work fully right now. Check it in Settings, Providers.", {
+            provider: providerName,
+          }),
+        );
 }
 
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({
@@ -176,7 +190,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
   const incompatible = getIncompatibleVersion(status);
   const title = isUnauthenticated
-    ? gt("{provider} is unauthenticated", { provider: providerName })
+    ? gt("{provider} needs you to sign in", { provider: providerName })
     : incompatible
       ? incompatible.status === "broken"
         ? gt("{provider} {version} is known to be broken", {
@@ -187,7 +201,9 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
             provider: providerName,
             version: status.version ?? "",
           })
-      : gt("{provider} provider status", { provider: providerName });
+      : status.status === "error"
+        ? gt("{provider} isn't working", { provider: providerName })
+        : gt("{provider} needs attention", { provider: providerName });
   const message = incompatible?.message ?? getProviderStatusMessage(status, messages);
   const isWarning =
     incompatible?.status !== "broken" && (status.status === "warning" || incompatible !== null);
@@ -215,6 +231,11 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
               {onOpenProviderSetup && hasProviderSetup(status) ? (
                 <InlineButton onClick={() => onOpenProviderSetup(status.instanceId)}>
                   <T>Open provider setup</T>
+                </InlineButton>
+              ) : onOpenProviderSetup && isUnauthenticated ? (
+                // Cue: the sign-in the message names is in Settings, Providers.
+                <InlineButton onClick={() => onOpenProviderSetup(status.instanceId)}>
+                  {gt("Open settings")}
                 </InlineButton>
               ) : null}
               <Button

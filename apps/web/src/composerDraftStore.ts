@@ -661,7 +661,12 @@ interface ComposerDraftStoreState {
   ) => void;
   /** Lets the thread's model show again once the server accepted this exact pick. */
   releaseModelSelection: (threadRef: ScopedThreadRef, modelSelection: ModelSelection) => void;
-  applyStickyState: (threadRef: ComposerThreadTarget) => void;
+  applyStickyState: (
+    threadRef: ComposerThreadTarget,
+    options?: {
+      readonly allowActiveProvider?: (instanceId: ProviderInstanceId) => boolean;
+    },
+  ) => void;
   setProviderModelOptions: (
     threadRef: ComposerThreadTarget,
     provider: ProviderDriverKind,
@@ -1258,6 +1263,80 @@ function legacyToModelSelectionByProvider(
   return result;
 }
 
+// Cue: a draft without a chosen model shows its provider's default,
+// and the default moves when the fresh provider check replaces the cached
+// catalog in a new order (OpenCode's Big Pickle, then Beam Free a second
+// later). For the session, each draft keeps the default it showed first in
+// each environment while that environment's catalog still lists it. Instance
+// ids such as `opencode` repeat across environments with other catalogs, so
+// the memory is per draft, environment and instance. The draft lifecycle
+// releases it.
+const shownDefaultModelsByDraft = new Map<
+  string,
+  Map<EnvironmentId, Map<ProviderInstanceId, string>>
+>();
+
+/** Which draft and environment a composer's default model memory belongs to. */
+export interface ShownDefaultModelScope {
+  readonly draftKey: string;
+  readonly environmentId: EnvironmentId;
+}
+
+function keepShownDefaultModel(
+  scope: ShownDefaultModelScope,
+  instanceId: ProviderInstanceId,
+  model: string,
+  catalog: { readonly settled: boolean; readonly lists: (model: string) => boolean },
+): string {
+  let byEnvironment = shownDefaultModelsByDraft.get(scope.draftKey);
+  let byInstance = byEnvironment?.get(scope.environmentId);
+  const shown = byInstance?.get(instanceId);
+  // Only a finished check can tell that the shown model is gone: the
+  // placeholder before it may list cached models, or none.
+  if (shown !== undefined && shown !== model && (!catalog.settled || catalog.lists(shown))) {
+    return shown;
+  }
+  if (model === "") return model;
+  if (byEnvironment === undefined) {
+    byEnvironment = new Map();
+    shownDefaultModelsByDraft.set(scope.draftKey, byEnvironment);
+  }
+  if (byInstance === undefined) {
+    byInstance = new Map();
+    byEnvironment.set(scope.environmentId, byInstance);
+  }
+  byInstance.set(instanceId, model);
+  return model;
+}
+
+/**
+ * Cue: a draft moved to another environment keeps the defaults it
+ * showed, where that environment's catalog lists them. What it showed in the
+ * first environment stays there for a move back.
+ */
+function carryShownDefaultModels(draftKey: string, from: EnvironmentId, to: EnvironmentId): void {
+  const byEnvironment = shownDefaultModelsByDraft.get(draftKey);
+  const carried = byEnvironment?.get(from);
+  if (byEnvironment === undefined || carried === undefined) return;
+  byEnvironment.set(to, new Map([...carried, ...(byEnvironment.get(to) ?? [])]));
+}
+
+function releaseShownDefaultModels(draftKey: string): void {
+  shownDefaultModelsByDraft.delete(draftKey);
+}
+
+function releaseShownDefaultModelsInEnvironment(environmentId: EnvironmentId): void {
+  for (const [draftKey, byEnvironment] of shownDefaultModelsByDraft) {
+    byEnvironment.delete(environmentId);
+    if (byEnvironment.size === 0) shownDefaultModelsByDraft.delete(draftKey);
+  }
+}
+
+/** For tests: how many drafts the default model memory holds. */
+export function shownDefaultModelDraftCount(): number {
+  return shownDefaultModelsByDraft.size;
+}
+
 // Static aliases are shared across instances; exact custom slugs and catalog aliases are not.
 function composerModelIdentity(
   input: {
@@ -1295,6 +1374,8 @@ export function deriveEffectiveComposerModelState(input: {
   threadModelSelection: ModelSelection | null | undefined;
   projectModelSelection: ModelSelection | null | undefined;
   settings: UnifiedSettings;
+  /** Cue: where to remember the default it shows; upstream passes none. */
+  shownDefaultScope?: ShownDefaultModelScope | null | undefined;
 }): EffectiveComposerModelState {
   const draft = draftModelSelectionApplies(input.draft, input.threadStarted) ? input.draft : null;
   const baseSelection = input.threadModelSelection ?? input.projectModelSelection;
@@ -1303,7 +1384,12 @@ export function deriveEffectiveComposerModelState(input: {
     input.selectedInstanceId !== null &&
     input.selectedInstanceId !== undefined &&
     input.threadModelSelection?.instanceId === input.selectedInstanceId;
-  const baseModel =
+  // Antigravity and OpenCode run only what their live catalog lists, so a
+  // static default, or another provider's while theirs is not ready, would
+  // name a model they cannot run (Codex's "gpt-6-astra" under OpenCode).
+  const catalogOnly =
+    input.selectedProvider === "antigravity" || input.selectedProvider === "opencode";
+  const resolvedBaseModel =
     (input.selectedInstanceId
       ? resolveAppModelSelectionForInstance(
           input.selectedInstanceId,
@@ -1313,8 +1399,7 @@ export function deriveEffectiveComposerModelState(input: {
           { preserveUnavailableSelection: preserveThreadModel },
         )
       : null) ??
-    // Antigravity has no static model or cross-account catalog fallback.
-    (input.selectedProvider === "antigravity" && input.selectedInstanceId ? "" : null) ??
+    (catalogOnly && input.selectedInstanceId ? "" : null) ??
     resolveAppModelSelection(
       input.selectedProvider,
       input.settings,
@@ -1323,6 +1408,22 @@ export function deriveEffectiveComposerModelState(input: {
     ) ??
     normalizeModelSlug(baseModelCandidate, input.selectedProvider) ??
     getDefaultServerModel(input.providers, input.selectedProvider);
+  const selectedInstanceId = input.selectedInstanceId;
+  const baseModel =
+    !baseModelCandidate && selectedInstanceId && input.shownDefaultScope
+      ? keepShownDefaultModel(input.shownDefaultScope, selectedInstanceId, resolvedBaseModel, {
+          settled:
+            input.providers.find((provider) => provider.instanceId === selectedInstanceId)
+              ?.statusPending !== true,
+          lists: (shown) =>
+            resolveAppModelSelectionForInstance(
+              selectedInstanceId,
+              input.settings,
+              input.providers,
+              shown,
+            ) === shown,
+        })
+      : resolvedBaseModel;
   const instanceSelection = input.selectedInstanceId
     ? draft?.modelSelectionByProvider?.[input.selectedInstanceId]
     : undefined;
@@ -1344,7 +1445,7 @@ export function deriveEffectiveComposerModelState(input: {
         activeSelection.model,
         { preserveUnavailableSelection: true },
       ) ??
-      (input.selectedProvider === "antigravity" ? "" : null) ??
+      (catalogOnly ? "" : null) ??
       resolveAppModelSelection(
         input.selectedProvider,
         input.settings,
@@ -1891,6 +1992,7 @@ function removeDraftThreadReferences(
   const { [threadKey]: _removedDraftThread, ...restDraftThreadsByThreadKey } =
     state.draftThreadsByThreadKey;
   const { [threadKey]: removedComposerDraft, ...restDraftsByThreadKey } = state.draftsByThreadKey;
+  releaseShownDefaultModels(threadKey);
   if (composerDestination && removedComposerDraft) {
     restDraftsByThreadKey[composerTargetKey(composerDestination)] = removedComposerDraft;
   } else {
@@ -3026,6 +3128,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               !draftThreadHasOpenPreview(previousDraftThread)
             ) {
               delete nextDraftThreadsByThreadKey[previousThreadKeyForLogicalProject];
+              releaseShownDefaultModels(previousThreadKeyForLogicalProject);
               if (state.draftsByThreadKey[previousThreadKeyForLogicalProject] !== undefined) {
                 nextDraftsByThreadKey = { ...nextDraftsByThreadKey };
                 delete nextDraftsByThreadKey[previousThreadKeyForLogicalProject];
@@ -3070,6 +3173,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const projectChanged =
               nextProjectRef.environmentId !== existing.environmentId ||
               nextProjectRef.projectId !== existing.projectId;
+            if (nextProjectRef.environmentId !== existing.environmentId) {
+              carryShownDefaultModels(
+                threadKey,
+                existing.environmentId,
+                nextProjectRef.environmentId,
+              );
+            }
             const nextWorktreePath =
               options.worktreePath === undefined
                 ? projectChanged
@@ -3296,14 +3406,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             };
           });
         },
-        applyStickyState: (threadRef) => {
+        applyStickyState: (threadRef, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
             return;
           }
           set((state) => {
             const stickyMap = state.stickyModelSelectionByProvider;
-            const stickyActiveProvider = state.stickyActiveProvider;
+            const stickyActiveProvider =
+              state.stickyActiveProvider !== null &&
+              options?.allowActiveProvider?.(state.stickyActiveProvider) === false
+                ? null
+                : state.stickyActiveProvider;
             const existing = state.draftsByThreadKey[threadKey];
             const base = existing ?? createEmptyThreadDraft();
             const nextMap = compactModelSelectionByProvider(stickyMap);
@@ -4708,6 +4822,9 @@ export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): vo
       }
     }
 
+    for (const threadKey of removedThreadKeys) releaseShownDefaultModels(threadKey);
+    releaseShownDefaultModelsInEnvironment(environmentId);
+
     const nextLogicalMappings = Object.fromEntries(
       Object.entries(state.logicalProjectDraftThreadKeyByLogicalProjectKey).filter(
         ([logicalProjectKey, threadKey]) =>
@@ -4784,6 +4901,23 @@ export function useComposerDraftModelState(
         : EMPTY_COMPOSER_DRAFT_MODEL_STATE;
     }),
   );
+}
+
+/**
+ * Cue: the draft key the draft lifecycle releases, which scopes the default model a
+ * draft showed first. A composer that renders once more after its draft was removed gets
+ * none, as nothing would release it again.
+ */
+export function useComposerDraftReleaseKey(target: ComposerThreadTarget): string | null {
+  return useComposerDraftStore((state) => {
+    const key = resolveComposerDraftKey(state, target);
+    return key !== null &&
+      (typeof target !== "string" ||
+        state.draftThreadsByThreadKey[key] !== undefined ||
+        state.draftsByThreadKey[key] !== undefined)
+      ? key
+      : null;
+  });
 }
 
 /** Threads a sent draft is launching into: from their shell's arrival until the server owns the send. */

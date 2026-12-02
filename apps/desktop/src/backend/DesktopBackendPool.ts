@@ -26,6 +26,8 @@ import { ChildProcessSpawner } from "effect/process";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopBackendRecoveryProcess from "./DesktopBackendRecoveryProcess.ts";
+import * as DesktopOrphanedBackend from "./DesktopOrphanedBackend.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -37,6 +39,7 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import { m } from "../i18n/messages.ts";
 
 const { logInfo: logBackendPoolInfo, logWarning: logBackendPoolWarning } =
@@ -217,8 +220,13 @@ export const layer = Layer.effect(
             { reason },
           );
           yield* electronDialog.showErrorBox(
-            m(msg("WSL backend is still unavailable")),
-            `${reason}\n\n${m(msg("T3 Code will use the Windows backend for this launch and retry WSL the next time the app starts."))}`,
+            m(msg("WSL isn't available")),
+            m(
+              msg(
+                "Cue couldn't start in WSL ({reason}), so it's running on Windows for this launch. It tries WSL again the next time the app starts.",
+              ),
+              { reason },
+            ),
           );
           yield* appSettings.applyWslWindowsFallbackInMemory;
           return true;
@@ -228,8 +236,13 @@ export const layer = Layer.effect(
           reason,
         });
         yield* electronDialog.showErrorBox(
-          m(msg("WSL backend couldn't start")),
-          `${reason}\n\n${m(msg("Falling back to the Windows backend so T3 Code can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed."))}`,
+          m(msg("WSL isn't available")),
+          m(
+            msg(
+              "Cue couldn't start in WSL ({reason}), so it's running on Windows for now. Fix WSL, then turn it back on in Settings > Sharing & access.",
+            ),
+            { reason },
+          ),
         );
         // Clear wslOnly too so enabling WSL cannot restore a failed mode.
         // Keep the in-memory fallback if persistence fails.
@@ -244,6 +257,86 @@ export const layer = Layer.effect(
           ),
         );
         return true;
+      },
+    );
+
+    // A forced quit can leave this app's own server running, holding the data
+    // folder. Offer to stop exactly that process; anything else (the background
+    // service, another copy) only gets an explanation.
+    const handlePrimaryStateDirOwned = Effect.gen(function* () {
+      const environment = yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment);
+      const orphanPid = Option.isNone(environment)
+        ? null
+        : yield* DesktopOrphanedBackend.findOrphanedBackend(
+            environment.value.stateDir,
+            process.execPath,
+          );
+      if (orphanPid === null) {
+        const owner = yield* DesktopHomeOwner.readLiveHomeOwner().pipe(
+          Effect.provideContext(homeOwnerContext),
+        );
+        yield* electronDialog.showErrorBox(
+          m(msg("This Cue home is unavailable")),
+          DesktopHomeOwner.homeOwnedMessage(owner),
+        );
+        return yield* electronApp.quit;
+      }
+      const { response } = yield* electronDialog
+        .showMessageBox({
+          type: "warning",
+          title: "Cue is still running in the background",
+          message: "Cue is still running in the background",
+          detail:
+            "A previous Cue session did not shut down and is still using your data. Choose Quit it and reopen to stop it and start normally.",
+          buttons: ["Quit it and reopen", "Quit"],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        .pipe(Effect.orElseSucceed(() => ({ response: 1, checkboxChecked: false })));
+      if (response !== 0) return yield* electronApp.quit;
+      const stopped = yield* DesktopOrphanedBackend.stopOrphanedBackend(orphanPid);
+      if (!stopped) {
+        yield* logBackendPoolWarning("leftover backend did not stop", { pid: orphanPid });
+        yield* electronDialog.showErrorBox(
+          "Cue couldn't stop the previous session",
+          `The previous session (process ${orphanPid}) is still running. Restart your computer, then open Cue again.`,
+        );
+        return yield* electronApp.quit;
+      }
+      yield* electronApp.relaunch({});
+      yield* electronApp.exit(0);
+    });
+
+    // While the server is down the window can't show anything, so a crash loop
+    // is reported natively, once per loop.
+    const handlePrimaryRestartLoop = Effect.fn("DesktopBackendPool.handlePrimaryRestartLoop")(
+      function* (input: { readonly attempts: number; readonly reason: string }) {
+        const environment = yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment);
+        const shell = yield* Effect.serviceOption(ElectronShell.ElectronShell);
+        const logDir = Option.isSome(environment) ? environment.value.logDir : null;
+        const diagnostics = [
+          `Cue ${yield* HostProcess.Platform} ${yield* HostProcess.Architecture}`,
+          `Restarts: ${input.attempts}`,
+          `Last exit: ${input.reason}`,
+          ...(logDir === null ? [] : [`Logs: ${logDir}`]),
+        ].join("\n");
+        const { response } = yield* electronDialog
+          .showMessageBox({
+            type: "error",
+            title: "Cue stopped working",
+            message: "Cue stopped working",
+            detail: `The part of Cue that runs your agents stopped and is restarting. If this keeps happening, restart the app or contact us with the diagnostics.\n\nDetails: ${input.reason}`,
+            buttons: ["Restart Cue", "Copy diagnostics", "Keep waiting"],
+            defaultId: 0,
+            cancelId: 2,
+          })
+          .pipe(Effect.orElseSucceed(() => ({ response: 2, checkboxChecked: false })));
+        if (response === 0) {
+          yield* electronApp.relaunch({});
+          yield* electronApp.exit(0);
+        } else if (response === 1 && Option.isSome(shell)) {
+          yield* shell.value.copyText(diagnostics);
+        }
       },
     );
 
@@ -272,7 +365,15 @@ export const layer = Layer.effect(
           Effect.catch((error) =>
             logBackendPoolWarning("failed to open main window after backend readiness", {
               error: error.message,
-            }),
+            }).pipe(
+              // Without a window the app looks like it never opened.
+              Effect.andThen(
+                electronDialog.showErrorBox(
+                  "Cue couldn't open its window",
+                  "Cue started but couldn't open its window. Quit and open it again, and contact us if this keeps happening.",
+                ),
+              ),
+            ),
           ),
         ),
       onStartupFailure: (failure) =>
@@ -283,17 +384,8 @@ export const layer = Layer.effect(
           Effect.andThen(desktopWindow.handleBackendNotReady),
         ),
       onPreflightFailed: handlePrimaryPreflightFailure,
-      onStateDirOwned: () =>
-        DesktopHomeOwner.readLiveHomeOwner().pipe(
-          Effect.flatMap((owner) =>
-            electronDialog.showErrorBox(
-              m(msg("This T3 home is unavailable")),
-              DesktopHomeOwner.homeOwnedMessage(owner),
-            ),
-          ),
-          Effect.provideContext(homeOwnerContext),
-          Effect.andThen(electronApp.quit),
-        ),
+      onStateDirOwned: () => handlePrimaryStateDirOwned,
+      onRestartLoop: handlePrimaryRestartLoop,
     });
 
     const instancesRef = yield* SynchronizedRef.make<

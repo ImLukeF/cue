@@ -54,9 +54,9 @@ const results = (state: SupervisorConnectionState, via?: "relay" | "direct") =>
   diagnose(state, via)?.hops.map((hop) => `${hop.hop}:${hop.result}`);
 
 describe("presentConnectionDiagnosis", () => {
-  it("tells a working tunnel apart from T3 Code not answering", () => {
+  it("tells a working tunnel apart from Cue not answering", () => {
     expect(diagnose(backoff(unavailable("origin_unreachable")))?.headline).toBe(
-      "Tunnel works, but T3 Code on Mac mini did not answer",
+      "Tunnel works, but Cue on Mac mini did not answer",
     );
     expect(results(backoff(unavailable("origin_unreachable")), "direct")).toEqual([
       "device:ok",
@@ -64,6 +64,41 @@ describe("presentConnectionDiagnosis", () => {
       "tunnel:ok",
       "server:failed",
     ]);
+  });
+
+  it("names a stale host key or a host clock instead of an unexpected answer", () => {
+    const invalidAnswer = (proofFailure?: "key_mismatch" | "clock_skew") =>
+      fromRelay(
+        new RelayEnvironmentEndpointUnavailableError({
+          code: "environment_endpoint_unavailable",
+          reason: "endpoint_response_invalid",
+          ...(proofFailure ? { proofFailure } : {}),
+          traceId: "trace-1",
+        }),
+      );
+
+    expect(diagnose(backoff(invalidAnswer()))?.headline).toBe(
+      "Cue on Mac mini sent an unexpected answer",
+    );
+
+    const staleKey = invalidAnswer("key_mismatch");
+    // The host can re-link itself, so the client keeps retrying.
+    expect(staleKey._tag).toBe("ConnectionTransientError");
+    const diagnosis = diagnose(backoff(staleKey));
+    expect(diagnosis?.headline).toBe("Mac mini needs to reconnect to Cue Connect");
+    expect(diagnosis?.steps.join(" ")).toContain(
+      "on Mac mini and turn Cue Connect off and on",
+    );
+    expect(results(backoff(staleKey))).toEqual([
+      "device:ok",
+      "relay:ok",
+      "tunnel:ok",
+      "server:failed",
+    ]);
+
+    expect(diagnose(backoff(invalidAnswer("clock_skew")))?.headline).toBe(
+      "Mac mini's clock is off",
+    );
   });
 
   it("blames this device when it cannot reach a tunnel the relay already reached", () => {
@@ -78,7 +113,7 @@ describe("presentConnectionDiagnosis", () => {
     expect(diagnosis?.steps.join(" ")).not.toContain("On Mac mini");
   });
 
-  it("stops at T3 Connect when this device cannot reach the relay", () => {
+  it("stops at Cue Connect when this device cannot reach the relay", () => {
     const failure = mapManagedRelayError(
       new ManagedRelayRequestFailedError({
         action: "connect relay environment",
@@ -86,7 +121,7 @@ describe("presentConnectionDiagnosis", () => {
         cause: new TypeError("Failed to fetch"),
       }),
     );
-    expect(diagnose(backoff(failure))?.headline).toBe("This device can't reach T3 Connect");
+    expect(diagnose(backoff(failure))?.headline).toBe("This device can't reach Cue Connect");
     expect(results(backoff(failure))).toEqual([
       "device:ok",
       "relay:failed",
@@ -95,7 +130,7 @@ describe("presentConnectionDiagnosis", () => {
     ]);
   });
 
-  it("does not blame this device's network when T3 Connect answered with an error", () => {
+  it("does not blame this device's network when Cue Connect answered with an error", () => {
     const failure = mapManagedRelayError(
       new ManagedRelayRequestFailedError({
         action: "connect relay environment",
@@ -104,7 +139,7 @@ describe("presentConnectionDiagnosis", () => {
       }),
     );
     const diagnosis = diagnose(backoff(failure));
-    expect(diagnosis?.headline).toBe("T3 Connect returned an error");
+    expect(diagnosis?.headline).toBe("Cue Connect returned an error");
     expect(diagnosis?.steps.join(" ")).not.toContain("this device");
   });
 
@@ -131,10 +166,10 @@ describe("presentConnectionDiagnosis", () => {
     expect(origin?.hops.map((hop) => hop.hop)).toEqual(["device", "relay", "tunnel", "server"]);
   });
 
-  it("blames this device, not the host, while its own T3 Connect sign-in loads", () => {
+  it("blames this device, not the host, while its own Cue Connect sign-in loads", () => {
     const failure = new ConnectionTransientError({
       reason: "session-pending",
-      detail: "Waiting for the T3 Connect sign-in to load.",
+      detail: "Waiting for the Cue Connect sign-in to load.",
     });
     const diagnosis = diagnose(backoff(failure));
     expect(diagnosis?.headline).not.toContain("did not answer");
@@ -161,10 +196,10 @@ describe("presentConnectionDiagnosis", () => {
       ),
     );
     expect(diagnosis?.headline).toBe("Mac mini is waiting for someone to approve this device");
-    expect(diagnosis?.steps.join(" ")).toContain("t3 auth connect-device approve K7QM-2XFD");
+    expect(diagnosis?.steps.join(" ")).toContain("up auth connect-device approve K7QM-2XFD");
   });
 
-  it("tells a host that refused this device's login to sign in again, not to start T3 Code", () => {
+  it("tells a host that refused this device's login to sign in again, not to start Cue", () => {
     const failure = mapRemoteEnvironmentError(
       new EnvironmentAuthInvalidError({
         code: "auth_invalid",
@@ -173,7 +208,7 @@ describe("presentConnectionDiagnosis", () => {
       }),
     );
     const steps = diagnose(backoff(failure), "direct")?.steps.join(" ");
-    expect(steps).not.toContain("Make sure T3 Code is running");
+    expect(steps).not.toContain("Make sure Cue is running");
     expect(steps).toMatch(/pair|sign in/i);
   });
 

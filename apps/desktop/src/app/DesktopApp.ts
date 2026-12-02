@@ -37,6 +37,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopStartupRecovery from "./DesktopStartupRecovery.ts";
 import * as DesktopState from "./DesktopState.ts";
+import * as DesktopV1Upgrade from "./DesktopV1Upgrade.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
@@ -149,9 +150,34 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
   });
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
   if (!wasQuitting) {
+    // The error box can't be copied from, so the stack goes to the log and the
+    // box names the log instead.
+    const environment = yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment);
+    const firstLine =
+      message
+        .split("\n")[0]
+        ?.trim()
+        .replace(/[.\s]+$/u, "") ?? "";
+    const plain =
+      firstLine.length > 0 &&
+      firstLine.length <= 120 &&
+      !/[{}[\]<>`]|\b[A-Za-z]+Error\b|\bat \w|\/\w+\//u.test(firstLine);
+    const reason = plain ? ` (${firstLine})` : "";
     yield* electronDialog.showErrorBox(
-      m(msg("T3 Code failed to start")),
-      `Stage: ${stage}\n${message}${detail}`,
+      m(msg("Cue couldn't start")),
+      Option.isSome(environment)
+        ? m(
+            msg(
+              "Cue couldn't start{reason}. Reinstall the latest version, and if that doesn't help, send us the log at {logDir}.\n\nStep: {stage}",
+            ),
+            { reason, logDir: environment.value.logDir, stage },
+          )
+        : m(
+            msg(
+              "Cue couldn't start{reason}. Reinstall the latest version, and if that doesn't help, send us the log.\n\nStep: {stage}",
+            ),
+            { reason, stage },
+          ),
     );
   }
   yield* shutdown.request;
@@ -241,11 +267,11 @@ const startLocalBackend = Effect.gen(function* () {
     !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
   ) {
     const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
-    yield* logBootstrapWarning("bootstrap found another server owning the T3 home", {
+    yield* logBootstrapWarning("bootstrap found another server owning the Cue home", {
       owner: Option.getOrNull(owner),
     });
     yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
-      m(msg("This T3 home is unavailable")),
+      m(msg("This Cue home is unavailable")),
       DesktopHomeOwner.homeOwnedMessage(owner),
     );
     yield* (yield* ElectronApp.ElectronApp).quit;
@@ -293,7 +319,10 @@ const startLocalBackend = Effect.gen(function* () {
   if (settings.wslOnly === true && settings.wslBackendEnabled === true) {
     yield* desktopWindow.showConnectingSplash;
   }
-  yield* primaryBackend.start;
+  // Cue: shows the V1 data upgrade the backend runs on its first start.
+  yield* DesktopV1Upgrade.startPrimaryBackend(primaryBackend, {
+    wslPrimary: settings.wslOnly === true && settings.wslBackendEnabled === true,
+  });
   yield* logBootstrapInfo("bootstrap backend start requested");
   yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));
   // The renderer asks for this token first; minting it at readiness saves a round trip.
@@ -330,7 +359,7 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
       Effect.flatMap((found) =>
         found || environment.platform === "win32"
           ? installCli
-          : logBootstrapInfo("skipped installing the t3 command without the shell PATH"),
+          : logBootstrapInfo("skipped installing the up command without the shell PATH"),
       ),
     ),
   );

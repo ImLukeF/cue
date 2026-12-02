@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { WebPushSettings } from "./WebPushSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -38,6 +39,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import { openCueIntroSplash } from "../onboarding/cueIntroSplashStore";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
@@ -60,6 +62,7 @@ import {
   readThemePreference,
   useTheme,
 } from "../../hooks/useTheme";
+import { DEFAULT_THEME_PREFERENCE } from "../../themePalette";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -72,7 +75,7 @@ import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
-import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
@@ -93,6 +96,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { UsageDataSettingRow } from "./UsageDataSetting";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -120,11 +124,13 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { isProductFeatureShown } from "../../product/productFlags";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
 import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
+import { switchDesktopUpdateChannel } from "../../updateTrack/switchDesktopUpdateChannel";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
@@ -133,6 +139,7 @@ import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import { IssuesSettingsRow } from "../../issuesSetting/IssuesSettingsRow";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -198,6 +205,7 @@ function AboutVersionSection() {
       ? primaryPolicy.organization
       : undefined;
   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
+  const fleetTrackSwitch = isProductFeatureShown("fleetTrackSwitch");
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
   const appOffTrack =
@@ -379,7 +387,7 @@ function AboutVersionSection() {
                   policy: managedUpdatesMessage(nightlyDeniedBy, messages),
                 })
               )
-            ) : unswitchedMachines > 0 ? (
+            ) : unswitchedMachines > 0 && fleetTrackSwitch ? (
               <>
                 {gt(
                   "{count, plural, one {{count} machine still runs {track}.} other {{count} machines still run {track}.}}",
@@ -401,10 +409,12 @@ function AboutVersionSection() {
                   <T>Review</T>
                 </Button>
               </>
-            ) : (
+            ) : fleetTrackSwitch ? (
               gt(
                 "Switches this app and every connected machine whose database the target release supports.",
               )
+            ) : (
+              gt("Use stable releases or nightly builds. Switch back anytime.")
             )
           }
           managed={updatesDenial}
@@ -412,9 +422,9 @@ function AboutVersionSection() {
             <Select
               value={selectedUpdateChannel}
               onValueChange={(value) => {
-                if (value !== selectedUpdateChannel) {
-                  setSwitchChannel(value as DesktopUpdateChannel);
-                }
+                if (value === selectedUpdateChannel) return;
+                if (fleetTrackSwitch) setSwitchChannel(value as DesktopUpdateChannel);
+                else switchDesktopUpdateChannel(value as DesktopUpdateChannel);
               }}
             >
               <SelectTrigger
@@ -469,7 +479,7 @@ function AboutVersionSection() {
           }
         />
       ) : null}
-      {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
+      {hasDesktopBridge && isProductFeatureShown("cliCommand") ? <CliCommandSettingsRow /> : null}
       {switchChannel === null ? null : (
         <UpdateTrackSwitchDialog channel={switchChannel} onClose={() => setSwitchChannel(null)} />
       )}
@@ -480,6 +490,7 @@ function AboutVersionSection() {
 export function useSettingsRestore(onRestored?: () => void) {
   const messages = useMessages();
   const gt = useGT();
+  const setting = useSearchableSetting();
   const {
     theme,
     setTheme,
@@ -499,7 +510,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
-    ...(theme !== "system" ? [gt("Theme")] : []),
+    ...(theme !== DEFAULT_THEME_PREFERENCE ? [gt("Theme")] : []),
     ...(!followSystem ? [gt("Follow system")] : []),
     ...(themeHalves !== null ? [gt("Theme mix")] : []),
     ...(settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast
@@ -512,6 +523,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt("Diff colors")]
       : []),
     ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? [gt("Chat width")] : []),
+    ...(settings.sidebarThreadList !== DEFAULT_UNIFIED_SETTINGS.sidebarThreadList
+      ? [gt("Thread list")]
+      : []),
     ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
       ? [gt("HTML preview width")]
       : []),
@@ -547,6 +561,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt("Working section")]
       : []),
+    ...(settings.issuesEnabled !== DEFAULT_UNIFIED_SETTINGS.issuesEnabled ? [gt("Issues")] : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt("Auto-settle inactive threads")]
       : []),
@@ -571,6 +586,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip
       ? [gt("Composer context")]
       : []),
+    ...(settings.threadDetailsEnabled !== DEFAULT_UNIFIED_SETTINGS.threadDetailsEnabled
+      ? [gt("Thread details button")]
+      : []),
     ...getChangedTypographySettingLabels(settings, messages),
     ...(settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed
       ? [gt("Default diff file state")]
@@ -580,10 +598,13 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? [gt("Diff layout")] : []),
     ...(settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled
-      ? [gt("Open pull requests and changes panels proactively")]
+      ? [setting("proactive-panels").title]
       : []),
     ...(settings.showSkillsInSlashMenu !== DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu
       ? [gt("Show skills in slash menu")]
+      : []),
+    ...(settings.composerCompact !== DEFAULT_UNIFIED_SETTINGS.composerCompact
+      ? [gt("Full composer in bot chats")]
       : []),
     ...(settings.composerRichTextEnabled !== DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled
       ? [gt("Rich text composer")]
@@ -633,6 +654,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout
       ? [gt("Clone into host folders")]
       : []),
+    ...(settings.wakeChatOnTaskCompletion !== DEFAULT_UNIFIED_SETTINGS.wakeChatOnTaskCompletion
+      ? [gt("Wake chat when tasks complete")]
+      : []),
     ...(settings.confirmThreadUnpin !== DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin
       ? [gt("Unpin confirmation")]
       : []),
@@ -675,7 +699,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       previousTheme = readThemePreference();
     } catch {}
     const liveHalves = readThemeHalves();
-    const needsThemeReset = previousTheme !== "system";
+    const needsThemeReset = previousTheme !== DEFAULT_THEME_PREFERENCE;
     const needsMixReset = liveHalves !== null;
     const needsFollowSystemReset = readAppearanceModePreference(previousTheme) !== "system";
     const notifyThemeRestoreFailure = () => {
@@ -694,7 +718,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       if (previousHalves?.light) setThemeHalf("light", previousHalves.light);
       if (previousHalves?.dark) setThemeHalf("dark", previousHalves.dark);
     };
-    if (needsThemeReset && !setTheme("system")) {
+    if (needsThemeReset && !setTheme(DEFAULT_THEME_PREFERENCE)) {
       notifyThemeRestoreFailure();
       return;
     }
@@ -712,6 +736,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      sidebarThreadList: DEFAULT_UNIFIED_SETTINGS.sidebarThreadList,
       htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
@@ -721,11 +746,13 @@ export function useSettingsRestore(onRestored?: () => void) {
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
+      threadDetailsEnabled: DEFAULT_UNIFIED_SETTINGS.threadDetailsEnabled,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
+      composerCompact: DEFAULT_UNIFIED_SETTINGS.composerCompact,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
@@ -739,6 +766,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      issuesEnabled: DEFAULT_UNIFIED_SETTINGS.issuesEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -757,6 +785,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
+      wakeChatOnTaskCompletion: DEFAULT_UNIFIED_SETTINGS.wakeChatOnTaskCompletion,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
       confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
@@ -860,6 +889,7 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
+        <WebPushSettings />
         <SettingsRow
           {...setting("in-app-notifications")}
           description={
@@ -985,6 +1015,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <IssuesSettingsRow />
       </SettingsSection>
 
       <SettingsSection id="confirmations" title={gt("Confirmations")}>
@@ -1248,6 +1279,29 @@ export function ChatSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="composer" title={gt("Composer")}>
+        <SettingsRow
+          {...setting("composer-compact")}
+          description={gt(
+            "Show the model and other controls in bot chats too, instead of one line that grows as you write.",
+          )}
+          resetAction={
+            settings.composerCompact !== DEFAULT_UNIFIED_SETTINGS.composerCompact ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset full composer in bot chats to default")}
+                onClick={() =>
+                  updateSettings({ composerCompact: DEFAULT_UNIFIED_SETTINGS.composerCompact })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={!settings.composerCompact}
+              onCheckedChange={(checked) => updateSettings({ composerCompact: !checked })}
+              aria-label={gt("Full composer in bot chats")}
+            />
+          }
+        />
         <SettingsRow
           {...setting("composer-rich-text")}
           description={gt("Show formatted Markdown as you type.")}
@@ -1697,6 +1751,47 @@ function DiffColorsSettingsRow() {
   );
 }
 
+function ProactivePanelsSettingRow() {
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const setting = useSearchableSetting()("proactive-panels");
+
+  return (
+    <SettingsRow
+      {...setting}
+      description={
+        isProductFeatureShown("pullRequests")
+          ? gt(
+              "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+            )
+          : gt("Open Changes when a turn edits at least 3 files or 50 lines.")
+      }
+      resetAction={
+        settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset proactive panels to default")}
+            onClick={() =>
+              updateSettings({
+                proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings.proactivePanelsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ proactivePanelsEnabled: Boolean(checked) })
+          }
+          aria-label={setting.title}
+        />
+      }
+    />
+  );
+}
+
 export function DiffsSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1770,9 +1865,13 @@ export function DiffsSettingsPanel() {
         />
         <SettingsRow
           {...setting("default-diff-file-state")}
-          description={gt(
-            "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.",
-          )}
+          description={
+            isProductFeatureShown("pullRequests")
+              ? gt(
+                  "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.",
+                )
+              : gt("Start with files expanded or collapsed when opening diffs.")
+          }
           resetAction={
             settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed ? (
               <SettingResetButton
@@ -1815,38 +1914,15 @@ export function DiffsSettingsPanel() {
           }
         />
         <DiffColorsSettingsRow />
+        {isProductFeatureShown("pullRequests") ? null : <ProactivePanelsSettingRow />}
       </SettingsSection>
 
-      <SettingsSection id="pull-requests" title={gt("Pull requests")}>
-        <SettingsRow
-          {...setting("proactive-panels")}
-          description={gt(
-            "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
-          )}
-          resetAction={
-            settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled ? (
-              <SettingResetButton
-                ariaLabel={gt("Reset proactive panels to default")}
-                onClick={() =>
-                  updateSettings({
-                    proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.proactivePanelsEnabled}
-              onCheckedChange={(checked) =>
-                updateSettings({ proactivePanelsEnabled: Boolean(checked) })
-              }
-              aria-label={gt("Open pull requests and changes panels proactively")}
-            />
-          }
-        />
-        <PullRequestLinksOpenInAppSetting />
-      </SettingsSection>
+      {isProductFeatureShown("pullRequests") ? (
+        <SettingsSection id="pull-requests" title={gt("Pull requests")}>
+          <ProactivePanelsSettingRow />
+          <PullRequestLinksOpenInAppSetting />
+        </SettingsSection>
+      ) : null}
     </SettingsPageContainer>
   );
 }
@@ -2102,6 +2178,40 @@ export function ThreadsSettingsPanel() {
         />
       </SettingsSection>
 
+      <SettingsSection id="tasks" title={gt("Tasks")}>
+        <SettingsRow
+          serverScoped
+          settingKeys={["wakeChatOnTaskCompletion"]}
+          {...setting("wake-chat-on-task-completion")}
+          description={gt(
+            "The chat that created a task replies when its runs complete. Turning this off saves tokens, but the chat ignores completed tasks until you message it. Blocked or failed runs always wake the chat.",
+          )}
+          resetAction={
+            settings.wakeChatOnTaskCompletion !==
+            DEFAULT_UNIFIED_SETTINGS.wakeChatOnTaskCompletion ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset wake chat when tasks complete to default")}
+                onClick={() =>
+                  updateSettings({
+                    wakeChatOnTaskCompletion: DEFAULT_UNIFIED_SETTINGS.wakeChatOnTaskCompletion,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["wakeChatOnTaskCompletion"]}
+              checked={settings.wakeChatOnTaskCompletion}
+              onCheckedChange={(checked) =>
+                updateSettings({ wakeChatOnTaskCompletion: Boolean(checked) })
+              }
+              aria-label={gt("Wake chat when tasks complete")}
+            />
+          }
+        />
+      </SettingsSection>
+
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt("Auto-settle")}>
           <SettingsRow
@@ -2287,6 +2397,7 @@ export function ThreadsSettingsPanel() {
                 {textGenInstanceEntry ? (
                   <TraitsPicker
                     provider={textGenProvider}
+                    instanceId={textGenInstanceId}
                     models={textGenInstanceEntry?.models ?? []}
                     model={textGenModel}
                     modelOptions={textGenModelOptions}
@@ -2526,11 +2637,9 @@ export function MaintenanceSettingsPanel() {
 export function AboutSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const messages = useMessages();
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt("App")}>
@@ -2567,11 +2676,24 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
-        <MobileAppSettingsRow />
+        {isProductFeatureShown("mobileApp") ? <MobileAppSettingsRow /> : null}
+        <SettingsRow
+          {...setting("about-cue-intro")}
+          description={gt("What Cue does, how it works, and what makes it different.")}
+          control={
+            <Button size="sm" variant="outline" onClick={openCueIntroSplash}>
+              <T context="verb, opens a dialog">Open</T>
+            </Button>
+          }
+        />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
-            description={gt("See your agents, import projects, and set up your phone.")}
+            description={
+              isProductFeatureShown("mobileApp")
+                ? gt("See your agents, import projects, and set up your phone.")
+                : gt("See your agents and import projects.")
+            }
             control={
               <Button size="sm" variant="outline" render={<Link to="/welcome" />}>
                 <T context="verb, opens a page">Open</T>
@@ -2582,26 +2704,29 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt("Legal")}>
-        <SettingsRow
-          {...setting("privacy-policy")}
-          description={
-            telemetryOff === undefined
-              ? gt("How we handle your data, including the anonymous usage data T3 Code collects.")
-              : gt("How we handle your data. {telemetryOff}", { telemetryOff })
-          }
-          control={
-            <Button
-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
-              size="sm"
-              variant="outline"
-            >
-              <T>View policy</T>
-            </Button>
-          }
-        />
+        {isProductFeatureShown("usageDataNotice") && primaryEnvironmentId !== null ? (
+          <UsageDataSettingRow environmentId={primaryEnvironmentId} />
+        ) : null}
+        {isProductFeatureShown("usageDataNotice") ? (
+          <SettingsRow
+            {...setting("privacy-policy")}
+            description={gt(
+              "What Cue collects: basic usage stats, never your chats, files or passwords.",
+            )}
+            control={
+              <Button
+                render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+                size="sm"
+                variant="outline"
+              >
+                <T>View policy</T>
+              </Button>
+            }
+          />
+        ) : null}
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt("Notices for dependencies, assets, and optional tools used by T3 Code.")}
+          description={gt("Notices for dependencies, assets, and optional tools used by Cue.")}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

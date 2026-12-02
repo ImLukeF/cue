@@ -1,7 +1,12 @@
+// Each `@public` value is used by apps/mobile, which Cue keeps outside
+// the pnpm workspace.
 export {
+  /** @public */
   VoiceInputController,
+  /** @public */
   VOICE_RECORDING_LIMIT_SECONDS,
   MICROPHONE_PERMISSION_ERROR,
+  /** @public */
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
@@ -23,6 +28,7 @@ export {
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,
   getSpeechModelDownloadOutcome,
+  /** @public */
   installEnvironmentSpeechModel,
   linkEnvironmentSpeechModels,
   postProcessEnvironmentTranscript,
@@ -34,7 +40,9 @@ export {
 } from "./environment.ts";
 export { openSpeechStream } from "./stream.ts";
 export {
+  /** @public */
   VoiceTranscriptionError,
+  /** @public */
   throwIfVoiceTranscriptionAborted,
   type PreparedVoiceTranscription,
   type VoiceStreamingSession,

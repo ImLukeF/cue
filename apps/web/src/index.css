@@ -1,6 +1,10 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
+@import "./theme.cue.css";
+/* Tailwind scans only apps/web by default; these feature packages render here too. */
+@source "../../../packages/tasks-web/src";
+@source "../../../packages/computer-use-web/src";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -103,6 +107,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
+  /* Every sidebar icon's size (Tailwind's size-4); see sidebarMetrics.ts. */
+  --sidebar-icon-size: 1.125rem;
   --sidebar-icon-color: color-mix(
     in srgb,
     var(--contrast-sidebar-muted-foreground) 85%,

@@ -36,6 +36,7 @@ import * as Ndjson from "effect/encoding/Ndjson";
 import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ErrorTelemetry from "../telemetry/ErrorTelemetry.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
 
 const INITIAL_SAMPLE_DEADLINE_MS = 90_000;
@@ -425,6 +426,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   const platform = yield* HostProcess.Platform;
   const shellEnvironment = yield* makeDesktopShellEnvironmentUpdates(environment, platform);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const errorTelemetry = yield* ErrorTelemetry.ErrorTelemetry;
   const latest = yield* Ref.make(Option.none<DesktopHostTelemetrySnapshot>());
   const receiverStartedAt = yield* DateTime.now;
   const lastContactAtMs = yield* Ref.make(
@@ -617,6 +619,20 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
               })),
             ),
           );
+        }
+
+        if (message.type === "desktopProductEvent") {
+          return recordContact.pipe(
+            Effect.andThen(errorTelemetry.reportDesktopEvent(message.event)),
+          );
+        }
+
+        if (message.type === "desktopShutdownRequest") {
+          // runMain's own SIGTERM handler then interrupts the server, so its
+          // shutdown (session stops, the final telemetry flush) runs as on macOS.
+          return Effect.sync(() => {
+            process.emit("SIGTERM", "SIGTERM");
+          });
         }
 
         if (message.type === "shellEnvironment") {

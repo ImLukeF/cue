@@ -9,8 +9,17 @@ import * as Semaphore from "effect/Semaphore";
 import { isRelayUnavailable, relayRetryAfterMillis } from "./relayResponse.ts";
 
 // Relinking revoked environments is the user's choice; startup takes no action.
+// A stale key is not a revocation: a host that may link itself does so again.
 export type ManagedTunnelRegistrationResult =
-  | { readonly status: "not_linked" | "ready" | "unavailable" | "superseded" | "revoked" }
+  | {
+      readonly status:
+        | "not_linked"
+        | "ready"
+        | "unavailable"
+        | "superseded"
+        | "revoked"
+        | "key_stale";
+    }
   | {
       readonly status: "recovery_required";
       readonly config: RelayManagedEndpointRuntimeConfig;
@@ -34,7 +43,10 @@ export function managedTunnelStartupAction(input: {
       config: input.registration.config,
     };
   }
-  if (input.wantsCliLink && input.registration.status === "not_linked") {
+  if (
+    input.wantsCliLink &&
+    (input.registration.status === "not_linked" || input.registration.status === "key_stale")
+  ) {
     return { action: "reconcile_link" };
   }
   return { action: "none" };
@@ -251,14 +263,14 @@ export const watchManagedTunnelOrigin = Effect.fn("ManagedTunnelOrigin.watch")(f
       continue;
     }
     yield* Effect.logWarning(
-      "T3 Connect routes this server's tunnel to another origin; registering this server again",
+      "Cue Connect routes this server's tunnel to another origin; registering this server again",
       { ingressOrigin: ingressOrigin ?? "unparseable", localOrigin },
     );
     yield* options.register.pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterrupts(cause)
           ? Effect.interrupt
-          : Effect.logWarning("Failed to register this server's T3 Connect origin again", {
+          : Effect.logWarning("Failed to register this server's Cue Connect origin again", {
               cause,
             }),
       ),

@@ -202,8 +202,11 @@ function CrashReportsSetting() {
       <Text className="px-2 text-sm leading-normal text-foreground-muted">
         <T>
           When the app crashes or hits an error, it sends the error message, the stack trace, the
-          app version, and the device model and OS version to the T3 Code team. Each launch also
+          app version, and the device model and OS version to the Cue team. Each launch also
           sends startup timings. Reports carry a random ID for this install.
+        </T>{" "}
+        <T>
+          Turning this off also stops the connection traces the app sends to diagnose Cue Connect.
         </T>
       </Text>
     </View>
@@ -219,8 +222,8 @@ function ConnectionTracesSetting() {
       </SettingsSection>
       <Text className="px-2 text-sm leading-normal text-foreground-muted">
         {gt(
-          "When the app connects to a computer through {product}, it sends the T3 Code team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.",
-          { product: "T3 Connect" },
+          "When the app connects to a computer through {product}, it sends the Cue team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.",
+          { product: "Cue Connect" },
         )}
       </Text>
     </View>

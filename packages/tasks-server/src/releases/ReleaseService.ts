@@ -1,0 +1,1796 @@
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import {
+  CommandId,
+  IsoDateTime,
+  type ProjectId,
+  type ProjectScript,
+  type ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  type DeployStatusInput,
+  type DeployStatusResult,
+  type ProjectReleasePrefsInput,
+  type ProjectReleasePrefsResult,
+  type ReleaseJob,
+  type ReleaseRestartResult,
+  type ReleaseStartInput,
+  TaskError,
+} from "@t3tools/tasks-contracts/v1";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import {
+  ProjectStoreV2,
+  ThreadManagementService,
+} from "../../../../apps/server/src/extensionApi.ts";
+
+const MAX_RELEASES = 24;
+const CMD_TIMEOUT_MS = 15 * 60 * 1000;
+
+interface CommandResult {
+  readonly ok: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly code: number | null;
+}
+
+function runCommand(
+  command: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+  timeoutMs = CMD_TIMEOUT_MS,
+): Promise<CommandResult> {
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      command,
+      args,
+      {
+        cwd,
+        timeout: timeoutMs,
+        maxBuffer: 8 * 1024 * 1024,
+        env: {
+          ...process.env,
+          PATH: `${NodePath.join(cwd, "node_modules", ".bin")}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}`,
+        },
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({ ok: true, stdout: stdout.trim(), stderr: stderr.trim(), code: 0 });
+          return;
+        }
+        const timedOut = error.killed === true && error.signal === "SIGTERM";
+        const exitCode = typeof error.code === "number" ? error.code : 1;
+        const rawStderr = (stderr || error.message).trim();
+        resolve({
+          ok: false,
+          stdout: stdout.trim(),
+          stderr: timedOut
+            ? `Command timed out after ${Math.round(timeoutMs / 1000)}s.${rawStderr ? `\n${rawStderr}` : ""}`
+            : rawStderr,
+          code: exitCode,
+        });
+      },
+    );
+  });
+}
+
+function runShell(command: string, cwd: string): Promise<CommandResult> {
+  return runCommand("/bin/bash", ["-lc", command], cwd);
+}
+
+function conciseError(result: CommandResult, fallback: string): string {
+  const combined = [result.stderr, result.stdout].filter(Boolean).join("\n").trim();
+  if (!combined) return fallback;
+  const lines = combined
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const tail = lines.slice(-6).join("\n");
+  return tail.length > 900 ? tail.slice(-900) : tail;
+}
+
+function slugify(value: string): string {
+  const clean = value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .slice(0, 28);
+  return clean || "app";
+}
+
+function sortJobs(entries: ReadonlyMap<string, ReleaseJob>): ReadonlyArray<ReleaseJob> {
+  return [...entries.values()]
+    .toSorted((left, right) => {
+      if (left.status === "running" && right.status !== "running") return -1;
+      if (right.status === "running" && left.status !== "running") return 1;
+      return right.startedAt.localeCompare(left.startedAt);
+    })
+    .slice(0, MAX_RELEASES);
+}
+
+const NESTED_DEPLOY_SCRIPTS: ReadonlyArray<{
+  readonly filename: string;
+  readonly isAppInstall: boolean;
+}> = [
+  { filename: "install-app.sh", isAppInstall: true },
+  { filename: "install.sh", isAppInstall: true },
+  { filename: "deploy.sh", isAppInstall: false },
+  { filename: "release.sh", isAppInstall: false },
+  { filename: "build-app.sh", isAppInstall: true },
+];
+
+const IGNORED_NESTED_DIRS = new Set(["node_modules", "scripts", "dist", "build", "target"]);
+
+function resolveNestedDeployScript(
+  cwd: string,
+): { readonly command: string; readonly isAppInstall: boolean } | null {
+  try {
+    const subdirs = NodeFS.readdirSync(cwd, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          !entry.name.startsWith(".") &&
+          !IGNORED_NESTED_DIRS.has(entry.name.toLowerCase()),
+      )
+      .map((entry) => entry.name)
+      .toSorted((left, right) => {
+        const leftPreferred = /(desktop|mac|app)$/i.test(left) ? 0 : 1;
+        const rightPreferred = /(desktop|mac|app)$/i.test(right) ? 0 : 1;
+        return leftPreferred - rightPreferred || left.localeCompare(right);
+      });
+
+    for (const candidate of NESTED_DEPLOY_SCRIPTS) {
+      for (const subdir of subdirs) {
+        const fullPath = NodePath.join(cwd, subdir, "scripts", candidate.filename);
+        if (NodeFS.existsSync(fullPath)) {
+          return {
+            command: `./${subdir}/scripts/${candidate.filename}`,
+            isAppInstall: candidate.isAppInstall,
+          };
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Picks the best deploy/install/build script for a project workspace. */
+export function resolveDeployCommand(options: {
+  readonly explicitCommand?: string | null | undefined;
+  readonly projectScripts?: ReadonlyArray<ProjectScript> | undefined;
+  readonly cwd: string;
+}): { readonly command: string; readonly isAppInstall: boolean } | null {
+  const explicit = options.explicitCommand?.trim();
+  if (explicit) {
+    return {
+      command: explicit,
+      isAppInstall: /update-cue|\.app|install/i.test(explicit),
+    };
+  }
+
+  const scripts = options.projectScripts ?? [];
+  const namedDeploy = scripts.find((script) => /\b(deploy|install|release)\b/i.test(script.name));
+  if (namedDeploy) {
+    return {
+      command: namedDeploy.command,
+      isAppInstall: /update-cue|\.app|install/i.test(`${namedDeploy.name} ${namedDeploy.command}`),
+    };
+  }
+
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "update-cue.sh"))) {
+    return { command: "./scripts/update-cue.sh --no-sync", isAppInstall: true };
+  }
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "install-app.sh"))) {
+    return { command: "./scripts/install-app.sh", isAppInstall: true };
+  }
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "install.sh"))) {
+    return { command: "./scripts/install.sh", isAppInstall: true };
+  }
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "deploy.sh"))) {
+    return { command: "./scripts/deploy.sh", isAppInstall: false };
+  }
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "release.sh"))) {
+    return { command: "./scripts/release.sh", isAppInstall: false };
+  }
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "build-app.sh"))) {
+    return { command: "./scripts/build-app.sh", isAppInstall: true };
+  }
+  if (NodeFS.existsSync(NodePath.join(options.cwd, "scripts", "mac-release.sh"))) {
+    return { command: "./scripts/mac-release.sh", isAppInstall: true };
+  }
+
+  // Also scan immediate app subfolders (e.g. desktop/scripts/install.sh).
+  const nestedScript = resolveNestedDeployScript(options.cwd);
+  if (nestedScript) {
+    return nestedScript;
+  }
+
+  const pkgPath = NodePath.join(options.cwd, "package.json");
+  if (NodeFS.existsSync(pkgPath)) {
+    try {
+      const parsed = JSON.parse(NodeFS.readFileSync(pkgPath, "utf8")) as {
+        scripts?: Record<string, string>;
+      };
+      if (parsed.scripts?.deploy) return { command: "npm run deploy", isAppInstall: false };
+    } catch {
+      // Ignore invalid package.json.
+    }
+  }
+
+  const serverPkgPath = NodePath.join(options.cwd, "server", "package.json");
+  if (NodeFS.existsSync(serverPkgPath)) {
+    try {
+      const parsed = JSON.parse(NodeFS.readFileSync(serverPkgPath, "utf8")) as {
+        scripts?: Record<string, string>;
+      };
+      if (parsed.scripts?.deploy) {
+        return { command: "npm --prefix server run deploy", isAppInstall: false };
+      }
+    } catch {
+      // Ignore invalid package.json.
+    }
+  }
+
+  return null;
+}
+
+function tmpReleaseBaseDir(): string {
+  const home =
+    process.env.CUE_HOME || process.env.T3_HOME || NodePath.join(NodeOS.homedir(), ".cue");
+  return NodePath.join(home, "tmp-releases");
+}
+
+const STALE_RELEASE_DIR_MS = 3 * 60 * 60 * 1000;
+
+// Jobs live in memory, so a restart (a Cue self-deploy restarts the app) orphans their
+// temp copies. Folder names end in the job's start time, which marks them safe to delete.
+function sweepStaleReleaseDirs(nowMs: number): void {
+  const base = tmpReleaseBaseDir();
+  let entries: string[];
+  try {
+    entries = NodeFS.readdirSync(base);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    const startedMs = Number(/-(\d{13})$/.exec(name)?.[1]);
+    if (!Number.isFinite(startedMs) || nowMs - startedMs < STALE_RELEASE_DIR_MS) continue;
+    void NodeFS.promises
+      .rm(NodePath.join(base, name), { recursive: true, force: true })
+      .catch(() => {});
+  }
+}
+
+interface MergeOutcome {
+  readonly baseBranch: string;
+  readonly prUrl: string | null;
+  readonly alreadyMerged: boolean;
+  /** The base commit that now contains the thread's work; deploys build this. */
+  readonly mergedSha: string;
+  /** The thread's own branch was moved onto `mergedSha`, ready for its next change. */
+  readonly refreshed: boolean;
+}
+
+function isBranchProtectionOrAuthError(result: CommandResult): boolean {
+  const text = `${result.stderr}\n${result.stdout}`.toLowerCase();
+  return /protected branch|gh006|pull request|required status|push declined|permission to .* denied|denied to|repository rule|pre-receive hook declined|cannot push to/.test(
+    text,
+  );
+}
+
+function isNonFastForwardError(result: CommandResult): boolean {
+  const text = `${result.stderr}\n${result.stdout}`.toLowerCase();
+  return /non-fast-forward|fetch first|cannot lock ref/.test(text);
+}
+
+async function resolveBaseBranch(cwd: string): Promise<string> {
+  const head = await runCommand(
+    "git",
+    ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    cwd,
+    10_000,
+  );
+  if (head.ok && head.stdout.startsWith("origin/")) return head.stdout.slice("origin/".length);
+  const hasMain = await runCommand("git", ["rev-parse", "--verify", "origin/main"], cwd, 10_000);
+  return hasMain.ok ? "main" : "master";
+}
+
+/** Returns dirty tracked/staged paths so deploys never silently ship stale commits. */
+async function listDirtyTrackedFiles(cwd: string): Promise<ReadonlyArray<string>> {
+  const status = await runCommand(
+    "git",
+    ["status", "--porcelain", "--untracked-files=no"],
+    cwd,
+    10_000,
+  );
+  if (!status.ok || !status.stdout) return [];
+  return status.stdout
+    .split("\n")
+    .map((line) => line.replace(/^\s*[MADRCU?!]{1,2}\s+/, "").trim())
+    .filter(Boolean);
+}
+
+async function removeReleaseWorktree(tmpDir: string, repoCwd: string): Promise<void> {
+  await runCommand("git", ["worktree", "remove", "--force", tmpDir], repoCwd, 30_000);
+  if (!NodeFS.existsSync(tmpDir)) return;
+  await NodeFS.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  await runCommand("git", ["worktree", "prune"], repoCwd, 15_000);
+}
+
+// Moves a local branch to `sha` only when that is a fast-forward and the branch is not checked
+// out, so no one's working tree changes underneath them.
+async function fastForwardLocalBranch(cwd: string, branch: string, sha: string): Promise<void> {
+  const ref = `refs/heads/${branch}`;
+  const current = await runCommand("git", ["rev-parse", "--verify", ref], cwd, 10_000);
+  if (!current.ok) return;
+  const isAncestor = await runCommand(
+    "git",
+    ["merge-base", "--is-ancestor", current.stdout, sha],
+    cwd,
+    10_000,
+  );
+  if (!isAncestor.ok) return;
+  const worktrees = await runCommand("git", ["worktree", "list", "--porcelain"], cwd, 10_000);
+  if (worktrees.ok && worktrees.stdout.split("\n").includes(`branch ${ref}`)) return;
+  await runCommand("git", ["update-ref", ref, sha, current.stdout], cwd, 10_000);
+}
+
+// After a merge, starts the thread's own branch again from the merged base so its next deploy
+// carries only new work. Skipped when the thread has moved on or has uncommitted edits.
+async function refreshThreadBranch(input: {
+  readonly cwd: string;
+  readonly baseBranch: string;
+  readonly headSha: string;
+  readonly mergedSha: string;
+  readonly shippedRef: string;
+}): Promise<boolean> {
+  const { cwd, baseBranch, headSha, mergedSha, shippedRef } = input;
+  const branch = await runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd, 10_000);
+  if (!branch.ok || branch.stdout === "HEAD" || branch.stdout === baseBranch) return false;
+  const head = await runCommand("git", ["rev-parse", "HEAD"], cwd, 10_000);
+  if (!head.ok || head.stdout !== headSha) return false;
+  const dirty = await runCommand(
+    "git",
+    ["status", "--porcelain", "--untracked-files=no"],
+    cwd,
+    15_000,
+  );
+  if (!dirty.ok || dirty.stdout !== "") return false;
+  const reset = await runCommand("git", ["reset", "--hard", mergedSha], cwd, 30_000);
+  if (!reset.ok) return false;
+  await runCommand("git", ["update-ref", "-d", shippedRef], cwd, 10_000);
+  return true;
+}
+
+type StoredDeployRecord = {
+  readonly lastDeployedSha: string;
+  readonly lastDeployedAt: string;
+  readonly appPath?: string;
+};
+
+type StoredProjectReleasePrefs = {
+  readonly autoDeploy: boolean;
+  readonly autoRestartApp: boolean;
+};
+
+type StoredReleaseState = {
+  readonly deployments: Record<string, StoredDeployRecord>;
+  readonly prefs: Record<string, StoredProjectReleasePrefs>;
+};
+
+const EMPTY_RELEASE_STATE: StoredReleaseState = { deployments: {}, prefs: {} };
+const SELF_CUE_TITLES = new Set(["cue", "t3 code"]);
+const SELF_CUE_APP_BASENAMES = new Set(["cue.app", "t3 code.app"]);
+const PLIST_COMMIT_KEYS = [
+  "CueSourceCommit",
+  "SourceCommit",
+  "GitCommit",
+  "CFBundleSourceCommit",
+] as const;
+
+export function resolveReleaseStatePath(): string {
+  const home = process.env.CUE_HOME?.trim() || NodePath.join(NodeOS.homedir(), ".cue");
+  return NodePath.join(home, "release-state.json");
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readReleaseState(): StoredReleaseState {
+  const statePath = resolveReleaseStatePath();
+  if (!NodeFS.existsSync(statePath)) return EMPTY_RELEASE_STATE;
+  try {
+    const parsed: unknown = JSON.parse(NodeFS.readFileSync(statePath, "utf8"));
+    if (!isPlainObject(parsed)) return EMPTY_RELEASE_STATE;
+
+    const deployments: Record<string, StoredDeployRecord> = {};
+    if (isPlainObject(parsed.deployments)) {
+      for (const [key, entry] of Object.entries(parsed.deployments)) {
+        if (
+          isPlainObject(entry) &&
+          typeof entry.lastDeployedSha === "string" &&
+          typeof entry.lastDeployedAt === "string"
+        ) {
+          deployments[key] = {
+            lastDeployedSha: entry.lastDeployedSha,
+            lastDeployedAt: entry.lastDeployedAt,
+            ...(typeof entry.appPath === "string" ? { appPath: entry.appPath } : {}),
+          };
+        }
+      }
+    }
+
+    const prefs: Record<string, StoredProjectReleasePrefs> = {};
+    if (isPlainObject(parsed.prefs)) {
+      for (const [key, entry] of Object.entries(parsed.prefs)) {
+        if (
+          isPlainObject(entry) &&
+          typeof entry.autoDeploy === "boolean" &&
+          typeof entry.autoRestartApp === "boolean"
+        ) {
+          prefs[key] = {
+            autoDeploy: entry.autoDeploy,
+            autoRestartApp: entry.autoRestartApp,
+          };
+        }
+      }
+    }
+
+    return { deployments, prefs };
+  } catch {
+    return EMPTY_RELEASE_STATE;
+  }
+}
+
+function writeReleaseState(nextState: StoredReleaseState): void {
+  const statePath = resolveReleaseStatePath();
+  const dir = NodePath.dirname(statePath);
+  NodeFS.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${statePath}.${NodeCrypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    NodeFS.writeFileSync(tmpPath, `${JSON.stringify(nextState, null, 2)}\n`, { mode: 0o600 });
+    NodeFS.chmodSync(tmpPath, 0o600);
+    NodeFS.renameSync(tmpPath, statePath);
+  } catch (error) {
+    try {
+      NodeFS.rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore cleanup errors.
+    }
+    throw error;
+  }
+}
+
+function recordDeployment(input: {
+  readonly projectId: string;
+  readonly branch: string;
+  readonly headSha: string;
+  readonly baseBranch?: string;
+  readonly baseHeadSha?: string;
+  readonly deployedAt: string;
+  readonly appPath?: string;
+}): void {
+  try {
+    const current = readReleaseState();
+    const record: StoredDeployRecord = {
+      lastDeployedSha: input.headSha,
+      lastDeployedAt: input.deployedAt,
+      ...(input.appPath ? { appPath: input.appPath } : {}),
+    };
+    const baseRecord: StoredDeployRecord =
+      input.baseHeadSha && input.baseHeadSha !== input.headSha
+        ? {
+            lastDeployedSha: input.baseHeadSha,
+            lastDeployedAt: input.deployedAt,
+            ...(input.appPath ? { appPath: input.appPath } : {}),
+          }
+        : record;
+    writeReleaseState({
+      deployments: {
+        ...current.deployments,
+        [`${input.projectId}:${input.branch}`]: record,
+        ...(input.baseBranch ? { [`${input.projectId}:${input.baseBranch}`]: baseRecord } : {}),
+        [input.projectId]: baseRecord,
+      },
+      prefs: current.prefs,
+    });
+  } catch {
+    // Recording deploy metadata must not fail a completed deploy job.
+  }
+}
+
+function selectLatestDeployRecord(
+  deployments: Record<string, StoredDeployRecord>,
+  projectId: ProjectId | null,
+  branch: string,
+): StoredDeployRecord | null {
+  if (!projectId) return null;
+  const branchRecord = deployments[`${projectId}:${branch}`] ?? null;
+  const projectRecord = deployments[projectId] ?? null;
+  if (!branchRecord) return projectRecord;
+  if (!projectRecord) return branchRecord;
+  const branchTime = Date.parse(branchRecord.lastDeployedAt);
+  const projectTime = Date.parse(projectRecord.lastDeployedAt);
+  if (!Number.isNaN(projectTime) && (Number.isNaN(branchTime) || projectTime >= branchTime)) {
+    return projectRecord;
+  }
+  return branchRecord;
+}
+
+function normalizeAppKey(value: string): string {
+  return value.toLowerCase().replaceAll(/[^a-z0-9]+/g, "");
+}
+
+function getBundleMtimeMs(appPath: string): number {
+  let latest = 0;
+  for (const target of [
+    NodePath.join(appPath, "Contents", "Resources", "app.asar"),
+    NodePath.join(appPath, "Contents", "Info.plist"),
+    appPath,
+  ]) {
+    try {
+      const stat = NodeFS.statSync(target);
+      if (stat.mtimeMs > latest) latest = stat.mtimeMs;
+    } catch {
+      // Ignore missing bundle entries.
+    }
+  }
+  return latest;
+}
+
+/** Identifies Cue / T3 Code itself so deploys never auto-restart the running host app. */
+export function isSelfCueApp(options: {
+  readonly command?: string | null;
+  readonly projectTitle?: string | null;
+  readonly appPath?: string | null;
+}): boolean {
+  const command = options.command?.trim() ?? "";
+  if (/update-cue/i.test(command)) return true;
+
+  const appPath = options.appPath?.trim() ?? "";
+  if (appPath && SELF_CUE_APP_BASENAMES.has(NodePath.basename(appPath).toLowerCase())) {
+    return true;
+  }
+
+  const normalizedTitle = (options.projectTitle ?? "").trim().toLowerCase().replaceAll(/\s+/g, " ");
+  if (SELF_CUE_TITLES.has(normalizedTitle)) {
+    return true;
+  }
+
+  return false;
+}
+
+/** Detects a non-Cue macOS app bundle installed by a deploy script. */
+export function detectInstalledMacApp(options: {
+  readonly stdout: string;
+  readonly stderr?: string;
+  readonly projectTitle: string;
+  readonly command: string;
+  readonly startedAtMs?: number;
+  readonly applicationsDir?: string;
+}): { readonly appPath: string; readonly appName: string } | null {
+  if (isSelfCueApp({ command: options.command, projectTitle: options.projectTitle })) {
+    return null;
+  }
+
+  const appsDir = options.applicationsDir ?? "/Applications";
+  const output = `${options.stdout}\n${options.stderr ?? ""}`;
+  const matches = [...output.matchAll(/(\/Applications\/([^/"'\n\r]+?\.app))/g)];
+  for (let idx = matches.length - 1; idx >= 0; idx -= 1) {
+    const match = matches[idx];
+    const fullMatch = match?.[1];
+    const basename = match?.[2];
+    if (!fullMatch || !basename) continue;
+    const candidatePath = options.applicationsDir
+      ? NodePath.join(options.applicationsDir, basename)
+      : fullMatch;
+    if (isSelfCueApp({ appPath: candidatePath })) continue;
+    if (NodeFS.existsSync(candidatePath)) {
+      return {
+        appPath: candidatePath,
+        appName: basename.replace(/\.app$/i, ""),
+      };
+    }
+  }
+
+  const titleKey = normalizeAppKey(options.projectTitle);
+  if (!titleKey || !NodeFS.existsSync(appsDir)) return null;
+
+  try {
+    const entries = NodeFS.readdirSync(appsDir);
+    const candidates: Array<{ readonly appPath: string; readonly appName: string }> = [];
+    for (const entry of entries) {
+      if (!entry.toLowerCase().endsWith(".app")) continue;
+      const stem = entry.slice(0, -4);
+      const candidatePath = NodePath.join(appsDir, entry);
+      if (isSelfCueApp({ appPath: candidatePath })) continue;
+      if (normalizeAppKey(stem) === titleKey) {
+        candidates.push({ appPath: candidatePath, appName: stem });
+      }
+    }
+    if (candidates.length === 0) return null;
+    if (options.startedAtMs !== undefined) {
+      const threshold = options.startedAtMs - 10_000;
+      const recent = candidates.find(
+        (candidate) => getBundleMtimeMs(candidate.appPath) >= threshold,
+      );
+      if (recent) return recent;
+    }
+    return candidates[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function readMacAppBundleId(appPath: string): Promise<string | null> {
+  const infoPlistPath = NodePath.join(appPath, "Contents", "Info.plist");
+  const plutilRes = await runCommand(
+    "plutil",
+    ["-extract", "CFBundleIdentifier", "raw", "-o", "-", infoPlistPath],
+    "/",
+    3_000,
+  );
+  if (plutilRes.ok && plutilRes.stdout) {
+    return plutilRes.stdout.trim();
+  }
+  const defaultsRes = await runCommand(
+    "defaults",
+    ["read", infoPlistPath, "CFBundleIdentifier"],
+    "/",
+    3_000,
+  );
+  return defaultsRes.ok && defaultsRes.stdout ? defaultsRes.stdout.trim() : null;
+}
+
+/** Gracefully quits a running macOS app via AppleScript and relaunches it. */
+export async function restartMacApp(
+  appPath: string,
+): Promise<{ readonly restarted: boolean; readonly detail: string }> {
+  if (isSelfCueApp({ appPath })) {
+    return { restarted: false, detail: "Refusing to auto-restart Cue itself." };
+  }
+
+  const bundleId = await readMacAppBundleId(appPath);
+
+  if (bundleId) {
+    const escapedId = bundleId.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+    await runCommand(
+      "osascript",
+      [
+        "-e",
+        `if application id "${escapedId}" is running then tell application id "${escapedId}" to quit`,
+      ],
+      "/",
+      5_000,
+    );
+
+    const deadline = Date.now() + 4_000;
+    while (Date.now() < deadline) {
+      const running = await runCommand(
+        "osascript",
+        ["-e", `application id "${escapedId}" is running`],
+        "/",
+        2_000,
+      );
+      if (!running.ok || running.stdout.toLowerCase() === "false") {
+        break;
+      }
+      await Effect.runPromise(Effect.sleep("250 millis"));
+    }
+  }
+
+  const opened = await runCommand("open", ["-a", appPath], "/", 10_000);
+  if (opened.ok) {
+    return {
+      restarted: true,
+      detail: bundleId ? `Restarted ${bundleId}` : `Opened ${appPath}`,
+    };
+  }
+  return {
+    restarted: false,
+    detail: conciseError(opened, `Could not open ${appPath}.`),
+  };
+}
+
+/** Detaches a tiny shell helper so Cue can quit gracefully and reopen its updated bundle. */
+async function restartSelfMacApp(
+  appPath: string,
+): Promise<{ readonly restarted: boolean; readonly detail: string }> {
+  const bundleId = (await readMacAppBundleId(appPath)) ?? "";
+  const script = [
+    "sleep 0.25",
+    'if [ -n "$1" ]; then',
+    "  osascript -e 'on run argv' -e 'set bid to item 1 of argv' -e 'if application id bid is running then tell application id bid to quit' -e 'end run' \"$1\" >/dev/null 2>&1 || true",
+    "  i=0",
+    '  while [ "$i" -lt 24 ]; do',
+    "    running=$(osascript -e 'on run argv' -e 'application id (item 1 of argv) is running' -e 'end run' \"$1\" 2>/dev/null || echo false)",
+    '    if [ "$running" != "true" ]; then break; fi',
+    "    sleep 0.25",
+    "    i=$((i + 1))",
+    "  done",
+    "fi",
+    'open -a "$2" >/dev/null 2>&1 || true',
+  ].join("\n");
+  const child = NodeChildProcess.spawn("/bin/sh", ["-c", script, "--", bundleId, appPath], {
+    detached: true,
+    stdio: "ignore",
+  });
+  child.unref();
+  return { restarted: true, detail: `Restarting ${NodePath.basename(appPath, ".app")}…` };
+}
+
+function findInstalledAppForBaseline(
+  projectTitle: string,
+  isSelfApp: boolean,
+  applicationsDir = "/Applications",
+): string | null {
+  if (!NodeFS.existsSync(applicationsDir)) return null;
+  if (isSelfApp) {
+    for (const candidate of ["Cue.app"]) {
+      const fullPath = NodePath.join(applicationsDir, candidate);
+      if (NodeFS.existsSync(fullPath)) return fullPath;
+    }
+    return null;
+  }
+
+  const titleKey = normalizeAppKey(projectTitle);
+  if (!titleKey) return null;
+  try {
+    for (const entry of NodeFS.readdirSync(applicationsDir)) {
+      if (!entry.toLowerCase().endsWith(".app")) continue;
+      if (normalizeAppKey(entry.slice(0, -4)) === titleKey) {
+        return NodePath.join(applicationsDir, entry);
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function readPlistCommitSha(infoPlistPath: string): Promise<string | null> {
+  if (!NodeFS.existsSync(infoPlistPath)) return null;
+  const converted = await runCommand(
+    "plutil",
+    ["-convert", "json", "-o", "-", infoPlistPath],
+    "/",
+    3_000,
+  );
+  if (!converted.ok || !converted.stdout) return null;
+  try {
+    const parsed: unknown = JSON.parse(converted.stdout);
+    if (!isPlainObject(parsed)) return null;
+    for (const key of PLIST_COMMIT_KEYS) {
+      const value = parsed[key];
+      if (typeof value === "string" && /^[0-9a-f]{7,40}$/i.test(value.trim())) {
+        return value.trim();
+      }
+    }
+    for (const [key, value] of Object.entries(parsed)) {
+      if (
+        /sourcecommit$/i.test(key) &&
+        typeof value === "string" &&
+        /^[0-9a-f]{7,40}$/i.test(value.trim())
+      ) {
+        return value.trim();
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function countCommitsSince(cwd: string, baseSha: string): Promise<number> {
+  const counted = await runCommand("git", ["rev-list", "--count", `${baseSha}..HEAD`], cwd, 5_000);
+  if (!counted.ok) return 1;
+  const parsed = Number.parseInt(counted.stdout, 10);
+  return Number.isNaN(parsed) ? 1 : parsed;
+}
+
+/** Runs independent background Merge (PR + CI + merge to main) and Deploy jobs in temp worktrees. */
+export class ReleaseService extends Context.Service<
+  ReleaseService,
+  {
+    readonly list: Effect.Effect<ReadonlyArray<ReleaseJob>>;
+    readonly start: (input: ReleaseStartInput) => Effect.Effect<ReleaseJob, TaskError>;
+    readonly dismiss: (id: string) => Effect.Effect<boolean>;
+    readonly restartApp: (id: string) => Effect.Effect<ReleaseRestartResult, TaskError>;
+    readonly stream: Stream.Stream<ReadonlyArray<ReleaseJob>>;
+    readonly getDeployStatus: (
+      input: DeployStatusInput,
+    ) => Effect.Effect<DeployStatusResult, TaskError>;
+    readonly setProjectReleasePrefs: (
+      input: ProjectReleasePrefsInput,
+    ) => Effect.Effect<ProjectReleasePrefsResult, TaskError>;
+  }
+>()("@t3tools/tasks-server/releases/ReleaseService") {}
+
+export const ReleaseServiceLive = Layer.effect(
+  ReleaseService,
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService;
+    const projects = yield* ProjectStoreV2;
+    const state = yield* Ref.make<ReadonlyMap<string, ReleaseJob>>(new Map());
+    const hub = yield* PubSub.unbounded<ReadonlyArray<ReleaseJob>>();
+    // One merge or deploy at a time per project, so parallel threads land on the base in turn.
+    const projectLocks = new Map<string, Semaphore.Semaphore>();
+    const projectLock = (key: string) => {
+      const existing = projectLocks.get(key);
+      if (existing) return existing;
+      const created = Semaphore.makeUnsafe(1);
+      projectLocks.set(key, created);
+      return created;
+    };
+    sweepStaleReleaseDirs(Date.now());
+
+    const list = Ref.get(state).pipe(Effect.map(sortJobs));
+
+    const updateJob = Effect.fn("ReleaseService.updateJob")(function* (
+      id: string,
+      patch: Partial<ReleaseJob>,
+    ) {
+      const snapshot = yield* Ref.modify(state, (current) => {
+        const existing = current.get(id);
+        if (!existing) return [null, current] as const;
+        const next = new Map(current);
+        next.set(id, { ...existing, ...patch });
+        const ordered = sortJobs(next);
+        return [ordered, new Map(ordered.map((entry) => [entry.id, entry]))] as const;
+      });
+      if (snapshot !== null) {
+        yield* PubSub.publish(hub, snapshot);
+      }
+    });
+
+    const notifyThread = Effect.fn("ReleaseService.notifyThread")(function* (
+      jobId: string,
+      threadId: ThreadId,
+      outcome: "completed" | "failed",
+      summary: string,
+      detail?: string,
+    ) {
+      yield* threads
+        .dispatch({
+          type: "thread.notification.record",
+          commandId: CommandId.make(`release:${jobId}:${outcome}`),
+          threadId,
+          notification: {
+            source: { kind: "task_agent_run", tasks: [] },
+            outcome,
+            summary: TrimmedNonEmptyString.make(summary),
+            ...(detail ? { detail } : {}),
+          },
+        })
+        .pipe(Effect.ignore);
+    });
+
+    // Lands headSha on the repo's default branch: a direct push when the thread is already on
+    // that branch, otherwise a squash-merged PR. The caller finishes the job.
+    const mergeToBase = Effect.fn("ReleaseService.mergeToBase")(function* (input: {
+      readonly jobId: string;
+      readonly threadId: ThreadId;
+      readonly cwd: string;
+      readonly projectTitle: string;
+      readonly headSha: string;
+    }) {
+      const { jobId, threadId, cwd, projectTitle, headSha } = input;
+      const shortSha = headSha.slice(0, 8);
+      const shortThread = threadId.slice(0, 8);
+      const slug = slugify(projectTitle);
+      const releaseBranch = `release/${slug}-${shortSha}`;
+      const shippedRef = `refs/cue/shipped/${shortThread}`;
+      const tmpDir = NodePath.join(tmpReleaseBaseDir(), `merge-${slug}-${shortSha}-${Date.now()}`);
+      let createdWorktree = false;
+
+      const cleanup = () =>
+        Effect.promise(async () => {
+          if (createdWorktree) {
+            await removeReleaseWorktree(tmpDir, cwd);
+          }
+          await runCommand("git", ["branch", "-D", releaseBranch], cwd, 15_000);
+        });
+
+      const run = Effect.gen(function* () {
+        yield* updateJob(jobId, { step: TrimmedNonEmptyString.make("Fetching origin…") });
+        const fetched = yield* Effect.promise(() => runCommand("git", ["fetch", "origin"], cwd));
+        if (!fetched.ok) {
+          return yield* Effect.fail(conciseError(fetched, "Could not fetch origin."));
+        }
+
+        const baseBranch = yield* Effect.promise(() => resolveBaseBranch(cwd));
+        const baseRef = `origin/${baseBranch}`;
+
+        const alreadyMerged = yield* Effect.promise(() =>
+          runCommand("git", ["merge-base", "--is-ancestor", headSha, baseRef], cwd),
+        );
+        if (alreadyMerged.ok) {
+          const baseTip = yield* Effect.promise(() =>
+            runCommand("git", ["rev-parse", baseRef], cwd, 10_000),
+          );
+          const mergedSha = baseTip.ok && baseTip.stdout ? baseTip.stdout : headSha;
+          const refreshed = yield* Effect.promise(() =>
+            refreshThreadBranch({ cwd, baseBranch, headSha, mergedSha, shippedRef }),
+          );
+          return {
+            baseBranch,
+            prUrl: null,
+            alreadyMerged: true,
+            mergedSha,
+            refreshed,
+          } satisfies MergeOutcome;
+        }
+
+        const current = yield* Effect.promise(() =>
+          runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd, 10_000),
+        );
+        if (current.ok && current.stdout === baseBranch) {
+          yield* updateJob(jobId, {
+            step: TrimmedNonEmptyString.make(`Pushing to ${baseBranch}…`),
+          });
+          const pushedBase = yield* Effect.promise(() =>
+            runCommand("git", ["push", "origin", `${headSha}:refs/heads/${baseBranch}`], cwd),
+          );
+          if (!pushedBase.ok) {
+            if (isBranchProtectionOrAuthError(pushedBase)) {
+              return yield* Effect.fail(
+                `Direct push to ${baseBranch} was rejected by the remote (protected branch or PR required). Push a feature branch and open a pull request instead.`,
+              );
+            }
+            return yield* Effect.fail(
+              conciseError(
+                pushedBase,
+                `Could not push to ${baseBranch}. Pull its newer commits first.`,
+              ),
+            );
+          }
+          yield* Effect.promise(() =>
+            runCommand("git", ["update-ref", shippedRef, headSha], cwd, 15_000),
+          );
+          yield* Effect.promise(() => fastForwardLocalBranch(cwd, baseBranch, headSha));
+          return {
+            baseBranch,
+            prUrl: null,
+            alreadyMerged: false,
+            mergedSha: headSha,
+            refreshed: false,
+          } satisfies MergeOutcome;
+        }
+
+        yield* updateJob(jobId, {
+          step: TrimmedNonEmptyString.make(`Merging into ${baseBranch}…`),
+        });
+        NodeFS.mkdirSync(tmpReleaseBaseDir(), { recursive: true });
+        yield* Effect.promise(() =>
+          runCommand("git", ["branch", "-D", releaseBranch], cwd, 15_000),
+        );
+        const added = yield* Effect.promise(() =>
+          runCommand("git", ["worktree", "add", "-b", releaseBranch, tmpDir, baseRef], cwd),
+        );
+        if (!added.ok) {
+          return yield* Effect.fail(conciseError(added, "Could not create temp release folder."));
+        }
+        createdWorktree = true;
+
+        // A real merge, not a commit-by-commit replay: branches whose earlier work was already
+        // squash-merged would otherwise conflict with their own changes.
+        // Another thread can land on the base between the fetch and the push: merge onto its new tip.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const merge = yield* Effect.promise(() =>
+            runCommand("git", ["merge", "--no-edit", headSha], tmpDir),
+          );
+          if (!merge.ok) {
+            const conflicted = yield* Effect.promise(() =>
+              runCommand("git", ["diff", "--name-only", "--diff-filter=U"], tmpDir, 15_000),
+            );
+            yield* Effect.promise(() => runCommand("git", ["merge", "--abort"], tmpDir, 15_000));
+            const files = conflicted.ok ? conflicted.stdout.split("\n").filter(Boolean) : [];
+            return yield* Effect.fail(
+              files.length > 0
+                ? `Conflicts with newer work on ${baseBranch} in ${files.slice(0, 5).join(", ")}. Merge origin/${baseBranch} into this branch, fix them, then deploy again.`
+                : conciseError(merge, `Could not merge into ${baseBranch}.`),
+            );
+          }
+          const pushed = yield* Effect.promise(() =>
+            runCommand("git", ["push", "origin", `HEAD:refs/heads/${baseBranch}`], tmpDir),
+          );
+          if (pushed.ok) {
+            const tip = yield* Effect.promise(() =>
+              runCommand("git", ["rev-parse", "HEAD"], tmpDir, 10_000),
+            );
+            const mergedSha = tip.ok && tip.stdout ? tip.stdout : headSha;
+            yield* Effect.promise(() =>
+              runCommand("git", ["update-ref", shippedRef, headSha], cwd, 15_000),
+            );
+            yield* Effect.promise(() => fastForwardLocalBranch(cwd, baseBranch, mergedSha));
+            const refreshed = yield* Effect.promise(() =>
+              refreshThreadBranch({ cwd, baseBranch, headSha, mergedSha, shippedRef }),
+            );
+            return {
+              baseBranch,
+              prUrl: null,
+              alreadyMerged: false,
+              mergedSha,
+              refreshed,
+            } satisfies MergeOutcome;
+          }
+          if (isBranchProtectionOrAuthError(pushed)) {
+            return yield* Effect.fail(
+              `Direct push to ${baseBranch} was rejected by the remote (protected branch or PR required). Push this branch and open a pull request instead.`,
+            );
+          }
+          if (!isNonFastForwardError(pushed)) {
+            return yield* Effect.fail(conciseError(pushed, `Could not push to ${baseBranch}.`));
+          }
+          yield* Effect.promise(() => runCommand("git", ["fetch", "origin"], tmpDir));
+          yield* Effect.promise(() =>
+            runCommand("git", ["reset", "--hard", baseRef], tmpDir, 15_000),
+          );
+        }
+        return yield* Effect.fail(
+          `Could not push to ${baseBranch}: other work kept landing first. Deploy again.`,
+        );
+      });
+
+      return yield* run.pipe(Effect.ensuring(cleanup()));
+    });
+
+    const executeMerge = Effect.fn("ReleaseService.executeMerge")(function* (input: {
+      readonly jobId: string;
+      readonly threadId: ThreadId;
+      readonly cwd: string;
+      readonly projectTitle: string;
+      readonly headSha: string;
+    }) {
+      const { jobId, threadId } = input;
+      yield* mergeToBase(input).pipe(
+        Effect.flatMap((outcome) =>
+          Effect.gen(function* () {
+            const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+            const { baseBranch, prUrl } = outcome;
+            const summary = outcome.alreadyMerged
+              ? `Already merged to ${baseBranch}`
+              : `Merged to ${baseBranch}`;
+            yield* notifyThread(
+              jobId,
+              threadId,
+              "completed",
+              summary,
+              outcome.alreadyMerged
+                ? undefined
+                : prUrl
+                  ? `Merged cleanly: ${prUrl}`
+                  : `Merged cleanly into ${baseBranch}.`,
+            );
+            yield* updateJob(jobId, {
+              status: "succeeded",
+              step: TrimmedNonEmptyString.make(
+                outcome.alreadyMerged ? `Already on ${baseBranch}` : summary,
+              ),
+              summary,
+              prUrl,
+              finishedAt,
+            });
+          }),
+        ),
+        Effect.catch((errorText) =>
+          Effect.gen(function* () {
+            const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+            const reason = typeof errorText === "string" ? errorText : String(errorText);
+            yield* notifyThread(jobId, threadId, "failed", "Merge failed", reason);
+            yield* updateJob(jobId, {
+              status: "failed",
+              step: TrimmedNonEmptyString.make("Merge failed"),
+              error: reason,
+              finishedAt,
+            });
+          }),
+        ),
+      );
+    });
+
+    const executeDeploy = Effect.fn("ReleaseService.executeDeploy")(function* (input: {
+      readonly jobId: string;
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId | null;
+      readonly branch: string;
+      readonly startedAtMs: number;
+      readonly cwd: string;
+      readonly projectTitle: string;
+      readonly headSha: string | null;
+      readonly command: string;
+      readonly isAppInstall: boolean;
+    }) {
+      const {
+        jobId,
+        threadId,
+        projectId,
+        branch,
+        startedAtMs,
+        cwd,
+        projectTitle,
+        headSha,
+        command,
+        isAppInstall,
+      } = input;
+      const shortSha = headSha ? headSha.slice(0, 8) : "working";
+      const shortThread = threadId.slice(0, 8);
+      const shippedRef = `refs/cue/shipped/${shortThread}`;
+      const slug = slugify(projectTitle);
+      const tmpDir = NodePath.join(tmpReleaseBaseDir(), `deploy-${slug}-${shortSha}-${Date.now()}`);
+      let createdWorktree = false;
+
+      const cleanup = () =>
+        Effect.promise(async () => {
+          if (createdWorktree) {
+            await removeReleaseWorktree(tmpDir, cwd);
+          }
+        });
+
+      const run = Effect.gen(function* () {
+        let baseBranch: string | null = null;
+        let alreadyMerged = false;
+        let mergedSha: string | null = headSha;
+        let runCwd = cwd;
+
+        if (headSha) {
+          const hasOrigin = yield* Effect.promise(() =>
+            runCommand("git", ["remote", "get-url", "origin"], cwd, 10_000),
+          );
+
+          if (hasOrigin.ok) {
+            yield* updateJob(jobId, { step: TrimmedNonEmptyString.make("Fetching origin…") });
+            const fetched = yield* Effect.promise(() =>
+              runCommand("git", ["fetch", "origin"], cwd),
+            );
+            if (!fetched.ok) {
+              return yield* Effect.fail(
+                `Not deployed. ${conciseError(fetched, "Could not fetch origin.")}`,
+              );
+            }
+
+            baseBranch = yield* Effect.promise(() => resolveBaseBranch(cwd));
+            const baseRef = `origin/${baseBranch}`;
+            const ancestorCheck = yield* Effect.promise(() =>
+              runCommand("git", ["merge-base", "--is-ancestor", headSha, baseRef], cwd),
+            );
+            alreadyMerged = ancestorCheck.ok;
+
+            yield* updateJob(jobId, {
+              step: TrimmedNonEmptyString.make(
+                alreadyMerged
+                  ? "Copying commit to temp folder…"
+                  : `Merging into ${baseBranch} locally…`,
+              ),
+            });
+            NodeFS.mkdirSync(tmpReleaseBaseDir(), { recursive: true });
+            const added = yield* Effect.promise(() =>
+              runCommand("git", ["worktree", "add", "--detach", tmpDir, baseRef], cwd),
+            );
+            if (!added.ok) {
+              return yield* Effect.fail(
+                conciseError(added, "Could not create isolated temp folder for deploy."),
+              );
+            }
+            createdWorktree = true;
+            runCwd = tmpDir;
+
+            if (!alreadyMerged) {
+              const merge = yield* Effect.promise(() =>
+                runCommand("git", ["merge", "--no-edit", headSha], tmpDir),
+              );
+              if (!merge.ok) {
+                const conflicted = yield* Effect.promise(() =>
+                  runCommand("git", ["diff", "--name-only", "--diff-filter=U"], tmpDir, 15_000),
+                );
+                yield* Effect.promise(() =>
+                  runCommand("git", ["merge", "--abort"], tmpDir, 15_000),
+                );
+                const files = conflicted.ok ? conflicted.stdout.split("\n").filter(Boolean) : [];
+                const reason =
+                  files.length > 0
+                    ? `Conflicts with newer work on ${baseBranch} in ${files.slice(0, 5).join(", ")}. Merge origin/${baseBranch} into this branch, fix them, then deploy again.`
+                    : conciseError(merge, `Could not merge into ${baseBranch}.`);
+                return yield* Effect.fail(`Not deployed. Merge to ${baseBranch} failed: ${reason}`);
+              }
+            }
+
+            const tip = yield* Effect.promise(() =>
+              runCommand("git", ["rev-parse", "HEAD"], tmpDir, 10_000),
+            );
+            mergedSha = tip.ok && tip.stdout ? tip.stdout : headSha;
+          } else {
+            yield* updateJob(jobId, {
+              step: TrimmedNonEmptyString.make("Copying commit to temp folder…"),
+            });
+            NodeFS.mkdirSync(tmpReleaseBaseDir(), { recursive: true });
+            const added = yield* Effect.promise(() =>
+              runCommand("git", ["worktree", "add", "--detach", tmpDir, headSha], cwd),
+            );
+            if (!added.ok) {
+              return yield* Effect.fail(
+                conciseError(added, "Could not create isolated temp folder for deploy."),
+              );
+            }
+            createdWorktree = true;
+            runCwd = tmpDir;
+          }
+
+          // Carry over gitignored env files from the main checkout (or thread cwd) so deploys
+          // keep local build config such as Cue Connect keys.
+          const envSourceDirs = [cwd];
+          const commonDirRes = yield* Effect.promise(() =>
+            runCommand("git", ["rev-parse", "--git-common-dir"], cwd, 10_000),
+          );
+          if (commonDirRes.ok && commonDirRes.stdout.trim()) {
+            const mainCheckout = NodePath.dirname(
+              NodePath.resolve(cwd, commonDirRes.stdout.trim()),
+            );
+            if (mainCheckout !== NodePath.resolve(cwd)) {
+              envSourceDirs.unshift(mainCheckout);
+            }
+          }
+          for (const envName of [".env", ".env.local"]) {
+            const dest = NodePath.join(tmpDir, envName);
+            if (NodeFS.existsSync(dest)) continue;
+            for (const dir of envSourceDirs) {
+              const src = NodePath.join(dir, envName);
+              if (NodeFS.existsSync(src)) {
+                NodeFS.copyFileSync(src, dest);
+                break;
+              }
+            }
+          }
+
+          const hasPkg = NodeFS.existsSync(NodePath.join(tmpDir, "package.json"));
+          const hasNodeModules = NodeFS.existsSync(NodePath.join(tmpDir, "node_modules"));
+          if (hasPkg && !hasNodeModules) {
+            const vpBin = envSourceDirs
+              .map((dir) => NodePath.join(dir, "node_modules", ".bin", "vp"))
+              .find((candidate) => NodeFS.existsSync(candidate));
+            const sourceNodeModules = envSourceDirs
+              .map((dir) => NodePath.join(dir, "node_modules"))
+              .find((candidate) => NodeFS.existsSync(candidate));
+            if (vpBin) {
+              yield* updateJob(jobId, {
+                step: TrimmedNonEmptyString.make("Linking dependencies in temp folder…"),
+              });
+              const installed = yield* Effect.promise(() =>
+                runCommand(vpBin, ["i", "--prefer-offline"], tmpDir),
+              );
+              if (!installed.ok) {
+                return yield* Effect.fail(
+                  conciseError(installed, "Dependency install failed in temp build folder."),
+                );
+              }
+            } else if (NodeFS.existsSync(NodePath.join(tmpDir, "pnpm-lock.yaml"))) {
+              yield* updateJob(jobId, {
+                step: TrimmedNonEmptyString.make("Installing dependencies in temp folder…"),
+              });
+              const installed = yield* Effect.promise(() =>
+                runCommand("pnpm", ["install", "--prefer-offline"], tmpDir),
+              );
+              if (!installed.ok) {
+                return yield* Effect.fail(
+                  conciseError(installed, "Dependency install failed in temp build folder."),
+                );
+              }
+            } else if (sourceNodeModules) {
+              NodeFS.symlinkSync(sourceNodeModules, NodePath.join(tmpDir, "node_modules"), "dir");
+            }
+          }
+        }
+
+        // Build before pushing so a broken build never lands on origin/<baseBranch>.
+        yield* updateJob(jobId, {
+          step: TrimmedNonEmptyString.make(
+            isAppInstall ? "Building & installing app…" : "Running deploy build…",
+          ),
+        });
+        const built = yield* Effect.promise(() => runShell(command, runCwd));
+        if (!built.ok) {
+          return yield* Effect.fail(conciseError(built, "Deploy command failed."));
+        }
+
+        let merged: MergeOutcome | null = null;
+        if (headSha && baseBranch !== null && mergedSha !== null) {
+          if (!alreadyMerged) {
+            yield* updateJob(jobId, {
+              step: TrimmedNonEmptyString.make(`Pushing to ${baseBranch}…`),
+            });
+            const pushed = yield* Effect.promise(() =>
+              runCommand("git", ["push", "origin", `HEAD:refs/heads/${baseBranch}`], tmpDir),
+            );
+            if (!pushed.ok) {
+              if (isBranchProtectionOrAuthError(pushed)) {
+                return yield* Effect.fail(
+                  `Build succeeded, but direct push to ${baseBranch} was rejected (protected branch or PR required). Open a pull request from ${branch} to land these commits.`,
+                );
+              }
+              if (isNonFastForwardError(pushed)) {
+                return yield* Effect.fail(
+                  `Build succeeded, but newer commits landed on ${baseBranch} while building. Deploy again to merge and rebuild with them.`,
+                );
+              }
+              return yield* Effect.fail(
+                conciseError(pushed, `Build succeeded, but pushing to ${baseBranch} failed.`),
+              );
+            }
+            yield* Effect.promise(() =>
+              runCommand("git", ["update-ref", shippedRef, headSha], cwd, 15_000),
+            );
+            yield* Effect.promise(() => fastForwardLocalBranch(cwd, baseBranch!, mergedSha!));
+          }
+
+          const refreshed = yield* Effect.promise(() =>
+            refreshThreadBranch({
+              cwd,
+              baseBranch: baseBranch!,
+              headSha,
+              mergedSha: mergedSha!,
+              shippedRef,
+            }),
+          );
+          merged = {
+            baseBranch,
+            prUrl: null,
+            alreadyMerged,
+            mergedSha,
+            refreshed,
+          };
+        }
+
+        const isMac = (yield* HostProcess.Platform) === "darwin";
+        const isSelf = isSelfCueApp({ command, projectTitle });
+        const detected =
+          isMac && isAppInstall && !isSelf
+            ? detectInstalledMacApp({
+                stdout: built.stdout,
+                stderr: built.stderr,
+                projectTitle,
+                command,
+                startedAtMs,
+              })
+            : null;
+
+        const deployedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+        if (headSha && projectId) {
+          recordDeployment({
+            projectId,
+            branch,
+            headSha: merged?.refreshed ? merged.mergedSha : headSha,
+            ...(merged ? { baseBranch: merged.baseBranch, baseHeadSha: merged.mergedSha } : {}),
+            deployedAt,
+            ...(detected ? { appPath: detected.appPath } : {}),
+          });
+        }
+
+        const storedPrefs = projectId ? readReleaseState().prefs[projectId] : undefined;
+        const autoRestartApp = isSelf ? false : (storedPrefs?.autoRestartApp ?? !isSelf);
+
+        let summary = isAppInstall ? "Deployed. Please restart the app." : "Deployed cleanly.";
+        let step = isAppInstall ? "Deployed · restart app" : "Deployed";
+        let detail = `Ran: ${command}`;
+
+        if (isMac && isAppInstall && !isSelf && autoRestartApp && detected) {
+          yield* updateJob(jobId, {
+            step: TrimmedNonEmptyString.make(`Restarting ${detected.appName}…`),
+          });
+          const restarted = yield* Effect.promise(() => restartMacApp(detected.appPath));
+          if (restarted.restarted) {
+            summary = `Deployed and restarted ${detected.appName}.`;
+            step = `Deployed · restarted ${detected.appName}`;
+          } else {
+            summary = `Deployed. Please restart ${detected.appName}.`;
+            step = `Deployed · restart ${detected.appName}`;
+            detail = `Ran: ${command}\nRestart note: ${restarted.detail}`;
+          }
+        }
+
+        if (merged && !merged.alreadyMerged) {
+          summary = `Merged to ${merged.baseBranch}. ${summary}`;
+          if (merged.prUrl) detail = `${detail}\nMerged: ${merged.prUrl}`;
+        }
+
+        const canRestart = Boolean(isMac && isAppInstall && (isSelf || detected !== null));
+        const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+        yield* notifyThread(jobId, threadId, "completed", summary, detail);
+        yield* updateJob(jobId, {
+          status: "succeeded",
+          step: TrimmedNonEmptyString.make(step),
+          summary,
+          canRestart,
+          ...(merged?.prUrl ? { prUrl: merged.prUrl } : {}),
+          finishedAt,
+        });
+      });
+
+      yield* run.pipe(
+        Effect.catch((errorText) =>
+          Effect.gen(function* () {
+            const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+            const reason = typeof errorText === "string" ? errorText : String(errorText);
+            yield* notifyThread(jobId, threadId, "failed", "Deploy failed", reason);
+            yield* updateJob(jobId, {
+              status: "failed",
+              step: TrimmedNonEmptyString.make("Deploy failed"),
+              error: reason,
+              finishedAt,
+            });
+          }),
+        ),
+        Effect.ensuring(cleanup()),
+      );
+    });
+
+    const start = Effect.fn("ReleaseService.start")(function* (input: ReleaseStartInput) {
+      const shell = yield* threads
+        .getThreadShell(input.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (!shell) {
+        return yield* new TaskError({ message: "Thread not found." });
+      }
+      const projectOpt = yield* projects
+        .get(shell.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      const project = Option.isSome(projectOpt) ? projectOpt.value : null;
+      const cwd = shell.worktreePath ?? project?.workspaceRoot ?? null;
+      if (!cwd) {
+        return yield* new TaskError({ message: "Project folder not found for this thread." });
+      }
+
+      const [branchResult, shaResult] = yield* Effect.promise(() =>
+        Promise.all([
+          runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd, 10_000),
+          runCommand("git", ["rev-parse", "HEAD"], cwd, 10_000),
+        ]),
+      );
+      const branch = branchResult.ok ? branchResult.stdout : (shell.branch ?? "HEAD");
+      const headSha = shaResult.ok && shaResult.stdout ? shaResult.stdout : null;
+
+      if (input.kind === "merge" && !headSha) {
+        return yield* new TaskError({ message: "This folder is not a git repository yet." });
+      }
+
+      if (headSha) {
+        const dirtyFiles = yield* Effect.promise(() => listDirtyTrackedFiles(cwd));
+        if (dirtyFiles.length > 0) {
+          const preview = dirtyFiles.slice(0, 4).join(", ");
+          const extra = dirtyFiles.length > 4 ? ` (+${dirtyFiles.length - 4} more)` : "";
+          const action = input.kind === "merge" ? "merging" : "deploying";
+          return yield* new TaskError({
+            message: `Uncommitted changes in ${branch} (${preview}${extra}). Commit or stash your work before ${action}.`,
+          });
+        }
+      }
+
+      const resolvedDeploy =
+        input.kind === "deploy"
+          ? resolveDeployCommand({
+              explicitCommand: input.command ?? null,
+              projectScripts: project?.scripts,
+              cwd,
+            })
+          : null;
+      if (input.kind === "deploy" && !resolvedDeploy) {
+        return yield* new TaskError({
+          message:
+            "No deploy or install script found for this project. Add a Deploy or Install script in Project settings.",
+        });
+      }
+
+      // Idempotently return an already-running job for the same thread, kind, and commit.
+      const existingJobs = yield* Ref.get(state);
+      for (const existing of existingJobs.values()) {
+        if (
+          existing.status === "running" &&
+          existing.threadId === input.threadId &&
+          existing.kind === input.kind &&
+          existing.headSha === headSha
+        ) {
+          return existing;
+        }
+      }
+
+      const startedAtMs = Date.now();
+      sweepStaleReleaseDirs(startedAtMs);
+      const now = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      const jobId = TrimmedNonEmptyString.make(
+        `rel:${input.kind}:${NodeCrypto.randomBytes(6).toString("hex")}`,
+      );
+      const trimmedThreadTitle = shell.title.trim();
+      const job: ReleaseJob = {
+        id: jobId,
+        kind: input.kind,
+        status: "running",
+        threadId: input.threadId,
+        threadTitle: trimmedThreadTitle ? trimmedThreadTitle.slice(0, 200) : null,
+        projectId: project?.projectId ?? shell.projectId ?? null,
+        projectTitle: TrimmedNonEmptyString.make(project?.title ?? shell.title),
+        branch,
+        headSha,
+        step: TrimmedNonEmptyString.make(
+          input.kind === "merge" ? "Starting merge to main…" : "Starting deploy…",
+        ),
+        summary: null,
+        error: null,
+        prUrl: null,
+        startedAt: now,
+        finishedAt: null,
+      };
+
+      const snapshot = yield* Ref.modify(state, (current) => {
+        const next = new Map(current);
+        next.set(jobId, job);
+        const ordered = sortJobs(next);
+        return [ordered, new Map(ordered.map((entry) => [entry.id, entry]))] as const;
+      });
+      yield* PubSub.publish(hub, snapshot);
+
+      const lock = projectLock(job.projectId ?? cwd);
+      const inTurn = Effect.fn("ReleaseService.inTurn")(function* (effect: Effect.Effect<void>) {
+        const ran = yield* lock.withPermitsIfAvailable(1)(effect);
+        if (Option.isSome(ran)) return;
+        yield* updateJob(jobId, {
+          step: TrimmedNonEmptyString.make("Waiting for another deploy to finish…"),
+        });
+        yield* lock.withPermits(1)(effect);
+      });
+
+      if (input.kind === "merge" && headSha) {
+        yield* Effect.forkDetach(
+          inTurn(
+            executeMerge({
+              jobId,
+              threadId: input.threadId,
+              cwd,
+              projectTitle: job.projectTitle,
+              headSha,
+            }),
+          ),
+        );
+      } else if (input.kind === "deploy" && resolvedDeploy) {
+        yield* Effect.forkDetach(
+          inTurn(
+            executeDeploy({
+              jobId,
+              threadId: input.threadId,
+              projectId: job.projectId,
+              branch: job.branch,
+              startedAtMs,
+              cwd,
+              projectTitle: job.projectTitle,
+              headSha,
+              command: resolvedDeploy.command,
+              isAppInstall: resolvedDeploy.isAppInstall,
+            }),
+          ),
+        );
+      }
+
+      return job;
+    });
+
+    const getDeployStatus = Effect.fn("ReleaseService.getDeployStatus")(function* (
+      input: DeployStatusInput,
+    ) {
+      const shell = yield* threads
+        .getThreadShell(input.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (!shell) {
+        return yield* new TaskError({ message: "Thread not found." });
+      }
+      const projectOpt = yield* projects
+        .get(shell.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      const project = Option.isSome(projectOpt) ? projectOpt.value : null;
+      const projectId = project?.projectId ?? shell.projectId ?? null;
+      const cwd = shell.worktreePath ?? project?.workspaceRoot ?? null;
+      const resolvedDeploy = cwd
+        ? resolveDeployCommand({ projectScripts: project?.scripts, cwd })
+        : null;
+      const hasDeployScript = resolvedDeploy !== null;
+      const projectTitle = project?.title ?? shell.title;
+      const isSelfApp = isSelfCueApp({
+        command: resolvedDeploy?.command ?? null,
+        projectTitle,
+      });
+
+      const [branchResult, shaResult] = cwd
+        ? yield* Effect.promise(() =>
+            Promise.all([
+              runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd, 5_000),
+              runCommand("git", ["rev-parse", "HEAD"], cwd, 5_000),
+            ]),
+          )
+        : [
+            { ok: false, stdout: "", stderr: "", code: 1 },
+            { ok: false, stdout: "", stderr: "", code: 1 },
+          ];
+      const branch =
+        branchResult.ok && branchResult.stdout ? branchResult.stdout : (shell.branch ?? "HEAD");
+      const headSha = shaResult.ok && shaResult.stdout ? shaResult.stdout : null;
+
+      const stored = readReleaseState();
+      const record = selectLatestDeployRecord(stored.deployments, projectId, branch);
+      const savedPrefs = projectId ? stored.prefs[projectId] : undefined;
+      const autoDeploy = savedPrefs?.autoDeploy ?? false;
+      const effectiveAutoRestart = isSelfApp ? false : (savedPrefs?.autoRestartApp ?? !isSelfApp);
+
+      let lastDeployedSha = record?.lastDeployedSha ?? null;
+      let undeployedCommits = 0;
+
+      if (hasDeployScript && headSha && cwd) {
+        if (record?.lastDeployedSha) {
+          undeployedCommits =
+            record.lastDeployedSha === headSha
+              ? 0
+              : yield* Effect.promise(() => countCommitsSince(cwd, record.lastDeployedSha));
+        } else {
+          const installedApp = findInstalledAppForBaseline(projectTitle, isSelfApp);
+          if (installedApp) {
+            const plistSha = yield* Effect.promise(() =>
+              readPlistCommitSha(NodePath.join(installedApp, "Contents", "Info.plist")),
+            );
+            if (plistSha) {
+              lastDeployedSha = plistSha;
+              undeployedCommits =
+                plistSha === headSha
+                  ? 0
+                  : yield* Effect.promise(() => countCommitsSince(cwd, plistSha));
+            } else {
+              const mtimeMs = getBundleMtimeMs(installedApp);
+              if (mtimeMs > 0) {
+                const mtimeSec = Math.floor(mtimeMs / 1000);
+                const sinceRes = yield* Effect.promise(() =>
+                  runCommand(
+                    "git",
+                    ["rev-list", "--count", `--since=${mtimeSec + 60}`, "HEAD"],
+                    cwd,
+                    5_000,
+                  ),
+                );
+                if (sinceRes.ok) {
+                  const parsed = Number.parseInt(sinceRes.stdout, 10);
+                  undeployedCommits = Number.isNaN(parsed) ? 0 : parsed;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        threadId: input.threadId,
+        projectId,
+        projectTitle,
+        branch,
+        headSha,
+        lastDeployedSha,
+        undeployedCommits,
+        hasDeployScript,
+        isSelfApp,
+        autoDeploy,
+        autoRestartApp: effectiveAutoRestart,
+      };
+    });
+
+    const setProjectReleasePrefs = Effect.fn("ReleaseService.setProjectReleasePrefs")(function* (
+      input: ProjectReleasePrefsInput,
+    ) {
+      const projectOpt = yield* projects
+        .get(input.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      const project = Option.isSome(projectOpt) ? projectOpt.value : null;
+      const resolvedDeploy = project
+        ? resolveDeployCommand({ projectScripts: project.scripts, cwd: project.workspaceRoot })
+        : null;
+      const isSelfApp = project
+        ? isSelfCueApp({ command: resolvedDeploy?.command ?? null, projectTitle: project.title })
+        : false;
+
+      const current = readReleaseState();
+      const existing = current.prefs[input.projectId];
+      const autoDeploy = input.autoDeploy ?? existing?.autoDeploy ?? false;
+      const autoRestartApp = isSelfApp
+        ? false
+        : (input.autoRestartApp ?? existing?.autoRestartApp ?? !isSelfApp);
+
+      yield* Effect.try({
+        try: () =>
+          writeReleaseState({
+            deployments: current.deployments,
+            prefs: {
+              ...current.prefs,
+              [input.projectId]: { autoDeploy, autoRestartApp },
+            },
+          }),
+        catch: (error) =>
+          new TaskError({
+            message:
+              error instanceof Error ? error.message : "Could not save project release prefs.",
+          }),
+      });
+
+      return {
+        projectId: input.projectId,
+        autoDeploy,
+        autoRestartApp,
+      };
+    });
+
+    const dismiss = Effect.fn("ReleaseService.dismiss")(function* (id: string) {
+      const key = id.trim();
+      const result = yield* Ref.modify<
+        ReadonlyMap<string, ReleaseJob>,
+        { readonly removed: boolean; readonly snapshot: ReadonlyArray<ReleaseJob> | null }
+      >(state, (current) => {
+        if (!current.has(key)) return [{ removed: false, snapshot: null }, current];
+        const next = new Map(current);
+        next.delete(key);
+        return [{ removed: true, snapshot: sortJobs(next) }, next];
+      });
+      if (result.snapshot !== null) {
+        yield* PubSub.publish(hub, result.snapshot);
+      }
+      return result.removed;
+    });
+
+    const restartApp = Effect.fn("ReleaseService.restartApp")(function* (id: string) {
+      const key = id.trim();
+      const jobs = yield* Ref.get(state);
+      const job = jobs.get(key);
+      if (!job) {
+        return yield* new TaskError({ message: "Release job not found." });
+      }
+      if (job.kind !== "deploy") {
+        return yield* new TaskError({ message: "Only deployed apps can be restarted." });
+      }
+      const isSelf = isSelfCueApp({ projectTitle: job.projectTitle });
+      const stored = readReleaseState();
+      const record = selectLatestDeployRecord(stored.deployments, job.projectId, job.branch);
+      const recordedAppPath =
+        record?.appPath && NodeFS.existsSync(record.appPath) ? record.appPath : null;
+      const appPath = recordedAppPath ?? findInstalledAppForBaseline(job.projectTitle, isSelf);
+      if (!appPath) {
+        return yield* new TaskError({
+          message: `Could not find installed ${job.projectTitle} app to restart.`,
+        });
+      }
+      if (isSelf) {
+        return yield* Effect.promise(() => restartSelfMacApp(appPath));
+      }
+      const result = yield* Effect.promise(() => restartMacApp(appPath));
+      if (!result.restarted) {
+        return yield* new TaskError({ message: result.detail });
+      }
+      return result;
+    });
+
+    const stream = Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(hub);
+        const initial = yield* list;
+        return Stream.concat(Stream.make(initial), Stream.fromSubscription(subscription));
+      }),
+    );
+
+    return { list, start, dismiss, restartApp, stream, getDeployStatus, setProjectReleasePrefs };
+  }),
+);

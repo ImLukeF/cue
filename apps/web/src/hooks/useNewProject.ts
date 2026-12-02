@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { plainErrorSentence } from "@t3tools/client-runtime/errors";
 import {
   getNewProjectRepository,
   type NewProjectPublishTarget,
@@ -16,12 +17,12 @@ import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { claimDraftMoveForAddedProject } from "~/composerContextRow/draftIntoAddedProject";
+import { selectAddedProjectInSidebar } from "~/sidebarProjects/sidebarProjectScope";
 import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : m(msg("An error occurred."));
+  return plainErrorSentence(error);
 }
 
 export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Promise<void>) {
@@ -94,6 +95,9 @@ export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Pro
     }
 
     const { projectId, workspaceRoot, commitError } = result.value;
+    // Cue: a draft armed to move into the project added here takes this one.
+    claimDraftMoveForAddedProject(scopeProjectRef(input.environmentId, projectId));
+    selectAddedProjectInSidebar(scopeProjectRef(input.environmentId, projectId));
     toastManager.add(
       stackedThreadToast(
         commitError === undefined

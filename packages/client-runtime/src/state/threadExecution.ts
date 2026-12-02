@@ -17,6 +17,7 @@ import {
   type OrchestrationV2NotificationSource,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderGoal,
+  type OrchestrationV2ProviderMcpStatus,
   type OrchestrationV2ProviderSession,
   type ProviderOptionDescriptor,
   type ServerProvider,
@@ -419,6 +420,21 @@ export function formatProviderSubagentStatus(
   return live
     ? resolve(msg("{label} {elapsed}", { label, elapsed }))
     : resolve(msg("{label} in {elapsed}", { label, elapsed }));
+}
+
+/**
+ * MCP status of the thread's live provider session. A stopped session opens
+ * again on the next message and registers its MCP servers afresh, so its last
+ * status no longer applies.
+ */
+export function deriveThreadMcpStatus(
+  projection: Pick<ThreadStructure, "providerSessions" | "thread">,
+): OrchestrationV2ProviderMcpStatus | null {
+  const providerSession = projection.providerSessions.findLast(
+    (session) => session.providerInstanceId === projection.thread.providerInstanceId,
+  );
+  if (providerSession?.status === "stopped" || providerSession?.status === "error") return null;
+  return providerSession?.mcp ?? null;
 }
 
 /** The run a manual continuation resumes; the server holds the queue until it does. */
@@ -931,11 +947,14 @@ export function notificationChildThreadId(
   switch (source.kind) {
     case "subagent":
     case "delegated_task":
+    case "task_agent_run":
       return source.childThreadId;
     case "command":
     case "monitor":
     case "background_task":
     case "system":
+    case "memory":
+    case "bot_mention":
       return undefined;
     default:
       source satisfies never;

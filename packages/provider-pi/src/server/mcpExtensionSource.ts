@@ -8,6 +8,16 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+/**
+ * File holding the user's "all chats" instructions block, appended to Pi's
+ * system prompt. The extension reads it on every prompt, since a Pi process
+ * outlives a change to the instructions; the adapter rewrites it before each turn.
+ */
+export const T3_PI_USER_INSTRUCTIONS_PATH_ENV = "T3_PI_USER_INSTRUCTIONS_PATH";
+/** Per-session file holding one-turn instructions, consumed once on before_agent_start. */
+export const T3_PI_TURN_INSTRUCTIONS_PATH_ENV = "T3_PI_TURN_INSTRUCTIONS_PATH";
+/** Set to "omit" when the session's agent should not get the orchestration block. */
+export const T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV = "T3_PI_ORCHESTRATION_INSTRUCTIONS";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -24,6 +34,9 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
+const USER_INSTRUCTIONS_PATH_ENV = ${JSON.stringify(T3_PI_USER_INSTRUCTIONS_PATH_ENV)};
+const TURN_INSTRUCTIONS_PATH_ENV = ${JSON.stringify(T3_PI_TURN_INSTRUCTIONS_PATH_ENV)};
+const ORCHESTRATION_INSTRUCTIONS_ENV = ${JSON.stringify(T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
@@ -262,7 +275,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     projectTrustChecked = true;
     if (ctx.isProjectTrusted() || process.argv.some((arg) => arg === "--no-approve" || arg === "-na")) return;
     ctx.ui.notify(
-      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in T3 Code settings; to keep them off without this notice, add --no-approve.\`,
+      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in Cue settings; to keep them off without this notice, add --no-approve.\`,
       "warning",
     );
   });
@@ -303,7 +316,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
-    description: "Set the service tier T3 Code sends with provider requests",
+    description: "Set the service tier Cue sends with provider requests",
     handler: async (args) => {
       serviceTier = args.trim() || undefined;
     },
@@ -377,12 +390,72 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       { signal: ctx.signal },
     );
     if (!approved) {
-      return { block: true, reason: \`\${event.toolName} was declined in T3 Code.\` };
+      return { block: true, reason: \`\${event.toolName} was declined in Cue.\` };
     }
   });
 
   const endpoint = env(URL_ENV);
   const token = env(TOKEN_ENV);
+
+  // The user's instructions are read on every prompt, so a running session
+  // follows a change or a clear. Missing file means no instructions.
+  const userInstructions = async () => {
+    const path = env(USER_INSTRUCTIONS_PATH_ENV);
+    if (path === undefined) return "";
+    try {
+      return (await NodeFSP.readFile(path, "utf8")).trim();
+    } catch {
+      return "";
+    }
+  };
+
+  const turnInstructions = async () => {
+    const path = env(TURN_INSTRUCTIONS_PATH_ENV);
+    if (path === undefined) return "";
+    try {
+      const text = (await NodeFSP.readFile(path, "utf8")).trim();
+      await NodeFSP.unlink(path).catch(() => undefined);
+      return text;
+    } catch {
+      return "";
+    }
+  };
+
+  // Deliver guidance through pi's real system-prompt channel. Wrapping the
+  // first user message instead would stop it from starting with "/" and
+  // silently break slash-command expansion. Registered before the MCP check:
+  // the user's instructions apply without MCP, the orchestration block
+  // describes MCP tools and needs them. The MCP branch below also reconciles
+  // tool discovery here, since Pi keeps one handler per event name.
+  let reconcileOnPrompt: ((ctx: Pick<ExtensionContext, "model">) => void) | undefined;
+  pi.on("before_agent_start", async (event, ctx) => {
+    reconcileOnPrompt?.(ctx);
+    const instructions = await userInstructions();
+    const perTurnInstructions = await turnInstructions();
+    const wantsOrchestration =
+      endpoint !== undefined && token !== undefined && env(ORCHESTRATION_INSTRUCTIONS_ENV) !== "omit";
+    const orchestrationInstructions =
+      ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    const sections = event.systemPromptOptions?.sections;
+    if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
+      // Keep guidance in Pi's prompt sections; a full prompt override bypasses
+      // Pi's later section rendering, so that case appends to the prompt below.
+      if (wantsOrchestration) sections.t3_code_orchestration = orchestrationInstructions;
+      if (instructions !== "") sections.t3_code_user_instructions = instructions;
+      if (perTurnInstructions !== "") sections.t3_code_turn_instructions = perTurnInstructions;
+      else delete sections.t3_code_turn_instructions;
+      return undefined;
+    }
+    const orchestration = wantsOrchestration ? "\\n\\n" + orchestrationInstructions : "";
+    return {
+      systemPrompt:
+        event.systemPrompt +
+        orchestration +
+        (instructions === "" ? "" : "\\n\\n" + instructions) +
+        (perTurnInstructions === "" ? "" : "\\n\\n" + perTurnInstructions),
+    };
+  });
+
   if (endpoint === undefined || token === undefined) {
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
@@ -519,6 +592,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const added = aliases.filter((name) => !loaded.includes(name));
     if (added.length > 0 || kept.length !== loaded.length) pi.setActiveTools([...kept, ...added]);
   };
+  reconcileOnPrompt = reconcileDiscovery;
 
   // Pi runs a message's tool calls after message_end handlers replace it.
   pi.on("message_end", (event) => {
@@ -547,19 +621,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
     }
-  });
-
-  // Keep guidance in the system prompt so leading slash commands still expand.
-  pi.on("before_agent_start", (event, ctx) => {
-    reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
-    const sections = event.systemPromptOptions?.sections;
-    if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
-      // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = instructions;
-      return undefined;
-    }
-    return { systemPrompt: event.systemPrompt + "\\n\\n" + instructions };
   });
 }
 `;

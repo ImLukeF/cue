@@ -53,6 +53,7 @@ import {
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
+  RocketIcon,
   ShieldQuestionIcon,
   SquarePenIcon,
   TerminalIcon,
@@ -70,6 +71,8 @@ import {
   type ReactNode,
 } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useThreadRunningRelease } from "@t3tools/tasks-web/releases";
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -80,6 +83,7 @@ import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
+import { useIssuesShown } from "../../issuesSetting/issuesShown";
 import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
@@ -89,6 +93,16 @@ import {
   useEnvironmentScopeDenied,
 } from "../../state/session";
 import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+import { ProductThreadRowAccessory } from "../../product/ProductSlots";
+import { SidebarCompactThreadRow } from "../../sidebarThreadRow/SidebarCompactThreadRow";
+import {
+  isThreadListSettingShown,
+  useSidebarThreadRowSurface,
+} from "../../sidebarThreadRow/threadListSetting";
+import {
+  resolveThreadStatusLabel,
+  ThreadStatusLabel,
+} from "../../sidebarThreadRow/ThreadStatusLabel";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -551,8 +565,11 @@ export function SortableThreadRow(
       : rowProps.thread.runtime !== null
         ? asLaunchingThread(liveThread)
         : liveThread;
+  // Cue: the compact row takes the same props, so the list stays one list.
+  const Row: typeof SidebarThreadRow =
+    useSidebarThreadRowSurface() === "cue" ? SidebarCompactThreadRow : SidebarThreadRow;
   // Keyed by variant so a card/slim switch remounts the row.
-  return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
+  return <Row key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
@@ -705,7 +722,7 @@ function ThreadRenameInput(props: {
   );
 }
 
-const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1114,6 +1131,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : (
     <span
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+      data-sidebar-thread-title
       className={cn(
         "min-w-0 flex-1 text-start text-sm transition-opacity motion-reduce:transition-none",
         shouldRecede ? "font-normal" : "font-medium",
@@ -1169,7 +1187,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         side="right"
       />
     ) : null;
-  const firstIssue = thread.issues?.[0];
+  const issuesShown = useIssuesShown();
+  const firstIssue = issuesShown ? thread.issues?.[0] : undefined;
   const issueCount = thread.issues?.length ?? 0;
   const issueState = useSidebarLinkedIssueState(
     thread.environmentId,
@@ -1227,6 +1246,33 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       onThreadActivate={onThreadActivate}
     />
   );
+  const runningRelease = useThreadRunningRelease(thread.environmentId, thread.id);
+  const runningReleaseLabel =
+    runningRelease === null
+      ? null
+      : runningRelease.kind === "merge"
+        ? gt("Merging")
+        : gt("Deploying");
+  const releaseBadge =
+    runningRelease !== null && runningReleaseLabel !== null ? (
+      <SharedTooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={runningReleaseLabel}
+            data-testid={`sidebar-release-indicator-${thread.id}`}
+            className="inline-flex shrink-0 items-center"
+          />
+        }
+        label={`${runningReleaseLabel} · ${runningRelease.step}`}
+      >
+        {runningRelease.kind === "merge" ? (
+          <PullRequestGlyph.merged aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        ) : (
+          <RocketIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        )}
+      </SharedTooltipTrigger>
+    ) : null;
   const draftIndicator = hasUnsentDraft ? (
     <SharedTooltipTrigger
       render={
@@ -1288,6 +1334,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const metaLineEmpty =
     props.environmentLabel === null &&
     prBadge === null &&
+    releaseBadge === null &&
     issueBadge === null &&
     diff === null &&
     runningTerminalIds.length === 0;
@@ -1306,6 +1353,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         <span className="flex-1" />
       )}
       {terminalStatusIcon}
+      {releaseBadge}
       {prBadge}
       {issueBadge}
       {diff ? (
@@ -1466,13 +1514,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     </span>
                   ) : (
                     <span className="text-xs">
-                      <RelativeTimeLabel
-                        timestamp={
-                          variantAction === "unsettle"
-                            ? resolveSettledThreadTimestamp(thread)
-                            : resolveThreadActivityTimestamp(thread)
-                        }
-                      />
+                      {variantAction === "unsettle" ? (
+                        <RelativeTimeLabel timestamp={resolveSettledThreadTimestamp(thread)} />
+                      ) : (
+                        <ProductThreadRowAccessory
+                          environmentId={thread.environmentId}
+                          threadId={thread.id}
+                          fallback={
+                            <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+                          }
+                        />
+                      )}
                     </span>
                   )}
                 </span>
@@ -1654,6 +1706,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           </>
                         }
                       />
+                    ) : isThreadListSettingShown() ? (
+                      <ThreadStatusLabel
+                        status={resolveThreadStatusLabel({ status, isUnread, isWoke })}
+                      />
                     ) : (
                       <span
                         className={cn(
@@ -1684,7 +1740,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       </span>
                     )
                   ) : (
-                    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+                    <ProductThreadRowAccessory
+                      environmentId={thread.environmentId}
+                      threadId={thread.id}
+                      fallback={
+                        <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+                      }
+                    />
                   )}
                 </span>
                 {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (

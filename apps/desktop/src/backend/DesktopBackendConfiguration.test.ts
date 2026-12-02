@@ -18,6 +18,8 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
+import serverPackageJson from "../../../server/package.json" with { type: "json" };
+
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
@@ -26,6 +28,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopSessionState from "../telemetry/DesktopSessionState.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 
@@ -42,6 +45,7 @@ const layerBackendConfiguration = (prepared = true) =>
   DesktopBackendConfiguration.layer.pipe(
     Layer.provide(layerShellEnvironment(prepared)),
     Layer.provide(DesktopState.layer),
+    Layer.provide(DesktopSessionState.layer.pipe(Layer.provide(DesktopManagedPolicy.layerTest()))),
   );
 
 const layerServerExposure = Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
@@ -115,6 +119,7 @@ const withHarness = <A, E, R>(
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
   prepared = true,
+  environmentOptions?: Parameters<typeof layerEnvironment>[1],
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -129,7 +134,7 @@ const withHarness = <A, E, R>(
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
-          Layer.provideMerge(layerEnvironment(baseDir)),
+          Layer.provideMerge(layerEnvironment(baseDir, environmentOptions)),
         ),
       ),
     );
@@ -276,6 +281,70 @@ describe("DesktopBackendConfiguration", () => {
           first.bootstrap.desktopBootstrapToken,
         );
       }),
+    ),
+  );
+
+  it.effect("resolvePrimary marks only the first backend start as the app launch", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+
+        const launch = yield* configuration.resolvePrimary;
+        const restart = yield* configuration.resolvePrimary;
+
+        assert.equal(launch.env.T3CODE_DESKTOP_STARTUP, "launch");
+        assert.equal(restart.env.T3CODE_DESKTOP_STARTUP, "restart");
+        assert.equal(launch.env.T3CODE_DESKTOP_VERSION, "1.2.3");
+        assert.equal(launch.env.T3CODE_DESKTOP_RELEASE_CHANNEL, "latest");
+        assert.equal(launch.env.T3CODE_DESKTOP_BUILD_KIND, "stable");
+        assert.match(launch.env.T3CODE_DESKTOP_SESSION_ID ?? "", /^[0-9a-f-]{36}$/);
+        assert.equal(restart.env.T3CODE_DESKTOP_SESSION_ID, launch.env.T3CODE_DESKTOP_SESSION_ID);
+      }),
+    ),
+  );
+
+  it.effect("resolvePrimary reports the workspace version and no channel for dev builds", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const { env } = yield* configuration.resolvePrimary;
+
+        assert.equal(env.T3CODE_DESKTOP_VERSION, serverPackageJson.version);
+        assert.equal(env.T3CODE_DESKTOP_BUILD_KIND, "dev");
+        assert.equal(env.T3CODE_DESKTOP_RELEASE_CHANNEL, undefined);
+      }),
+      true,
+      // An unpackaged Electron answers app.getVersion() with its own version.
+      { isPackaged: false, appVersion: "44.4.5" },
+    ),
+  );
+
+  it.effect("resolvePrimary reports local test builds without an update channel", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const { env } = yield* configuration.resolvePrimary;
+
+        assert.equal(env.T3CODE_DESKTOP_VERSION, "1.2.3-localtest.4");
+        assert.equal(env.T3CODE_DESKTOP_BUILD_KIND, "localtest");
+        assert.equal(env.T3CODE_DESKTOP_RELEASE_CHANNEL, undefined);
+      }),
+      true,
+      { appVersion: "1.2.3-localtest.4" },
+    ),
+  );
+
+  it.effect("resolvePrimary reports rc builds on the latest channel", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const { env } = yield* configuration.resolvePrimary;
+
+        assert.equal(env.T3CODE_DESKTOP_BUILD_KIND, "rc");
+        assert.equal(env.T3CODE_DESKTOP_RELEASE_CHANNEL, "latest");
+      }),
+      true,
+      { appVersion: "1.2.3-rc.1" },
     ),
   );
 

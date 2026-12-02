@@ -509,6 +509,12 @@ export const OrchestrationV2AppThread = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  /** Machine-created threads (task-agent runs) stay out of thread lists but open by link. */
+  sidebarHidden: Schema.optional(Schema.Boolean),
+  /** Other projects this thread also belongs to; their folders reach its agent. */
+  linkedProjectIds: Schema.optional(Schema.Array(ProjectId)),
+  /** Set once a person unlinked a project, so auto-linking no longer adds any. */
+  projectLinksPinned: Schema.optional(Schema.Boolean),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -565,6 +571,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
     ),
   ),
   lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
+  /** The thread was renamed explicitly, so automatic titling leaves the title alone. */
+  titleManuallySet: Schema.optional(Schema.Boolean),
   /** Set by a rename or a naming launch until a generated title replaces it; absent reads false. */
   titleRenamed: Schema.optional(Schema.Boolean),
   rollbackRequestId: Schema.optional(CommandId),
@@ -661,13 +669,13 @@ export function withMessageSenderNote(
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
+      ? `[Cue: the agent in Cue thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
-        ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[Cue: the agent in Cue thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? `[Cue: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
-            ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+            ? "[Cue: this message came through Cue's tools, not from the user typing in this chat.]"
             : undefined;
   if (note === undefined || LEADING_COMMAND.test(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
@@ -902,6 +910,13 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   ]),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
+  /**
+   * Run-less notifications (`thread.notification.record`) whose note this attempt's prompt
+   * carried. A completed provider turn of the attempt delivers them.
+   */
+  promptedNotificationIds: Schema.optional(Schema.Array(TurnItemId)),
+  /** Opaque marker of the turn context this attempt's prompt carried, for sending only changes. */
+  turnContextMarker: Schema.optional(Schema.String),
   /** The thread's modes when this attempt's turn started. A later change reaches only the next turn. */
   startedModes: Schema.optional(
     Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
@@ -1108,6 +1123,55 @@ export const OrchestrationV2CheckpointScope = Schema.Struct({
 });
 export type OrchestrationV2CheckpointScope = typeof OrchestrationV2CheckpointScope.Type;
 
+export const OrchestrationV2ProviderMcpOutcome = Schema.Literals([
+  "attached",
+  "failed",
+  "timeout",
+  "disconnected",
+]);
+export type OrchestrationV2ProviderMcpOutcome = typeof OrchestrationV2ProviderMcpOutcome.Type;
+
+export const OrchestrationV2ProviderMcpFailureReason = Schema.Literals([
+  "rejected",
+  "needs_auth",
+  "request_failed",
+  "no_response",
+  "connection_lost",
+  "cancelled",
+  "unknown",
+]);
+export type OrchestrationV2ProviderMcpFailureReason =
+  typeof OrchestrationV2ProviderMcpFailureReason.Type;
+
+/** MCP servers as the provider reports them for one session. */
+export const OrchestrationV2ProviderMcpStatus = Schema.Struct({
+  /** The t3-code server; absent until the provider reports it, or when the session has none. */
+  t3: Schema.optional(
+    Schema.Struct({
+      outcome: OrchestrationV2ProviderMcpOutcome,
+      reason: Schema.optional(OrchestrationV2ProviderMcpFailureReason),
+    }),
+  ),
+  userServerCount: NonNegativeInt,
+  /** The user's own server names, for the thread notice. Telemetry sends counts only. */
+  failedUserServers: Schema.Array(Schema.String),
+});
+export type OrchestrationV2ProviderMcpStatus = typeof OrchestrationV2ProviderMcpStatus.Type;
+
+export function providerMcpStatusEqual(
+  left: OrchestrationV2ProviderMcpStatus | undefined,
+  right: OrchestrationV2ProviderMcpStatus | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return (
+    left.t3?.outcome === right.t3?.outcome &&
+    left.t3?.reason === right.t3?.reason &&
+    left.userServerCount === right.userServerCount &&
+    left.failedUserServers.length === right.failedUserServers.length &&
+    left.failedUserServers.every((name, index) => right.failedUserServers[index] === name)
+  );
+}
+
 export const OrchestrationV2ProviderSession = Schema.Struct({
   id: ProviderSessionId,
   driver: ProviderDriverKind,
@@ -1134,6 +1198,7 @@ export const OrchestrationV2ProviderSession = Schema.Struct({
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
   lastError: Schema.NullOr(Schema.String),
+  mcp: Schema.optional(OrchestrationV2ProviderMcpStatus),
 });
 export type OrchestrationV2ProviderSession = typeof OrchestrationV2ProviderSession.Type;
 
@@ -1510,7 +1575,41 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       otherPullRequests: Schema.optional(Schema.Array(MonitorPullRequestStamp)),
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
+    // Cue task-agent runs that finished for tasks created in this thread.
+    Schema.Struct({
+      kind: Schema.Literal("task_agent_run"),
+      tasks: Schema.Array(
+        Schema.Struct({
+          id: TrimmedNonEmptyString,
+          title: Schema.String,
+          /** The task's status when the notification was recorded. */
+          status: Schema.optional(Schema.String),
+        }),
+      ),
+      /** The run's own thread, when the notification reports one run. */
+      childThreadId: Schema.optional(ThreadId),
+    }),
     Schema.Struct({ kind: Schema.Literal("system") }),
+    // A change to an agent's memory, shown to the user. The model learns memory changes from
+    // its turn context, so these are not repeated to it as notifications.
+    Schema.Struct({ kind: Schema.Literal("memory") }),
+    // A bot the person addressed with `@` from this thread: their message, a question the bot
+    // asks in its own chat, and its reply. Recording these starts no turn here.
+    Schema.Struct({
+      kind: Schema.Literal("bot_mention"),
+      agentId: TrimmedNonEmptyString,
+      name: TrimmedNonEmptyString,
+      botThreadId: ThreadId,
+      step: Schema.Literals(["sent", "request", "reply"]),
+      actions: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            label: TrimmedNonEmptyString,
+            reply: TrimmedNonEmptyString,
+          }),
+        ),
+      ),
+    }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),
@@ -1751,6 +1850,8 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   code: Schema.NullOr(OrchestrationV2ProviderFailureCode),
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Technical text for a Details disclosure. `message` is what the user reads. */
+  detail: Schema.optional(OrchestrationV2ProviderFailureMessage),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
@@ -2420,6 +2521,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
   title: Schema.String,
+  sidebarHidden: Schema.optional(Schema.Boolean),
+  linkedProjectIds: Schema.optional(Schema.Array(ProjectId)),
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
@@ -3338,6 +3441,7 @@ export const OrchestrationV2Command = Schema.Union([
     interactionMode: ProviderInteractionMode,
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+    sidebarHidden: Schema.optional(Schema.Boolean),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
@@ -3503,6 +3607,22 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
+    /** Projects to add to the thread's linked projects; its own project is skipped. */
+    linkProjectIds: Schema.optional(Schema.Array(ProjectId)),
+    /** Projects to remove from the thread's linked projects. */
+    unlinkProjectIds: Schema.optional(Schema.Array(ProjectId)),
+  }),
+  /**
+   * Moves an idle thread without a worktree to another project of this environment. Clears what
+   * belonged to the old project: branch, project and pull request links, and provider sessions
+   * started in its directory. The timeline notes the move, and the agent hears of it next turn.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.project.move"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    projectId: ProjectId,
+    title: Schema.optional(TrimmedNonEmptyString),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),
@@ -3940,6 +4060,17 @@ const OrchestrationV2InternalCommand = Schema.Union([
     ),
   }),
   /**
+   * Records a notification in the thread's timeline without a message or a run, so no
+   * provider turn starts. The agent is told on its next turn. The command id names the
+   * timeline item, so a retry records it once.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.notification.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    notification: OrchestrationV2Notification,
+  }),
+  /**
    * Records a delegated task that runs in a linked environment: the task, its
    * node and its turn item on the parent, as `delegated_task.request` does,
    * without a child thread here. `remoteChild` is the thread already launched
@@ -4065,6 +4196,24 @@ const OrchestrationV2InternalCommand = Schema.Union([
     preview: AgentFeedbackPreview,
     conversationTrace: Schema.optionalKey(AgentFeedbackTrace),
     feedbackStatus: AgentFeedbackRequestStatus,
+  }),
+  /**
+   * Detaches the thread's provider sessions before the provider idle timeout, so a per-thread
+   * provider process stops now. Unlike a settle it leaves the thread itself as it is: lifecycle,
+   * pins, pull request watches and usage-limit recovery. Rejected while the thread has active,
+   * queued or blocked work, including background work. The next turn attaches a session again.
+   *
+   * Without `providerSessionId` it only asks each attached session's provider whether it still
+   * holds background work for the thread. A session that holds none comes back with its id, and
+   * that command detaches it. A session that still holds work is left to the provider idle
+   * timeout, which waits for that work.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.provider-sessions.release-idle"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    reason: TrimmedNonEmptyString,
+    providerSessionId: Schema.optional(ProviderSessionId),
   }),
   /**
    * Records or updates a link an agent asked the user to make. Internal so no
@@ -4244,6 +4393,11 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
    * `getOlderSettledThreads`. Send only to servers that advertise `shellOlderSettled`.
    */
   omitOlderSettled: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With `omitOlderSettled`, snapshots also leave out idle task-agent (`sidebarHidden`) threads;
+   * read one with `getThreadFamily`. Servers that predate it ignore it and keep them.
+   */
+  omitIdleHidden: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
 

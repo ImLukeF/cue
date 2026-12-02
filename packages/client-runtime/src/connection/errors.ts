@@ -55,7 +55,7 @@ export function environmentMismatchError(input: {
     reason: "configuration",
     ...translatableDetail(
       msg(
-        "This address now runs a different T3 Code install ({actual}, not {expected}). Remove this connection and add it again.",
+        "This address now runs a different Cue install ({actual}, not {expected}). Remove this connection and add it again.",
         { actual: input.actual, expected: input.expected },
       ),
     ),
@@ -118,8 +118,18 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         hop: "relay",
         ...(error.reason === "environment_link_not_found" ? { failureCause: "not_linked" } : {}),
       });
+    case "RelayEnvironmentKeyMismatchError":
+      return new ConnectionBlockedError({
+        reason: "authentication",
+        detail,
+        i18nMessage,
+        traceId,
+        hop: "server",
+        failureCause: "key_mismatch",
+      });
     case "RelayEnvironmentLinkProofInvalidError":
     case "RelayEnvironmentLinkLimitExceededError":
+    case "RelayWebPushSubscriptionConflictError":
       return new ConnectionBlockedError({
         reason: "permission",
         detail,
@@ -137,6 +147,18 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         failureCause: "timeout",
       });
     case "RelayEnvironmentEndpointUnavailableError": {
+      // The host answered, but its signature or its clock did not check out. Both
+      // can heal on the host (it re-links itself), so keep retrying.
+      if (error.proofFailure !== undefined) {
+        return new ConnectionTransientError({
+          reason: "endpoint-unavailable",
+          detail,
+          traceId,
+          hop: "server",
+          via: "relay",
+          failureCause: error.proofFailure,
+        });
+      }
       const endpointFailure =
         error.endpointFailure ??
         (error.reason === "endpoint_response_invalid" ? "invalid_response" : undefined);
@@ -240,7 +262,11 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentAuthInvalidError":
       return new ConnectionBlockedError({
         reason: "authentication",
-        ...translatableDetail(msg("The environment credential is invalid.")),
+        ...translatableDetail(
+          msg(
+            "this device's access to it was removed or has expired. Pair this device again in Settings, Connections",
+          ),
+        ),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -250,7 +276,9 @@ export function mapRemoteEnvironmentError(
       return new ConnectionBlockedError({
         reason: "permission",
         ...translatableDetail(
-          msg("The environment credential does not grant the required access."),
+          msg(
+            "this device can only view it. Pair it again with full access in Settings, Connections",
+          ),
         ),
         traceId: error.traceId,
         hop: "server",
@@ -259,7 +287,9 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentRequestInvalidError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("The environment rejected the authentication request.")),
+        ...translatableDetail(
+          msg("it refused this device's sign-in. Pair this device again in Settings, Connections"),
+        ),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -267,7 +297,11 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentResourceNotFoundError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("The environment endpoint could not be found.")),
+        ...translatableDetail(
+          msg(
+            "nothing is answering at that address. Check the address, and that Cue is running there",
+          ),
+        ),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -298,7 +332,9 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        ...translatableDetail(msg("The environment could not authorize the connection.")),
+        ...translatableDetail(
+          msg("it had a problem checking this device's access. Try again in a moment"),
+        ),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -327,7 +363,10 @@ export function mapRemoteDpopEnvironmentError(
     return new ConnectionBlockedError({
       reason: "authentication",
       ...translatableDetail(
-        ...dpopFailureText(msg("The environment credential is invalid."), error.dpopFailureReason),
+        ...dpopFailureText(
+          msg("That computer didn't accept this device's sign-in."),
+          error.dpopFailureReason,
+        ),
       ),
       traceId: error.traceId,
       hop: "server",

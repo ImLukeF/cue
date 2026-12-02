@@ -44,7 +44,6 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,
   ChevronRightIcon,
-  CircleStopIcon,
   ArrowRightLeftIcon,
   ArrowRightIcon,
   EraserIcon,
@@ -67,6 +66,7 @@ import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { RunInterruptResultDivider } from "./RunInterruptResultDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { T3Wordmark } from "../T3Wordmark";
@@ -87,14 +87,7 @@ export function V2LifecycleRow(props: {
   const { item } = props;
   const gt = useGT();
   if (item.type === "run_interrupt_result") {
-    return (
-      <TimelineSystemDivider
-        label={gt("Run interrupted")}
-        detail={item.message}
-        icon={CircleStopIcon}
-        wrapDetail
-      />
-    );
+    return <RunInterruptResultDivider item={item} environmentId={props.environmentId} />;
   }
   if (item.type === "handoff") {
     return (

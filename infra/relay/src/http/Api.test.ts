@@ -185,7 +185,7 @@ describe("managed endpoint provisioning errors", () => {
       });
       const error = yield* decodeLinkUnavailableError(body);
       expect(relayProtectedErrorMessage(error)).toBe(
-        "Relay cannot provision the managed endpoint (managed_endpoint_provisioning_failed). Failed stage: ensure-tunnel.",
+        "Cue Connect couldn't set up access for this computer right now (failed at ensure-tunnel). Try again in a few minutes.",
       );
     }).pipe(Effect.scoped);
   });
@@ -638,6 +638,21 @@ describe("relay managed tunnel recovery", () => {
         }),
       );
       expect(wrongAction).toMatchObject({ _tag: "Unauthorized" });
+
+      const otherKey = NodeCrypto.generateKeyPairSync("ed25519", {
+        publicKeyEncoding: { format: "pem", type: "spki" },
+        privateKeyEncoding: { format: "pem", type: "pkcs8" },
+      });
+      const staleKey = yield* Effect.flip(
+        verifyEnvironmentTunnelRecoveryProof({
+          ...request,
+          environmentPublicKey: otherKey.publicKey,
+        }),
+      );
+      expect(staleKey).toMatchObject({
+        _tag: "RelayEnvironmentKeyMismatchError",
+        code: "environment_key_mismatch",
+      });
     }).pipe(
       Effect.provideService(RelayConfiguration.RelayConfiguration, relaySettings),
       Effect.provide(NodeCryptoLayer.layerSignature),

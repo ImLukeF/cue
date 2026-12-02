@@ -46,6 +46,10 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { handoffBudget } from "@t3tools/provider-core/server/handoffBudget";
+import {
+  USER_INSTRUCTIONS_HEADING,
+  setUserInstructions,
+} from "@t3tools/provider-core/server/userInstructions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { toolOutputImages, compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
@@ -658,6 +662,7 @@ const startTurn = Effect.fnUntraced(function* (
   runOrdinal = 1,
   threadId = THREAD_ID,
   continuation = false,
+  turnInstructions?: string,
 ) {
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
@@ -679,6 +684,7 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy,
+    ...(turnInstructions === undefined ? {} : { turnInstructions }),
   });
 });
 
@@ -5231,7 +5237,7 @@ describe("PiAdapterV2", () => {
       const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
       assert.deepEqual(
         terminal.type === "turn.terminal"
-          ? { status: terminal.status, failure: terminal.failure?.message }
+          ? { status: terminal.status, failure: terminal.failure?.detail }
           : null,
         { status, failure: status === "failed" ? error : undefined },
       );
@@ -6410,6 +6416,138 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("hands a running session the user's instructions as they are at each turn", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const fake = yield* makeFakePi;
+      // No MCP session: the instructions must still reach Pi.
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const path = fake.lastSpawn().env.T3_PI_USER_INSTRUCTIONS_PATH;
+      if (typeof path !== "string") return assert.fail("expected a plain instructions path");
+      assert.isUndefined(fake.lastSpawn().env.T3_MCP_URL);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const promptWith = Effect.fnUntraced(function* (instructions: string, runOrdinal: number) {
+        setUserInstructions(instructions);
+        yield* startTurn(runtime, providerThread, "default", [], "Hello", undefined, runOrdinal);
+        yield* fake.takeRequest("prompt");
+        const written = yield* fileSystem.readFileString(path);
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+        return written;
+      });
+
+      // Changed after the process started, then cleared.
+      assert.equal(
+        yield* promptWith("Be brief.", 1),
+        `# ${USER_INSTRUCTIONS_HEADING}\n\nBe brief.`,
+      );
+      assert.equal(yield* promptWith("", 2), "");
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => setUserInstructions(""))),
+      Effect.scoped,
+      Effect.provide(layerTest),
+    ),
+  );
+
+  it.effect(
+    "isolates per-turn instructions per Pi session, keeps prompt text clean, and clears on the next turn",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const fakeA = yield* makeFakePi;
+        const fakeB = yield* makeFakePi;
+        const threadA = ThreadId.make("thread:fixture:pi:a");
+        const threadB = ThreadId.make("thread:fixture:pi:b");
+        const sessionA = yield* openRuntime(
+          fakeA,
+          "default",
+          threadA,
+          ProviderSessionId.make("session:fixture:pi:a"),
+        );
+        const sessionB = yield* openRuntime(
+          fakeB,
+          "default",
+          threadB,
+          ProviderSessionId.make("session:fixture:pi:b"),
+        );
+        const pathA = fakeA.lastSpawn().env.T3_PI_TURN_INSTRUCTIONS_PATH;
+        const pathB = fakeB.lastSpawn().env.T3_PI_TURN_INSTRUCTIONS_PATH;
+        if (typeof pathA !== "string" || typeof pathB !== "string") {
+          return assert.fail("expected per-session turn instructions paths");
+        }
+        assert.notEqual(pathA, pathB);
+
+        const providerThreadA = yield* sessionA.runtime.ensureThread({
+          threadId: threadA,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const providerThreadB = yield* sessionB.runtime.ensureThread({
+          threadId: threadB,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const note =
+          "[Cue onboarding note: this is not the user's first conversation. Do not make the onboarding offer; just answer the message.]";
+
+        yield* startTurn(
+          sessionA.runtime,
+          providerThreadA,
+          "default",
+          [],
+          "Can you continue from here?",
+          undefined,
+          1,
+          threadA,
+          false,
+          note,
+        );
+        const promptA1 = yield* fakeA.takeRequest("prompt");
+        assert.equal(promptA1["message"], "Can you continue from here?");
+        assert.equal(yield* fileSystem.readFileString(pathA), note);
+
+        yield* startTurn(
+          sessionB.runtime,
+          providerThreadB,
+          "default",
+          [],
+          "Other session prompt",
+          undefined,
+          1,
+          threadB,
+          false,
+        );
+        const promptB1 = yield* fakeB.takeRequest("prompt");
+        assert.equal(promptB1["message"], "Other session prompt");
+        assert.isFalse(yield* fileSystem.exists(pathB));
+        assert.equal(yield* fileSystem.readFileString(pathA), note);
+
+        yield* fakeA.emit({ type: "agent_start" });
+        yield* fakeA.emit({ type: "agent_settled" });
+        yield* sessionA.takeEvent((event) => event.type === "turn.terminal");
+
+        yield* startTurn(
+          sessionA.runtime,
+          providerThreadA,
+          "default",
+          [],
+          "Second turn",
+          undefined,
+          2,
+          threadA,
+          false,
+        );
+        const promptA2 = yield* fakeA.takeRequest("prompt");
+        assert.equal(promptA2["message"], "Second turn");
+        assert.isFalse(yield* fileSystem.exists(pathA));
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("shows compaction progress and completes the same activity row", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -6644,7 +6782,7 @@ describe("PiAdapterV2", () => {
           failedRetry.type === "turn_item.updated" &&
           failedRetry.turnItem.type === "error" &&
           failedRetry.turnItem.id === firstRetry.turnItem.id &&
-          failedRetry.turnItem.title === "Provider error" &&
+          failedRetry.turnItem.title === "Pi stopped with an error" &&
           failedRetry.turnItem.failure.retryable === false &&
           failedRetry.turnItem.retry?.attempt === 3 &&
           failedRetry.turnItem.retry.maxAttempts === 3,
@@ -6723,7 +6861,7 @@ describe("PiAdapterV2", () => {
       assert.isTrue(
         terminal.type === "turn.terminal" &&
           terminal.status === "failed" &&
-          terminal.failure.message === "socket timed out" &&
+          terminal.failure.detail === "socket timed out" &&
           terminal.retry?.attempt === 5 &&
           terminal.retry.maxAttempts === 5,
       );
@@ -7146,7 +7284,7 @@ describe("PiAdapterV2", () => {
           assert.isTrue(
             failed.type === "turn.terminal" &&
               failed.status === "failed" &&
-              failed.failure.message === error,
+              failed.failure.detail === error,
           );
           return;
         }

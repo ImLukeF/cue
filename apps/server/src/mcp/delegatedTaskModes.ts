@@ -50,7 +50,7 @@ export function resolveRuntimeMode(
     return Effect.fail(
       new OrchestratorMcpFailure({
         code: "runtime_mode_escalation_denied",
-        message: `Child runtime mode ${resolved} is broader than parent mode ${parentMode}.`,
+        message: `This chat can't start work with more permissions than it has (${parentMode}, the helper asked for ${resolved}). Raise this chat's permissions, or start it yourself.`,
       }),
     );
   }
@@ -84,7 +84,7 @@ export function resolveInteractionMode(
     ? Effect.fail(
         new OrchestratorMcpFailure({
           code: "interaction_mode_escalation_denied",
-          message: `Child interaction mode ${resolved} is broader than parent mode ${parentMode}.`,
+          message: `This chat can't start work in a broader mode than its own (${parentMode}, the helper asked for ${resolved}). Change this chat's mode, or start it yourself.`,
         }),
       )
     : Effect.succeed(resolved);

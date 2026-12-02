@@ -9,7 +9,8 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@t3tools/contracts";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { resolveProviderSignInCommand } from "@t3tools/shared/providerSignIn";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -40,8 +41,12 @@ import {
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
-import { MOBILE_APP_URL } from "../../branding";
+import { APP_BASE_NAME, MOBILE_APP_URL } from "../../branding";
+import { isProductFeatureShown } from "../../product/productFlags";
+import {
+  useWelcomePageViewed,
+  useWelcomeTelemetry,
+} from "../../onboardingSurface/welcomeTelemetry";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -62,10 +67,7 @@ import {
   type OnboardingProjectGroup,
   splitOnboardingProjectPath,
 } from "../../onboarding/projectImport.logic";
-import {
-  resolveOnboardingProviderInstallCommand,
-  resolveOnboardingProviderLoginCommand,
-} from "../../onboarding/providerReadiness.logic";
+import { resolveOnboardingProviderInstallCommand } from "../../onboarding/providerReadiness.logic";
 import {
   cliTerminalStep,
   codexCardProvider,
@@ -86,6 +88,7 @@ import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { managedTelemetryOffMessage, useManagedPolicy } from "../../state/managedPolicy";
+import { useTelemetryPreference } from "../settings/UsageDataSetting";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -102,7 +105,7 @@ import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { CodexSetupSection } from "../settings/CodexSetupSection";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
+import { SetupTerminal } from "./SetupTerminal";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ACPRegistryIcon } from "../Icons";
 import { Button } from "../ui/button";
@@ -138,7 +141,11 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt("this computer");
-  const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
+  const readyCount = useWelcomeAgents(environmentId).readyCount;
+  const agentReady = readyCount > 0;
+  // Cue: the onboarding funnel's events (flow "welcome").
+  useWelcomePageViewed(environmentId);
+  const welcomeTelemetry = useWelcomeTelemetry(environmentId);
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
@@ -197,6 +204,7 @@ export function WelcomePage({
     holdPageRef.current = true;
     const completion = completeOnboarding()
       .then(async () => {
+        welcomeTelemetry.completed(projectRef !== undefined, importedThreadCount);
         if (completionErrorToastIdRef.current !== null) {
           toastManager.close(completionErrorToastIdRef.current);
           completionErrorToastIdRef.current = null;
@@ -258,6 +266,7 @@ export function WelcomePage({
   const selected = projectImport.canWrite ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
+    welcomeTelemetry.started(readyCount);
     keepChoicesRef.current = scans.some((scan) => scan.data === null);
     if (selected.length === 0) {
       projectImport.finishAfterImport();
@@ -279,8 +288,20 @@ export function WelcomePage({
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
+            <div className="mb-4 flex items-center justify-between">
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                disabled={isImporting}
+                onClick={() => void onDone()}
+              >
+                <T>← Back</T>
+              </Button>
+            </div>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              <T>Welcome to T3 Code</T>
+              <T>
+                Welcome to <Var>{APP_BASE_NAME}</Var>
+              </T>
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               <T>
@@ -303,7 +324,9 @@ export function WelcomePage({
                 projectImport={projectImport}
                 isImporting={isImporting}
               />
-              {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+              {showPhone && isProductFeatureShown("mobileApp") ? (
+                <PhoneSection environmentId={environmentId} />
+              ) : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {agentReady ? (
@@ -344,13 +367,32 @@ export function WelcomePage({
 }
 
 function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const messages = useMessages();
-  const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
+  const [preference] = useTelemetryPreference(environmentId);
+  const telemetryOff =
+    managedTelemetryOffMessage(useManagedPolicy(environmentId), messages) ??
+    (preference?.lockedBy === "policy"
+      ? gt("Your organization turned off anonymous usage data.")
+      : preference?.lockedBy === "environment"
+        ? gt(
+            "Anonymous usage data is turned off by the CUE_TELEMETRY_ENABLED environment variable.",
+          )
+        : preference?.enabled === false
+          ? gt("Anonymous usage data is off.")
+          : undefined);
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (
         <T>
-          T3 Code collects anonymous usage data to improve the app. To opt out, see the{" "}
+          Cue collects anonymous usage data to improve the app. You can turn it off in{" "}
+          <Link
+            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+            to="/settings/about"
+          >
+            Settings
+          </Link>
+          . See the{" "}
           <a
             className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
             href={PRIVACY_POLICY_URL}
@@ -467,6 +509,7 @@ function AgentsSection({
   const [addingProvider, setAddingProvider] = useState(false);
   const [codexSetupId, setCodexSetupId] = useState<ProviderInstanceId | null>(null);
   const [cliTerminalFor, setCliTerminalFor] = useState<ProviderInstanceId | null>(null);
+  const welcomeTelemetry = useWelcomeTelemetry(environmentId);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -512,17 +555,18 @@ function AgentsSection({
       !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
     )
       return;
+    welcomeTelemetry.terminalOpened(provider);
     setTerminalSession({
       environmentId,
       driver: provider.driver,
       providerInstanceId: provider.instanceId,
       cwd: serverConfig.cwd,
       command: provider.installed
-        ? resolveOnboardingProviderLoginCommand(
+        ? (resolveProviderSignInCommand(
             provider,
             serverConfig.settings,
             serverConfig.environment.platform.os,
-          )
+          ) ?? provider.driver)
         : resolveOnboardingProviderInstallCommand(
             provider.driver,
             serverConfig.environment.platform.os,
@@ -749,7 +793,12 @@ function AgentsSection({
           }
           onClose={() => {
             setTerminalSession(null);
-            void refreshProviders({ environmentId, input: {} });
+            void refreshProviders({ environmentId, input: {} }).then((refreshed) =>
+              welcomeTelemetry.terminalClosed(
+                terminalSession.providerInstanceId,
+                refreshed._tag === "Success" ? refreshed.value.providers : undefined,
+              ),
+            );
           }}
         />
       ) : null}
@@ -989,7 +1038,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
             <SmartphoneIcon className="size-4" />
           </RowIcon>
           <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            <T>Use T3 Code on your phone</T>
+            <T>Use Cue on your phone</T>
           </span>
           <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
             {open ? gt("Hide") : gt("Set up")}
@@ -1015,7 +1064,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
                 size={124}
                 level="M"
                 marginSize={2}
-                title={gt("T3 Code app for iPhone and Android")}
+                title={gt("Cue app for iPhone and Android")}
               />
             </div>
           </div>
@@ -1065,7 +1114,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   if (isSignedIn && link === null && linkState.isPending) {
     return (
       <p className="text-sm text-muted-foreground">
-        <T>Checking T3 Connect…</T>
+        <T>Checking Cue Connect…</T>
       </p>
     );
   }
@@ -1073,9 +1122,9 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     return (
       <>
         <p className="text-sm text-foreground">
-          <T>Could not check T3 Connect.</T>
+          <T>Could not check Cue Connect.</T>
         </p>
-        {settingsLink(gt("Check T3 Connect"))}
+        {settingsLink(gt("Check Cue Connect"))}
       </>
     );
   }
@@ -1090,7 +1139,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   if (isSignedIn && shared && reachability === undefined) {
     return (
       <p className="text-sm text-foreground">
-        <T>T3 Connect is on for this computer. Sign in to the app with the same account.</T>
+        <T>Cue Connect is on for this computer. Sign in to the app with the same account.</T>
       </p>
     );
   }
@@ -1100,17 +1149,17 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
       <>
         <p className="text-sm text-foreground">
           {shared
-            ? gt("T3 Connect is on, but the app cannot reach this computer.")
+            ? gt("Cue Connect is on, but the app cannot reach this computer.")
             : gt("Signed in. Share this computer so the app can reach it.")}
         </p>
-        {settingsLink(shared ? gt("Check T3 Connect") : gt("Set up T3 Connect"))}
+        {settingsLink(shared ? gt("Check Cue Connect") : gt("Set up Cue Connect"))}
       </>
     );
   }
   return (
     <>
       <p className="text-sm text-foreground">
-        <T>Sign in to T3 Connect here, then in the app with the same account.</T>
+        <T>Sign in to Cue Connect here, then in the app with the same account.</T>
       </p>
       {loadFailed ? (
         <Button variant="outline" size="xs" onClick={retryClerkLoad}>
@@ -1118,7 +1167,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
         </Button>
       ) : (
         <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
-          <T>Sign in to T3 Connect</T>
+          <T>Sign in to Cue Connect</T>
         </Button>
       )}
     </>
@@ -1150,10 +1199,20 @@ function OnboardingCodexSetup({
   const config =
     instance.config !== null && typeof instance.config === "object" ? instance.config : {};
   const mode = readCodexSetupMode(config);
-  const changeMode = (setupMode: "managed" | "existing") => {
-    // "Use existing CLI" also opens a terminal to install or sign in to the CLI.
-    onUseCliChange(setupMode === "existing");
-    const unchanged = mode === setupMode && provider.enabled;
+  const welcomeTelemetry = useWelcomeTelemetry(environmentId);
+  const changeMode = (
+    setupMode: "managed" | "existing",
+    options?: { readonly restore?: boolean },
+  ) => {
+    const restoring = options?.restore === true;
+    if (!restoring) {
+      welcomeTelemetry.codexModeChosen(setupMode);
+      // "Use existing CLI" also opens a terminal to install or sign in to the CLI.
+      onUseCliChange(setupMode === "existing");
+    } else {
+      onUseCliChange(false);
+    }
+    const unchanged = !restoring && mode === setupMode && provider.enabled;
     if (unchanged || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     // One-instance upsert keeps a provider another client added in the meantime.
     void persistProviderInstance({
@@ -1298,11 +1357,6 @@ function AgentInstallTerminal({
   const { command, cwd, driver, environmentId, keybindings, providerInstanceId } = session;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const gt = useGT();
-  const [advancedTypography] = useLocalStorage(
-    TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
   const openTerminal = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
   const writeTerminal = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
   const closeTerminal = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
@@ -1310,7 +1364,6 @@ function AgentInstallTerminal({
   const setupGenerationRef = useRef(0);
   const activeSetupGenerationRef = useRef<number | null>(null);
   const [terminalId] = useState(() => `onboarding-${driver}-${randomUUID()}`);
-  const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
   const [setupAttempt, setSetupAttempt] = useState(0);
   const [setupState, setSetupState] = useState<
     "preparing" | "ready" | "openFailed" | "writeFailed"
@@ -1404,31 +1457,39 @@ function AgentInstallTerminal({
   ]);
 
   return (
-    <div
-      data-thread-terminal-drawer
-      className="mt-4 overflow-hidden rounded-lg border border-border/70 bg-background text-foreground"
-    >
-      <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
-        <span className="text-2xs font-medium text-muted-foreground">
-          {!canOperateTerminal ? (
-            gt("This connection cannot control terminals.")
-          ) : setupState === "writeFailed" ? (
-            <T>
-              Run{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                <Var>{command}</Var>
-              </code>{" "}
-              in this terminal.
-            </T>
-          ) : setupState === "ready" ? (
-            gt("Review the command, then press Enter to run it.")
-          ) : setupState === "openFailed" ? (
-            gt("Could not open the setup terminal.")
-          ) : (
-            gt("Preparing command...")
-          )}
-        </span>
-        <div className="flex items-center gap-1">
+    <SetupTerminal
+      session={{
+        environmentId,
+        threadId: AGENT_ONBOARDING_THREAD_ID,
+        terminalId,
+        cwd,
+        providerInstanceId,
+        label: gt("Install {agent}", { agent: driver }),
+        keybindings,
+      }}
+      showTerminal={terminalReady}
+      onSessionExited={onClose}
+      status={
+        !canOperateTerminal ? (
+          gt("This connection cannot control terminals.")
+        ) : setupState === "writeFailed" ? (
+          <T>
+            Run{" "}
+            <code className="rounded bg-muted px-1 font-mono">
+              <Var>{command}</Var>
+            </code>{" "}
+            in this terminal.
+          </T>
+        ) : setupState === "ready" ? (
+          gt("Review the command, then press Enter to run it.")
+        ) : setupState === "openFailed" ? (
+          gt("Could not open the setup terminal.")
+        ) : (
+          gt("Preparing command...")
+        )
+      }
+      actions={
+        <>
           {setupState === "openFailed" ? (
             <Button
               size="xs"
@@ -1446,26 +1507,9 @@ function AgentInstallTerminal({
           <Button size="xs" variant="ghost-muted" onClick={onClose}>
             <T>Close</T>
           </Button>
-        </div>
-      </div>
-      <div className="h-64">
-        {terminalReady ? (
-          <TerminalViewport
-            threadRef={threadRef}
-            threadId={AGENT_ONBOARDING_THREAD_ID}
-            terminalId={terminalId}
-            terminalLabel={gt("Install {agent}", { agent: driver })}
-            cwd={cwd}
-            providerInstanceId={providerInstanceId}
-            advancedTypography={advancedTypography}
-            onSessionExited={onClose}
-            autoFocus
-            visible
-            keybindings={keybindings}
-          />
-        ) : null}
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }
 

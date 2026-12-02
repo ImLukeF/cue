@@ -15,6 +15,8 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   size?: "sm" | "xs";
   /** Close the portaled popup when its trigger hides. */
   hidden?: boolean;
+  /** Replaces the trigger's look, for a footer that styles its controls its own way. */
+  triggerClassName?: string;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
@@ -34,7 +36,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
           <ComposerControl
             ref={triggerRef}
             size={size}
-            className="shrink-0"
+            className={props.triggerClassName ?? "shrink-0"}
             aria-label={gt("More composer controls")}
             data-composer-shortcut={props.showPermissions ? "composer.mode" : undefined}
           />

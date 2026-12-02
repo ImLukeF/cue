@@ -41,9 +41,13 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { ProductChatHeaderAccessory } from "~/product/ProductSlots";
+import { showsCueComposerContextRow } from "~/composerContextRow/composerContextRowSurface";
+import { ThreadHeaderProjects } from "~/composerContextRow/ThreadHeaderProjects";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -195,7 +199,7 @@ export const ChatHeader = memo(function ChatHeader({
         toastManager.add({
           type: "error",
           title: gt("Failed to rename thread"),
-          description: error instanceof Error ? error.message : gt("An error occurred."),
+          description: errorToastDescription(error),
         });
       }
     });
@@ -251,10 +255,13 @@ export const ChatHeader = memo(function ChatHeader({
     }
   };
   return (
+    // A product accessory can hide this content (a bot chat has no header).
+    // The bar around it then floats over the chat (`ChatView`): it stays the
+    // window drag region and holds the panel controls.
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3 has-[[data-chat-header-hidden]]:hidden",
         rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
@@ -263,7 +270,13 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {showsCueComposerContextRow() ? (
+          <ThreadHeaderProjects
+            environmentId={activeThreadEnvironmentId}
+            threadId={activeThreadId}
+          />
+        ) : null}
+        {activeProject && !showsCueComposerContextRow() ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <SharedTooltipTrigger
@@ -390,6 +403,12 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {isServerThread ? (
+            <ProductChatHeaderAccessory
+              environmentId={activeThreadEnvironmentId}
+              threadId={activeThreadId}
+            />
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
               render={<Badge variant="info" size="sm" />}

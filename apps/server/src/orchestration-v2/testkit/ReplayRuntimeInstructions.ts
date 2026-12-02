@@ -1,11 +1,13 @@
 import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
 
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { CUE_PRODUCT_NAME } from "@t3tools/shared/cueIdentity";
 
 export function materializeReplayTranscriptRuntimeInstructions(
   transcript: ProviderReplayTranscript,
   runtime: { readonly driver: ProviderDriverKind; readonly model: string },
 ): ProviderReplayTranscript {
+  if (runtime.driver === "muse") return rebrandMuseRuntimeInstructions(transcript);
   const harness =
     runtime.driver === "cursor"
       ? "Cursor"
@@ -299,10 +301,15 @@ export function materializeReplayTranscriptRuntimeInstructions(
           };
           return entry;
         }
-        const lastText = promptPartText(prompt.at(-1));
+        const recordedText = promptPartText(prompt.at(-1));
+        // Cue: recordings carry upstream's product name in their notes.
+        const lastText =
+          recordedText?.startsWith("<runtime_info>") === true
+            ? recordedText.replaceAll("T3 Code", CUE_PRODUCT_NAME)
+            : recordedText;
         const expected = notesFor(promptSessionId);
         // A recording that switched models mid-thread already carries the
-        // instructions for the model each prompt ran on.
+        // instructions for the model each prompt ran on, in upstream's product name.
         const recordedNotes =
           lastText === expected || lastText?.startsWith("<runtime_info>") === true
             ? lastText
@@ -316,7 +323,23 @@ export function materializeReplayTranscriptRuntimeInstructions(
           compact: false,
           compactionsAtSend: compactionCounts.get(promptSessionId) ?? 0,
         };
-        if (!resend) return entry;
+        if (!resend) {
+          return lastText === recordedText
+            ? entry
+            : {
+                ...entry,
+                frame: {
+                  ...frame,
+                  params: {
+                    ...frame.params,
+                    prompt: [
+                      ...prompt.slice(0, -1),
+                      { ...(prompt.at(-1) as Record<string, unknown>), text: lastText },
+                    ],
+                  },
+                },
+              };
+        }
         return {
           ...entry,
           frame: {
@@ -326,6 +349,56 @@ export function materializeReplayTranscriptRuntimeInstructions(
         };
       }
       return entry;
+    }),
+  };
+}
+
+/**
+ * Upstream recorded the Muse fixtures with its own product name in each turn's
+ * runtime instructions; Cue's instructions name Cue.
+ */
+function rebrandMuseRuntimeInstructions(
+  transcript: ProviderReplayTranscript,
+): ProviderReplayTranscript {
+  return {
+    ...transcript,
+    entries: transcript.entries.map((entry) => {
+      if (entry.type !== "expect_outbound") return entry;
+      const frame = entry.frame;
+      if (
+        typeof frame !== "object" ||
+        frame === null ||
+        !("method" in frame) ||
+        frame.method !== "turn/start" ||
+        !("params" in frame) ||
+        typeof frame.params !== "object" ||
+        frame.params === null ||
+        !("input" in frame.params) ||
+        !Array.isArray(frame.params.input)
+      ) {
+        return entry;
+      }
+      const input: ReadonlyArray<unknown> = frame.params.input;
+      return {
+        ...entry,
+        frame: {
+          ...frame,
+          params: {
+            ...frame.params,
+            input: input.map((part) =>
+              typeof part === "object" &&
+              part !== null &&
+              "type" in part &&
+              part.type === "text" &&
+              "text" in part &&
+              typeof part.text === "string" &&
+              part.text.startsWith("<runtime_info>")
+                ? { ...part, text: part.text.replaceAll("T3 Code", CUE_PRODUCT_NAME) }
+                : part,
+            ),
+          },
+        },
+      };
     }),
   };
 }

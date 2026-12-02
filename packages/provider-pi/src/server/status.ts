@@ -44,6 +44,7 @@ import {
   providerProbeEnvironment,
   spawnAndCollect,
   type ServerProviderDraft,
+  VERSION_PROBE_TIMEOUT_MS,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
@@ -63,7 +64,6 @@ const PI_PRESENTATION = {
   reportsContextWindow: true,
 } as const;
 
-const VERSION_PROBE_TIMEOUT_MS = 10_000;
 const PI_RPC_DISCOVERY_TIMEOUT_MS = 30_000;
 const PI_TEXT_GENERATION_DISCOVERY_TIMEOUT_MS = 5_000;
 
@@ -413,7 +413,7 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Pi is disabled in T3 Code settings.",
+        message: "Pi is disabled in Cue settings.",
       },
     });
   }
@@ -422,6 +422,7 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
     enabled: true,
     checkedAt,
     models,
+    statusPending: true,
     probe: {
       installed: true,
       version: null,
@@ -452,7 +453,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Pi is disabled in T3 Code settings.",
+        message: "Pi is disabled in Cue settings.",
       },
     });
   }
@@ -479,8 +480,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: "error",
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
-          ? "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`."
-          : "Failed to execute Pi CLI health check.",
+          ? "Pi isn't installed on this computer, or Cue can't find it. Install it with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`, or set its path in Settings."
+          : "Pi is installed but couldn't be started. Reinstall or update it, then refresh.",
       },
     });
   }
@@ -496,7 +497,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: "Pi CLI is installed but timed out while running `pi --version`.",
+        message:
+          "Pi is installed but didn't respond in time. Open a terminal and run `pi --version` to see what's wrong, then refresh.",
       },
     });
   }
@@ -514,7 +516,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version,
         status: "error",
         auth: { status: "unknown" },
-        message: "Pi CLI is installed but failed to run.",
+        message:
+          "Pi is installed but didn't respond. Open a terminal and run `pi --version` to see what's wrong, then refresh.",
       },
     });
   }
@@ -530,7 +533,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: "T3 Code could not determine the Pi version. Update Pi, then refresh its status.",
+        message:
+          "Cue could not determine the Pi version. Update Pi, then refresh its status.",
       },
     });
   }
@@ -605,7 +609,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: "ready",
         auth: { status: "unknown" },
         message:
-          "Pi is available, but T3 Code could not refresh its models and commands. The live session will retry startup.",
+          "Pi is available, but Cue could not refresh its models and commands. The live session will retry startup.",
       },
     });
   }
@@ -629,7 +633,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   const discovery = discoveryExit.value.value;
   const models = piModelsFromSettings(piSettings.customModels, discovery.models);
   const message = !discovery.authenticated
-    ? "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent."
+    ? "Pi isn't signed in. Run `pi` in a terminal and use /login, or add an API key in ~/.pi/agent, then refresh."
     : discovery.unavailableActiveModel === undefined
       ? undefined
       : yield* describeUnavailablePiModel(

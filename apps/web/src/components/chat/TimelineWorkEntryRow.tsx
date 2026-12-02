@@ -1,5 +1,6 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   getQuestionAnswerPreview,
   getQuestionAnswerText,
@@ -14,6 +15,13 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import { TaskRunsNotificationCard } from "./TaskRunsNotificationCard";
+import {
+  hasProductNotificationCard,
+  ProductNotificationCard,
+} from "../../product/ProductNotificationCard";
+import { providerFailureActions } from "@t3tools/client-runtime/state/turn-item-presentation";
+import { ErrorDetails } from "~/components/errors/ErrorDetails";
 import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
@@ -26,7 +34,6 @@ import {
   turnItemNeedsDetailFetch,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   workEntryDisplayIndicatesToolFailure,
@@ -238,6 +245,24 @@ type WorkEntryRowProps = {
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   const ctx = use(TimelineRowCtx);
   const item = props.workEntry.projectedItem?.item;
+  if (
+    item?.type === "notification" &&
+    item.runId === null &&
+    item.source.kind === "task_agent_run" &&
+    item.source.tasks.length > 0
+  ) {
+    return (
+      <TaskRunsNotificationCard
+        environmentId={ctx.activeThreadEnvironmentId}
+        tasks={item.source.tasks}
+        createdAt={props.workEntry.createdAt}
+        timestampFormat={ctx.timestampFormat}
+      />
+    );
+  }
+  if (item?.type === "notification" && hasProductNotificationCard(item.source.kind)) {
+    return <ProductNotificationCard item={item} createdAt={props.workEntry.createdAt} />;
+  }
   const childThreadId =
     item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
   if (item?.type !== "notification" || childThreadId === undefined) {
@@ -290,9 +315,9 @@ export function ViewedImagesTimelineRow({
 }
 
 function WorkEntryLogRow(props: WorkEntryRowProps) {
+  const gt = useGT();
   const { workEntry, workspaceRoot, displayLabel } = props;
   const ctx = use(TimelineRowCtx);
-  const gt = useGT();
   const m = useMessages();
   const { threadRef, onImageExpand, timestampFormat } = ctx;
   const { retryableWorkspacePreparationRunIds, onRetryWorkspacePreparation } = ctx;
@@ -354,17 +379,22 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const resetTime = resetAt
       ? `${formatUpcomingTimestamp(resetAt, timestampFormat, undefined, timeZone, m)} (${timeZone})`
       : null;
-    const label = warning
-      ? resetTime
-        ? gt("Usage limit reached. Retry after {resetTime}.", { resetTime })
-        : gt("Usage limit reached.")
-      : workEntry.label;
+    const label =
+      warning && resetTime
+        ? gt("{label}. Resets at {resetTime}", { label: workEntry.label, resetTime })
+        : workEntry.label;
     const retryRunId =
       failureItem.runId !== null &&
       retryableWorkspacePreparationRunIds.has(failureItem.runId) &&
       failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE
         ? failureItem.runId
         : null;
+    const actions =
+      retryRunId === null && ctx.onProviderFailureAction !== null
+        ? providerFailureActions(failureItem.failure).filter(
+            (action) => action !== "retry" || failureItem.runId === ctx.retryableFailedRunId,
+          )
+        : [];
     return (
       <WorkLogRow
         data-v2-item-type="error"
@@ -390,10 +420,20 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         }
       >
-        {!warning ? (
-          <p className="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-            {failureItem.failure.message}
-          </p>
+        <p className="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
+          {failureItem.failure.message}
+        </p>
+        {failureItem.failure.detail || failureItem.failure.code ? (
+          <div className="ms-7 pb-1">
+            <ErrorDetails
+              detail={[
+                failureItem.failure.detail,
+                failureItem.failure.code ? `Code: ${failureItem.failure.code}` : null,
+              ]
+                .filter(Boolean)
+                .join("\n")}
+            />
+          </div>
         ) : null}
         {verificationUrl !== undefined ? (
           <div className="ms-7 pb-1">
@@ -418,6 +458,27 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               <RotateCcwIcon aria-hidden />
               <T>Retry</T>
             </Button>
+          </div>
+        ) : null}
+        {actions.length > 0 ? (
+          <div className="ms-7 flex flex-wrap gap-1.5 pb-1">
+            {actions.map((action, index) => (
+              <Button
+                key={action}
+                type="button"
+                size="xs"
+                variant={index === 0 ? "outline" : "ghost"}
+                onClick={() => ctx.onProviderFailureAction?.(action, failureItem.runId)}
+              >
+                {action === "retry" ? <RotateCcwIcon aria-hidden /> : null}
+                {action === "switch_model"
+                  ? gt("Switch provider or model")
+                  : action === "open_settings" || action === "open_bot_settings"
+                    ? gt("Open settings")
+                    : // Retry sends now; the label already says when the limit resets.
+                      gt("Retry")}
+              </Button>
+            ))}
           </div>
         ) : null}
       </WorkLogRow>

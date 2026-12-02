@@ -65,6 +65,8 @@ import {
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
+import { ProductSettingsNavItems } from "../../product/ProductSlots";
+import { isSettingsPathShown } from "../../product/productFlags";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -124,7 +126,8 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/open-source-licenses": "/settings/about",
 };
 
-// Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
+// Attached only to the highlighted result or the current section, so it runs whenever the
+// highlight lands on a row, and when a search jump brings the section list back.
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
 }
@@ -409,12 +412,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
                         <SidebarMenu>
-                          {group.paths.map((to) => {
+                          {group.paths.filter(isSettingsPathShown).map((to) => {
                             const Icon = SETTINGS_SECTION_ICONS[to];
                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
                             return (
-                              <SidebarMenuItem key={to}>
+                              <SidebarMenuItem
+                                key={to}
+                                ref={isActive ? scrollResultIntoView : undefined}
+                              >
                                 <SidebarMenuButton
+                                  data-track={`settings.nav.${to.slice("/settings/".length)}`}
                                   data-settings-section={to}
                                   aria-current={isActive ? "page" : undefined}
                                   isActive={isActive}
@@ -435,6 +442,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                               </SidebarMenuItem>
                             );
                           })}
+                          {/* Cue: feature pages (Browser Use, Computer Use, Instructions) are agent settings. */}
+                          {group.paths.includes("/settings/providers") ? (
+                            <ProductSettingsNavItems pathname={pathname} />
+                          ) : null}
                         </SidebarMenu>
                       </div>
                     </div>

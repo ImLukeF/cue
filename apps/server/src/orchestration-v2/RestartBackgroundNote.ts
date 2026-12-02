@@ -145,7 +145,7 @@ export function restartCancelledBackgroundWorkNote(
 ): string {
   const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
-    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the T3 server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
+    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the Cue server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
@@ -517,12 +517,20 @@ function isNoteContinuation(
   return source !== undefined && continuationNote(source, lookup).work.length > 0;
 }
 
-/** Derive delivery from later completed turns on the same provider thread, excluding compactions, resumes, and rolled-back runs. */
+/**
+ * A later completed turn on the same provider thread proves delivery, so the
+ * pending set is derived rather than cleared. Slash commands (compactions
+ * included) and resumed turns carry no note, and a rolled-back run left native
+ * history, so none of them counts as delivery.
+ */
 export function pendingRestartCancelledBackgroundWork(input: {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly providerTurns: ReadonlyArray<ProviderTurnState>;
-  /** Called only when an earlier run on the provider thread carries restart-note work. */
-  readonly compactionMessageIds: () => ReadonlySet<string>;
+  /**
+   * Native slash commands, /compact included: they must start the prompt. Called only when an
+   * earlier run on the provider thread carries restart-note work.
+   */
+  readonly commandMessageIds: () => ReadonlySet<string>;
   readonly run: Pick<
     OrchestrationV2Run,
     | "id"
@@ -536,6 +544,7 @@ export function pendingRestartCancelledBackgroundWork(input: {
 
   readonly attempts: ReadonlyArray<Attempt>;
 }): ReadonlyArray<Work> {
+  // A continuation's own prompt is the note, or it resumes natively.
   if (input.run.providerThreadId === null || input.run.restartContinuationOfRunId !== undefined)
     return [];
   const providerThreadId = input.run.providerThreadId;
@@ -546,9 +555,10 @@ export function pendingRestartCancelledBackgroundWork(input: {
   );
   // Threads whose server never restarted carry no notes; skip every other lookup for them.
   if (sources.length === 0) return [];
-  const compactionMessageIds = input.compactionMessageIds();
-  const isCompaction = (run: typeof input.run) => compactionMessageIds.has(run.userMessageId);
-  if (isCompaction(input.run)) return [];
+  const commandMessageIds = input.commandMessageIds();
+  const isCommand = (run: typeof input.run) => commandMessageIds.has(run.userMessageId);
+  // The current run prepends the note unless it is a slash command.
+  if (isCommand(input.run)) return [];
   const deliveredAttemptIds = new Set(
     input.providerTurns
       .filter((turn) => turn.providerThreadId === providerThreadId && turn.status === "completed")
@@ -574,7 +584,7 @@ export function pendingRestartCancelledBackgroundWork(input: {
       candidate.activeAttemptId !== null &&
       candidate.status !== "rolled_back" &&
       (deliveredAttemptIds.has(candidate.activeAttemptId) || deliveredRunIds.has(candidate.id)) &&
-      !isCompaction(candidate) &&
+      !isCommand(candidate) &&
       (candidate.restartContinuationOfRunId === undefined ||
         isNoteContinuation(
           candidate,

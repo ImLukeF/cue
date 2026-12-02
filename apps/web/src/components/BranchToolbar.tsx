@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
   ClipboardApiUnavailableError,
@@ -79,6 +78,7 @@ import { useComposerMenuProps } from "./chat/composerEventScope";
 import { cn } from "~/lib/utils";
 
 import { observeResize } from "~/lib/observeResize";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const isClipboardApiUnavailableError = Schema.is(ClipboardApiUnavailableError);
@@ -148,8 +148,7 @@ function showWorkspaceContextMenu(event: ReactMouseEvent, workspacePath: string)
               ? resolveMessage(msg("Clipboard API is unavailable while copying workspace path."))
               : isClipboardWriteError(error)
                 ? resolveMessage(msg("Failed to copy workspace path to the clipboard."))
-                : (thrownErrorMessage(error, resolveMessage) ??
-                  resolveMessage(msg("An error occurred."))),
+                : errorToastDescription(error),
           }),
         );
       });

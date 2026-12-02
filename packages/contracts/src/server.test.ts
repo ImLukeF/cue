@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import {
+  ClientTelemetryEvent,
   applyServerProviderDeltas,
   OtlpEndpointCheckInput,
   resolveEnvironmentMachineKind,
@@ -11,6 +12,7 @@ import {
   ServerProvider,
   serverProviderDeltas,
   ServerProviders,
+  toTelemetryProvider,
 } from "./server.ts";
 import { ServerSettings } from "./settings.ts";
 
@@ -166,5 +168,72 @@ describe("OtlpEndpointCheckInput", () => {
     for (const url of ["data:text/plain,ok", "file:///etc/hosts", "collector:4318/v1/traces"]) {
       expect(() => decode({ signal: "traces", url })).toThrow();
     }
+  });
+});
+
+describe("ClientTelemetryEvent", () => {
+  const decode = Schema.decodeUnknownExit(ClientTelemetryEvent);
+
+  it("accepts only shipped drivers or other as the provider", () => {
+    const action = { event: "onboarding.agent.action", action: "sign_in" };
+    expect(decode({ ...action, provider: "opencode" })._tag).toBe("Success");
+    expect(decode({ ...action, provider: "other" })._tag).toBe("Success");
+    expect(decode({ ...action, provider: "private-customer-alice-123" })._tag).toBe("Failure");
+    expect(decode({ event: "composer.provider_setup.clicked", target: "acme-project" })._tag).toBe(
+      "Failure",
+    );
+  });
+
+  it("carries only the threshold on a first screen left idle", () => {
+    const idle = { event: "onboarding.first_screen_idle" };
+    expect(decode({ ...idle, thresholdMs: 180_000 })._tag).toBe("Success");
+    expect(decode({ ...idle, thresholdMs: 0 })._tag).toBe("Failure");
+    expect(decode(idle)._tag).toBe("Failure");
+  });
+
+  it("bounds the no-agent screen's events to their reasons and counts", () => {
+    const screen = { event: "onboarding.no_agent_screen" };
+    expect(decode({ ...screen, action: "try_again_clicked", reason: "models" })._tag).toBe(
+      "Success",
+    );
+    expect(
+      decode({ ...screen, action: "setup_another_way_clicked", during: "installing" })._tag,
+    ).toBe("Success");
+    expect(decode({ ...screen, action: "try_again_clicked", reason: "startup_timeout" })._tag).toBe(
+      "Failure",
+    );
+    expect(decode({ ...screen, action: "install_clicked", attempt: 0 })._tag).toBe("Failure");
+    expect(
+      decode({ event: "onboarding.first_run_agent", outcome: "started", source: "welcome" })._tag,
+    ).toBe("Failure");
+    const sent = { event: "onboarding.first_message_sent", provider: "opencode", msSinceScreen: 0 };
+    expect(decode({ ...sent, path: "installed_free_agent" })._tag).toBe("Success");
+    expect(decode(sent)._tag).toBe("Success");
+    expect(decode({ ...sent, path: "elsewhere" })._tag).toBe("Failure");
+    const offer = { event: "onboarding.agent_setup_offer" };
+    expect(decode({ ...offer, action: "shown" })._tag).toBe("Success");
+    expect(decode({ ...offer, action: "choice_clicked", choice: "not_now" })._tag).toBe("Success");
+    expect(decode({ ...offer, action: "choice_clicked", choice: "Cursor" })._tag).toBe("Failure");
+  });
+
+  it("takes click targets only from code-shaped names and drops other properties", () => {
+    const click = { event: "ui.click", view: "tasks", role: "button" };
+    expect(decode({ ...click, target: "tasks.create" })._tag).toBe("Success");
+    expect(decode({ ...click, target: "untracked" })._tag).toBe("Success");
+    expect(decode({ ...click, target: "Fix login bug" })._tag).toBe("Failure");
+    expect(decode({ ...click, target: "a".repeat(65) })._tag).toBe("Failure");
+    expect(decode({ ...click, target: "tasks.create", view: "/tasks/task-1" })._tag).toBe(
+      "Failure",
+    );
+    const decoded = decode({ ...click, target: "tasks.create", text: "Fix login bug" });
+    expect(decoded._tag === "Success" ? decoded.value : null).toEqual({
+      ...click,
+      target: "tasks.create",
+    });
+  });
+
+  it("maps a driver this app does not ship to other", () => {
+    expect(toTelemetryProvider("claudeAgent")).toBe("claudeAgent");
+    expect(toTelemetryProvider("private-customer-alice-123")).toBe("other");
   });
 });

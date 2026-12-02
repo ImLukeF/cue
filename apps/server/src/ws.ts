@@ -15,6 +15,7 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -108,6 +109,9 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
+  type AppView,
+  TelemetryInternalDeviceError,
+  TelemetryPreferenceError,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -122,6 +126,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
+import * as BackgroundNotices from "./background/BackgroundNotices.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -199,6 +204,7 @@ import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
+import * as TelemetryOptOut from "./telemetry/TelemetryOptOut.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -265,6 +271,7 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
+import * as ErrorTelemetry from "./telemetry/ErrorTelemetry.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -305,6 +312,12 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import { ServerProduct } from "./product/ServerProduct.ts";
+import {
+  mergeRpcContributionGroups,
+  rpcContributionHandlersLayer,
+  rpcContributionScopes,
+} from "./product/RpcContribution.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -1172,6 +1185,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly requestCompletionMarker?: boolean;
     readonly omitIdleSubagents?: boolean;
     readonly omitOlderSettled?: boolean;
+    readonly omitIdleHidden?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1213,6 +1227,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         options: {
           omitIdleSubagents: input.omitIdleSubagents === true,
           omitOlderSettled: input.omitOlderSettled === true,
+          omitIdleHidden: input.omitIdleHidden === true,
         },
       });
       subagentThreadIds = forSubscriber.subagentThreadIds;
@@ -1458,6 +1473,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
+  viewsOpened: Ref.Ref<ReadonlyArray<AppView>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
@@ -1487,13 +1503,16 @@ export const layerWsRpc = (
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpSignIn = yield* McpSignIn.McpSignIn;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      const errorTelemetry = yield* ErrorTelemetry.ErrorTelemetry;
       const originProps = clientAnalyticsProps;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
           [
             command.type === "message.dispatch"
-              ? analytics.record("client.turn.requested", originProps)
+              ? analytics
+                  .record("client.turn.requested", originProps)
+                  .pipe(Effect.andThen(analytics.recordMilestone("app.first_message_sent")))
               : Effect.void,
             usage === undefined
               ? Effect.void
@@ -1561,6 +1580,7 @@ export const layerWsRpc = (
       const keybindings = yield* Keybindings.Keybindings;
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
+      const backgroundNotices = yield* BackgroundNotices.BackgroundNotices;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
@@ -1591,6 +1611,7 @@ export const layerWsRpc = (
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
+      const telemetryOptOutPath = yield* TelemetryOptOut.markerPath;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -1756,7 +1777,8 @@ export const layerWsRpc = (
             if (importedThread !== null) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_failed",
-                message: "Delete the imported T3 thread before deleting its native ACP session.",
+                message:
+                  "Delete the imported Cue thread before deleting its native ACP session.",
               });
             }
             yield* manager.deleteSession({
@@ -1949,10 +1971,9 @@ export const layerWsRpc = (
                 }
               : {}),
             otlpLogsEnabled: config.otlpLogsUrl !== undefined,
-            relayTracingAllowed: RelayTracing.allowedFor(
-              hostEnvironment,
-              serverSettings.managedPolicy,
-            ),
+            relayTracingAllowed:
+              RelayTracing.allowedFor(hostEnvironment, serverSettings.managedPolicy) &&
+              !TelemetryOptOut.isOptedOutUnsafe(telemetryOptOutPath),
           },
           settings,
           ...(serverSettings.managedPolicy === undefined
@@ -2309,10 +2330,17 @@ export const layerWsRpc = (
                             workspaceStrategy: input.workspaceStrategy.type,
                           })
                           .pipe(
+                            Effect.andThen(analytics.recordMilestone("app.first_thread_created")),
                             Effect.andThen(
                               input.initialMessage === undefined
                                 ? Effect.void
-                                : analytics.record("client.turn.requested", originProps),
+                                : analytics
+                                    .record("client.turn.requested", originProps)
+                                    .pipe(
+                                      Effect.andThen(
+                                        analytics.recordMilestone("app.first_message_sent"),
+                                      ),
+                                    ),
                             ),
                             Effect.ignore,
                           ),
@@ -2482,6 +2510,25 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
+        [WS_METHODS.serverRecordClientEvent]: (input) => {
+          if (input.event === "app.error") {
+            const { event: _event, ...report } = input;
+            return errorTelemetry.reportError("web", report).pipe(Effect.as({}));
+          }
+          const { event, ...properties } = input;
+          return analytics
+            .record(event, { ...originProps, ...properties })
+            .pipe(
+              Effect.andThen(
+                input.event === "app.view.opened"
+                  ? Ref.update(viewsOpened, (views) =>
+                      views.includes(input.view) ? views : [...views, input.view],
+                    )
+                  : Effect.void,
+              ),
+              Effect.as({}),
+            );
+        },
         [WS_METHODS.serverGetConfig]: (_input) =>
           loadServerConfig({
             usageLimitsCommand: false,
@@ -2890,6 +2937,18 @@ export const layerWsRpc = (
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
+        [WS_METHODS.serverGetTelemetryInternalDevice]: (_input) =>
+          analytics.internalDevice.pipe(Effect.map((enabled) => ({ enabled }))),
+        [WS_METHODS.serverSetTelemetryInternalDevice]: (input) =>
+          analytics.setInternalDevice(input.enabled).pipe(
+            Effect.map((enabled) => ({ enabled })),
+            Effect.mapError((cause) => new TelemetryInternalDeviceError({ cause })),
+          ),
+        [WS_METHODS.serverGetTelemetryPreference]: (_input) => analytics.preference,
+        [WS_METHODS.serverSetTelemetryPreference]: (input) =>
+          analytics
+            .setUserEnabled(input.enabled)
+            .pipe(Effect.mapError((cause) => new TelemetryPreferenceError({ cause }))),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
@@ -3583,13 +3642,28 @@ export const layerWsRpc = (
                   .pipe(Effect.catchCause(() => directEndpoints.resolveAvailable())),
                 { startImmediately: true },
               );
-              const config = yield* loadServerConfig({
+              const loadedConfig = yield* loadServerConfig({
                 usageLimitsCommand,
                 workspaceSnapshotsOnDemand,
                 deferNetworkDiscovery: true,
                 catalogsPerCwd: yield* currentCatalogsPerCwd,
                 catalogDigests,
               });
+              const config =
+                input.backgroundNotices === true
+                  ? { ...loadedConfig, backgroundNotices: yield* backgroundNotices.list }
+                  : loadedConfig;
+              const backgroundNoticeUpdates =
+                input.backgroundNotices === true
+                  ? backgroundNotices.changes.pipe(
+                      Stream.drop(1),
+                      Stream.map((notices) => ({
+                        version: 1 as const,
+                        type: "backgroundNoticesUpdated" as const,
+                        payload: { notices },
+                      })),
+                    )
+                  : Stream.empty;
               const keybindingsUpdates = keybindingsChanges.pipe(
                 Stream.map((event) => ({
                   version: 1 as const,
@@ -3679,7 +3753,10 @@ export const layerWsRpc = (
                   providerStatuses,
                   Stream.merge(
                     settingsUpdates,
-                    Stream.merge(environmentThemeUpdates, usageLimitSourceUpdates),
+                    Stream.merge(
+                      Stream.merge(environmentThemeUpdates, usageLimitSourceUpdates),
+                      backgroundNoticeUpdates,
+                    ),
                   ),
                 ),
               );
@@ -3825,6 +3902,9 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const product = yield* ServerProduct;
+    const rpcGroup = mergeRpcContributionGroups(ServerWsRpcGroup, product.rpc);
+    const contributedScopes = rpcContributionScopes(product.rpc);
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3863,14 +3943,16 @@ export const layer = Layer.unwrap(
         }
         const clientAnalyticsProps = readClientAnalyticsProps(request);
         yield* analytics.recordOwners(readClientOwners(request), "client");
+        const connectedAtMs = yield* Clock.currentTimeMillis;
+        const viewsOpened = yield* Ref.make<ReadonlyArray<AppView>>([]);
         const reportProfiles = yield* serverBrowser.profileReporter;
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-          yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+          yield* RpcServer.make(rpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
               Layer.merge(
-                RpcAuthorization.layer(session.scopes, (method, payload) => {
+                RpcAuthorization.layer(session.scopes, contributedScopes, (method, payload) => {
                   // Anonymous product signal: the feature and its enum variant,
                   // credited to the connecting client's surface only.
                   const usage = featureUsage(method, payload);
@@ -3893,12 +3975,16 @@ export const layer = Layer.unwrap(
           return httpEffect;
         }).pipe(
           Effect.provide(
-            layerWsRpc(
-              session,
-              clientAnalyticsProps,
-              serverBrowser,
-              reportProfiles,
-              readSettingsClient(url.value),
+            Layer.merge(
+              layerWsRpc(
+                session,
+                clientAnalyticsProps,
+                viewsOpened,
+                serverBrowser,
+                reportProfiles,
+                readSettingsClient(url.value),
+              ),
+              rpcContributionHandlersLayer(product.rpc, { currentSessionId: session.sessionId }),
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
@@ -3976,7 +4062,31 @@ export const layer = Layer.unwrap(
                 }),
               ),
             ),
-          () => sessions.markDisconnected(session.sessionId),
+          () =>
+            sessions.markDisconnected(session.sessionId).pipe(
+              // A closed desktop window or browser tab ends its connection.
+              Effect.andThen(Clock.currentTimeMillis),
+              Effect.flatMap((now) =>
+                analytics
+                  .record("client.disconnected", {
+                    ...clientAnalyticsProps,
+                    connectedMs: now - connectedAtMs,
+                  })
+                  .pipe(
+                    Effect.andThen(Ref.get(viewsOpened)),
+                    // Only clients that report views have a UI session to summarize.
+                    Effect.flatMap((views) =>
+                      views.length === 0
+                        ? Effect.void
+                        : analytics.record("app.session.ended", {
+                            ...clientAnalyticsProps,
+                            durationMs: now - connectedAtMs,
+                            views,
+                          }),
+                    ),
+                  ),
+              ),
+            ),
         );
       }).pipe(
         Effect.catchTags({

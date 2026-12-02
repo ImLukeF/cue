@@ -136,20 +136,24 @@ export const make = Effect.gen(function* () {
     if (handleOpenUrl(url)) event.preventDefault();
   });
 
+  const createBridge = Effect.try({
+    try: () =>
+      createDesktopClerkBridge(
+        path.resolve(environment.stateDir, "clerk"),
+        environment.isDevelopment,
+      ),
+    catch: (cause) =>
+      new DesktopClerkBridgeInitializationError({
+        stateDir: environment.stateDir,
+        isDevelopment: environment.isDevelopment,
+        cause,
+      }),
+  });
   yield* Effect.acquireRelease(
-    Effect.try({
-      try: () =>
-        createDesktopClerkBridge(
-          path.resolve(environment.stateDir, "clerk"),
-          environment.isDevelopment,
-        ),
-      catch: (cause) =>
-        new DesktopClerkBridgeInitializationError({
-          stateDir: environment.stateDir,
-          isDevelopment: environment.isDevelopment,
-          cause,
-        }),
-    }),
+    // The bridge makes this app the OS handler for its scheme on every launch.
+    ElectronProtocol.claimsDesktopSchemeHandler(environment.appVersion)
+      ? createBridge
+      : electronApp.withoutDefaultProtocolClientClaims(createBridge),
     (bridge) =>
       Effect.try({
         try: () => bridge.cleanup(),

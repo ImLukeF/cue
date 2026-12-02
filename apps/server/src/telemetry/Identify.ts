@@ -2,6 +2,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
@@ -12,8 +13,8 @@ import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
 
 /**
- * Who an install belongs to, from strongest to weakest. `connect` is the T3
- * Connect account. `device` is a client device that connected.
+ * Who an install belongs to, from strongest to weakest. `connect` is the
+ * Cue Connect account. `device` is a client device that connected.
  */
 export const TelemetryOwnerSource = Schema.Literals(["connect", "device"]);
 export type TelemetryOwnerSource = typeof TelemetryOwnerSource.Type;
@@ -132,6 +133,19 @@ const upsertAnonymousId = Effect.gen(function* () {
   return anonymousId;
 });
 
+// Builds up to 0.0.40 pinned their first distinct id here, which was usually a hash of the
+// Codex or Claude account. Nothing reads it now; removing it keeps that hash off the disk.
+const LEGACY_PINNED_ID_FILE = "telemetry-id";
+
+const removeLegacyPinnedId = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  yield* fileSystem
+    .remove(path.join(stateDir, LEGACY_PINNED_ID_FILE), { force: true })
+    .pipe(Effect.ignoreCause);
+});
+
 /**
  * `distinctId` and `installId` are the same hash of a random id kept in the state
  * directory. Identity never comes from a provider's sign-in files or account. Both
@@ -141,11 +155,12 @@ export const getTelemetryIdentity = upsertAnonymousId.pipe(
   Effect.map(hashTelemetryId),
   Effect.catch((error) => logTelemetryIdentityError(error).pipe(Effect.as(null))),
   Effect.map((installId) => ({ distinctId: installId, installId })),
+  Effect.tap(removeLegacyPinnedId),
   Effect.withSpan("getTelemetryIdentity"),
 );
 
 /**
- * The owner the server can read without a client: the linked T3 Connect
+ * The owner the server can read without a client: the linked Cue Connect
  * account. Clients add `connect` and `device` owners when they connect.
  */
 export const getServerOwners = Effect.gen(function* () {
@@ -153,7 +168,7 @@ export const getServerOwners = Effect.gen(function* () {
   const connectUser = yield* secrets.get(CLOUD_LINKED_USER_ID).pipe(
     Effect.map(Option.map((bytes) => new TextDecoder().decode(bytes))),
     Effect.catch((cause) =>
-      Effect.logWarning("Failed to read the linked T3 Connect account for telemetry", {
+      Effect.logWarning("Failed to read the linked Cue Connect account for telemetry", {
         errorTag: cause._tag,
       }).pipe(Effect.as(Option.none<string>())),
     ),

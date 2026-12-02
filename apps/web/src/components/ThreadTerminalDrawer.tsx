@@ -88,6 +88,7 @@ import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { attachedTerminalSessionAtom } from "../state/terminalSessions";
+import { reportTerminalViewportGrid } from "../state/terminalSpawnGate.cue";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
 import { previewEnvironment } from "../state/preview";
@@ -111,6 +112,7 @@ import {
   resolveTerminalFontSizePreference,
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "../appearanceFonts";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 
 const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT_RATIO = 0.75;
@@ -498,6 +500,8 @@ interface TerminalViewportProps {
   autoFocus?: boolean;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
+  /** Overrides the terminal font size from Settings, in px. */
+  fontSize?: number;
 }
 
 interface TerminalLaunchLocation {
@@ -533,6 +537,7 @@ function TerminalSessionViewport({
   autoFocus = false,
   visible,
   keybindings,
+  fontSize,
 }: TerminalViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const autoFocusedRef = useRef(false);
@@ -633,13 +638,14 @@ function TerminalSessionViewport({
       terminal: settings.fontFamilyTerminal,
     }),
   );
-  const terminalFontSize = useClientSettings((settings) =>
+  const settingsFontSize = useClientSettings((settings) =>
     resolveTerminalFontSizePreference({
       advanced: advancedTypography,
       code: settings.fontSizeCode,
       terminal: settings.fontSizeTerminal,
     }),
   );
+  const terminalFontSize = fontSize ?? settingsFontSize;
   const terminalFontRef = useRef({ family: terminalFontFamily, size: terminalFontSize });
   // Keyed by the launch (see TerminalViewport), so the atom is fixed for this surface.
   const terminalSessionAtom = attachedTerminalSessionAtom(environmentId, {
@@ -674,6 +680,11 @@ function TerminalSessionViewport({
       resizeRetryGenerationRef.current = generation;
       terminalRef.current?.resendSize();
     }
+  });
+  // A new shell starts at this viewport's grid; see `reportTerminalViewportGrid`.
+  const reportViewportGrid = useEffectEvent(() => {
+    const grid = terminalRef.current?.measuredGrid();
+    if (grid) reportTerminalViewportGrid(environmentId, { threadId, terminalId }, grid);
   });
   const outputCursorRef = useRef<TerminalOutputCursor>(INITIAL_TERMINAL_OUTPUT_CURSOR);
   const synchronizedStatusRef = useRef<TerminalSessionState["status"]>("closed");
@@ -727,6 +738,7 @@ function TerminalSessionViewport({
   useLayoutEffect(() => {
     visibleRef.current = visible;
     terminalRef.current?.setVisible(visible);
+    if (visible) reportViewportGrid();
     // A request made while this viewport was hidden could not focus it.
     if (visible) consumePendingTerminalFocus(threadRef, terminalId);
   }, [terminalId, threadRef, visible]);
@@ -758,7 +770,10 @@ function TerminalSessionViewport({
         onData: (data) => handleData(data),
         onBinary: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "binary"),
         onReply: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "reply"),
-        onResize: (cols, rows) => void resizeTerminal(cols, rows),
+        onResize: (cols, rows) => {
+          reportViewportGrid();
+          void resizeTerminal(cols, rows);
+        },
         onSelectionChange: () => {},
         beforeKey: (event) => handleBeforeKey(event),
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
@@ -785,6 +800,7 @@ function TerminalSessionViewport({
       terminal.setTheme(terminalThemeFromApp(mount));
       setupTerminal = terminal;
       terminalRef.current = terminal;
+      reportViewportGrid();
       terminal.input.setAttribute("data-workspace-focus-default", "");
       terminal.input.readOnly = !hasTerminalWriteAccess();
       // Reapply font settings hydrated during loading, when terminalRef was null.
@@ -1177,7 +1193,7 @@ function TerminalSessionViewport({
                 stackedThreadToast({
                   type: "error",
                   title: m(msg("Unable to open link")),
-                  description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+                  description: errorToastDescription(error),
                 }),
               );
             },
@@ -1992,6 +2008,8 @@ export default function ThreadTerminalDrawer({
           className={cn(
             "flex h-full min-h-0 bg-(--terminal-background)",
             hasTerminalSidebar && "gap-1.5",
+            // Cue: in the right panel the first line starts below the floating actions.
+            isPanel && !hasTerminalSidebar && "pt-8",
           )}
         >
           <div className="min-w-0 flex-1">

@@ -1,3 +1,13 @@
+/**
+ * Thread-scoped right-panel surface state.
+ *
+ * This is intentionally a shallow workspace model: it owns an ordered set of
+ * surface descriptors and the active surface, while each feature continues to
+ * own its durable resource state. Browser surfaces point at preview tab ids,
+ * terminal surfaces point at terminal session ids, file surfaces point at
+ * workspace paths, and diff/files remain singleton surfaces, as does each
+ * product feature's surface.
+ */
 import {
   parseScopedThreadKey,
   scopedThreadKey,
@@ -18,6 +28,7 @@ import {
   type LinkedThreadSurface,
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
+import { threadDetailsCardOpenByDefault } from "./threadDetailsCard/threadDetailsCard";
 import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
@@ -29,6 +40,7 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  "feature",
   "issue",
   "thread",
   "linked-thread",
@@ -88,6 +100,8 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
+  /** A product feature's surface (`ExperimentalWebRightPanelSurfaceContribution`), one tab each. */
+  | { id: `feature:${string}`; kind: "feature"; featureSurfaceId: string }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -110,6 +124,34 @@ export type RightPanelSurface =
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
   | LinkedThreadSurface;
+
+export type PinnedSurface = Extract<RightPanelSurface, { kind: "feature" | "thread" }>;
+
+const pinSurface = (pinned: PinnedSurface[], surface: PinnedSurface): PinnedSurface[] =>
+  pinned.some((entry) => entry.id === surface.id) ? pinned : [...pinned, surface];
+
+/** Pinned tabs saved by this or an older build, keeping only well-formed ones. */
+export function decodePinnedSurfaces(value: unknown): PinnedSurface[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap<PinnedSurface>((surface) => {
+    if (!surface || typeof surface !== "object") return [];
+    if (surface.kind === "thread") {
+      const decoded = decodeThreadSurface(surface);
+      return decoded === null ? [] : [decoded];
+    }
+    return surface.kind === "feature" &&
+      typeof surface.featureSurfaceId === "string" &&
+      surface.featureSurfaceId !== ""
+      ? [
+          {
+            id: `feature:${surface.featureSurfaceId}`,
+            kind: "feature",
+            featureSurfaceId: surface.featureSurfaceId,
+          },
+        ]
+      : [];
+  });
+}
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -157,6 +199,9 @@ export interface ThreadRightPanelState {
   dismissedDeviceSurfaceIds?: string[];
   maximized?: true;
   proactiveDiffTurnId?: RunId;
+  defaultSeeded?: true;
+  /** Default feature tabs already added once; a tab the user closes stays closed. */
+  seededFeatureIds?: string[];
 }
 
 export interface ThreadPanelVisibility {
@@ -166,6 +211,8 @@ export interface ThreadPanelVisibility {
 
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
+  /** Tabs the user added from the panel's picker; every chat's panel gets them. */
+  pinnedSurfaces: PinnedSurface[];
   pendingMaximizeThreadKey: string | null;
   requestMaximize: (ref: ScopedThreadRef) => void;
   consumeMaximizeRequest: (ref: ScopedThreadRef) => boolean;
@@ -187,17 +234,24 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "feature" | "issue" | "thread" | "linked-thread"
     >,
   ) => void;
+  openFeature: (ref: ScopedThreadRef, featureSurfaceId: string, pin?: boolean) => void;
+  /** Adds each default feature tab once per thread; the first is active in a new panel. */
+  ensureDefaultFeatures: (ref: ScopedThreadRef, featureSurfaceIds: readonly string[]) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
-  openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  openThread: (ref: ScopedThreadRef, threadId: ThreadId, pin?: boolean) => void;
+  /** Adds the pinned tabs this chat's panel lacks, without opening or switching it. */
+  ensurePinnedSurfaces: (ref: ScopedThreadRef) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
+  /** Adds and shows a browser tab for an agent's reveal, without counting as a user action. */
+  revealBrowser: (ref: ScopedThreadRef, tabId: string) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
@@ -261,7 +315,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "feature" | "issue" | "thread" | "linked-thread"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -283,11 +337,27 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
   inlineOpen: true,
   popoverOpen: false,
 };
+// Cue: the details card may start closed instead (`threadDetailsCard` surface).
+const CLOSED_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
+  inlineOpen: false,
+  popoverOpen: false,
+};
+const defaultThreadPanelVisibility = () =>
+  threadDetailsCardOpenByDefault()
+    ? DEFAULT_THREAD_PANEL_VISIBILITY
+    : CLOSED_THREAD_PANEL_VISIBILITY;
 
 const singletonSurface = (
   kind: Exclude<
     RightPanelKind,
-    "file" | "preview" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+    | "file"
+    | "preview"
+    | "terminal"
+    | "pull-request"
+    | "feature"
+    | "issue"
+    | "thread"
+    | "linked-thread"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -438,7 +508,8 @@ const updateThreadStateMap = (
     next.activeSurfaceId === null &&
     next.surfaces.length === 0 &&
     !next.dismissedDeviceSurfaceIds?.length &&
-    next.proactiveDiffTurnId === undefined
+    next.proactiveDiffTurnId === undefined &&
+    next.defaultSeeded !== true
   ) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
     const { [threadKey]: _removed, ...rest } = byThreadKey;
@@ -453,9 +524,10 @@ const updateThreadPanelVisibilityMap = (
   threadKey: string,
   updater: (current: ThreadPanelVisibility) => ThreadPanelVisibility,
 ): Record<string, ThreadPanelVisibility> => {
-  const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+  const fallback = defaultThreadPanelVisibility();
+  const current = byThreadKey[threadKey] ?? fallback;
   const next = updater(current);
-  if (next.inlineOpen && !next.popoverOpen) {
+  if (next.inlineOpen === fallback.inlineOpen && !next.popoverOpen) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
     const { [threadKey]: _removed, ...rest } = byThreadKey;
     return rest;
@@ -490,7 +562,7 @@ const updateThread = (
       threadPanelVisibilityByThreadKey,
       threadKey,
       (visibility) =>
-        visibility.popoverOpen && !visibility.inlineOpen
+        visibility.popoverOpen && !visibility.inlineOpen && threadDetailsCardOpenByDefault()
           ? { ...visibility, inlineOpen: true }
           : visibility,
     );
@@ -582,7 +654,22 @@ const closeAction = (
   state: RightPanelStoreState,
   threadKey: string,
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
-): Partial<RightPanelStoreState> => userAction(state, threadKey, updater, true);
+): Partial<RightPanelStoreState> => {
+  const result = userAction(state, threadKey, updater, true);
+  if (state.pinnedSurfaces.length === 0 || result.byThreadKey === undefined) return result;
+  // Closing a pinned tab unpins it, so it stops reaching other chats.
+  const host = panelHosts.get(threadKey);
+  const hostKey = host === undefined ? threadKey : scopedThreadKey(host);
+  const before = state.byThreadKey[hostKey]?.surfaces ?? [];
+  const after = result.byThreadKey[hostKey]?.surfaces ?? [];
+  const closed = new Set(
+    before.filter((surface) => !after.some((entry) => entry.id === surface.id)).map((s) => s.id),
+  );
+  const pinnedSurfaces = state.pinnedSurfaces.filter((surface) => !closed.has(surface.id));
+  return pinnedSurfaces.length === state.pinnedSurfaces.length
+    ? result
+    : { ...result, pinnedSurfaces };
+};
 
 function normalizeRevealLine(line: number | undefined): number | null {
   if (line === undefined || !Number.isFinite(line)) return null;
@@ -659,6 +746,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           ...(typeof environmentId === "string" ? { environmentId } : {}),
                         }),
                       ];
+                    }
+                    if (surface.kind === "feature") {
+                      return typeof surface.featureSurfaceId === "string" &&
+                        surface.id === `feature:${surface.featureSurfaceId}`
+                        ? [surface]
+                        : [];
                     }
                     if (surface.kind === "issue") {
                       if (
@@ -750,6 +843,16 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       }
                     : {}),
                   ...(validThreadState?.maximized === true ? { maximized: true as const } : {}),
+                  ...(validThreadState?.defaultSeeded === true
+                    ? { defaultSeeded: true as const }
+                    : {}),
+                  ...(Array.isArray(validThreadState?.seededFeatureIds)
+                    ? {
+                        seededFeatureIds: validThreadState.seededFeatureIds.filter(
+                          (id): id is string => typeof id === "string",
+                        ),
+                      }
+                    : {}),
                 },
               ];
             }),
@@ -764,8 +867,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
             persistedState.threadPanelVisibilityByThreadKey as Record<string, unknown>,
           ).flatMap(([threadKey, value]) => {
             if (!value || typeof value !== "object" || !("inlineOpen" in value)) return [];
-            return value.inlineOpen === false
-              ? [[threadKey, { inlineOpen: false, popoverOpen: false }]]
+            return typeof value.inlineOpen === "boolean" &&
+              value.inlineOpen !== defaultThreadPanelVisibility().inlineOpen
+              ? [[threadKey, { inlineOpen: value.inlineOpen, popoverOpen: false }]]
               : [];
           }),
         )
@@ -777,6 +881,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
+      pinnedSurfaces: [],
       pendingMaximizeThreadKey: null,
       requestMaximize: (ref) => set({ pendingMaximizeThreadKey: scopedThreadKey(ref) }),
       consumeMaximizeRequest: (ref) => {
@@ -849,6 +954,77 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
+      openFeature: (ref, featureSurfaceId, pin = false) =>
+        set((state) => {
+          const surface: PinnedSurface = {
+            id: `feature:${featureSurfaceId}`,
+            kind: "feature",
+            featureSurfaceId,
+          };
+          return {
+            ...userAction(state, scopedThreadKey(ref), (current) =>
+              upsertSurface(current, surface),
+            ),
+            ...(pin ? { pinnedSurfaces: pinSurface(state.pinnedSurfaces, surface) } : {}),
+          };
+        }),
+      ensurePinnedSurfaces: (ref) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          if (state.pinnedSurfaces.length === 0 || isPullRequestsPanelKey(threadKey)) {
+            return state;
+          }
+          return automaticUpdate(state, threadKey, (current) => {
+            const missing = state.pinnedSurfaces.filter(
+              (surface) =>
+                !(surface.kind === "thread" && surface.threadId === ref.threadId) &&
+                !current.surfaces.some((entry) => entry.id === surface.id),
+            );
+            return missing.length === 0
+              ? current
+              : {
+                  ...current,
+                  surfaces: [...current.surfaces, ...missing],
+                  activeSurfaceId: current.activeSurfaceId ?? missing[0]?.id ?? null,
+                };
+          });
+        }),
+      ensureDefaultFeatures: (ref, featureSurfaceIds) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          if (isPullRequestsPanelKey(threadKey)) {
+            return state;
+          }
+          const existing = state.byThreadKey[threadKey];
+          const fresh = existing?.defaultSeeded !== true && existing?.isOpen !== true;
+          // Panels seeded before the list existed got only the first tab.
+          const seeded =
+            existing?.seededFeatureIds ??
+            (existing?.defaultSeeded === true ? featureSurfaceIds.slice(0, 1) : []);
+          const missing = featureSurfaceIds.filter(
+            (id) => !seeded.includes(id) && (fresh || id !== featureSurfaceIds[0]),
+          );
+          if (missing.length === 0) return state;
+          return automaticUpdate(state, threadKey, (current) => {
+            let next = current;
+            for (const featureSurfaceId of missing) {
+              next = upsertSurface(
+                next,
+                { id: `feature:${featureSurfaceId}`, kind: "feature", featureSurfaceId },
+                false,
+              );
+            }
+            return {
+              ...next,
+              activeSurfaceId:
+                fresh || next.activeSurfaceId === null
+                  ? `feature:${missing[0]}`
+                  : next.activeSurfaceId,
+              defaultSeeded: true,
+              seededFeatureIds: [...new Set([...seeded, ...missing])],
+            };
+          });
+        }),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
@@ -872,13 +1048,18 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openThread: (ref, threadId) =>
+      openThread: (ref, threadId, pin = false) =>
         set((state) =>
           rightPanelHostRef(ref).threadId === threadId
             ? state
-            : userAction(state, scopedThreadKey(ref), (current) =>
-                upsertSurface(current, threadSurface(threadId)),
-              ),
+            : {
+                ...userAction(state, scopedThreadKey(ref), (current) =>
+                  upsertSurface(current, threadSurface(threadId)),
+                ),
+                ...(pin
+                  ? { pinnedSurfaces: pinSurface(state.pinnedSurfaces, threadSurface(threadId)) }
+                  : {}),
+              },
         ),
       openLinkedThread: (ref, target) =>
         set((state) =>
@@ -938,6 +1119,18 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               : current.surfaces;
             return upsertSurface({ ...current, surfaces: withoutPlaceholder }, surface);
           }),
+        ),
+      revealBrowser: (ref, tabId) =>
+        set((state) =>
+          automaticUpdate(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(
+              {
+                ...current,
+                surfaces: current.surfaces.filter((entry) => entry.id !== "browser:new"),
+              },
+              browserSurface(tabId),
+            ),
+          ),
         ),
       openPullRequest: (ref, target) =>
         set((state) =>
@@ -1385,6 +1578,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        pinnedSurfaces: state.pinnedSurfaces,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).flatMap(([threadKey, threadState]) =>
             isPullRequestsPanelKey(threadKey)
@@ -1400,11 +1594,21 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         threadPanelVisibilityByThreadKey: Object.fromEntries(
           Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(
             ([threadKey, visibility]) =>
-              visibility.inlineOpen ? [] : [[threadKey, { inlineOpen: false, popoverOpen: false }]],
+              visibility.inlineOpen === defaultThreadPanelVisibility().inlineOpen
+                ? []
+                : [[threadKey, { inlineOpen: visibility.inlineOpen, popoverOpen: false }]],
           ),
         ),
       }),
       migrate: migratePersistedRightPanelState,
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<RightPanelStoreState>;
+        return {
+          ...current,
+          ...saved,
+          pinnedSurfaces: decodePinnedSurfaces(saved.pinnedSurfaces),
+        };
+      },
     },
   ),
 );
@@ -1447,8 +1651,8 @@ export function selectThreadPanelVisibility(
   byThreadKey: Record<string, ThreadPanelVisibility>,
   ref: ScopedThreadRef | null | undefined,
 ): ThreadPanelVisibility {
-  if (!ref) return DEFAULT_THREAD_PANEL_VISIBILITY;
-  return byThreadKey[scopedThreadKey(ref)] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+  if (!ref) return defaultThreadPanelVisibility();
+  return byThreadKey[scopedThreadKey(ref)] ?? defaultThreadPanelVisibility();
 }
 
 export function selectThreadPanelOpen(

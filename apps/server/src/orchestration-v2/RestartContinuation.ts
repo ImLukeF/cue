@@ -20,6 +20,7 @@ import type {
 
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
+import { sendRestartContinuationIfAdmitted } from "./RestartContinuationGate.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
   type BackgroundWorkLossCause,
@@ -332,7 +333,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         : note.settled
           ? noteText
           : `${noteText}\n\n${CONTINUE_PROMPT}`;
-    yield* threads
+    const sent = yield* threads
       .dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`command:restart-continuation:${input.sourceRunId}`),
@@ -346,8 +347,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
             input.cause === "provider_exit"
               ? "The agent runtime exited and stopped background work"
               : note.settled
-                ? "T3 Code restarted and stopped background work"
-                : "T3 Code restarted and resumed this turn",
+                ? "Cue restarted and stopped background work"
+                : "Cue restarted and resumed this turn",
           detail: text,
         },
         attachments: [],
@@ -374,7 +375,14 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
               sourceRunId: input.sourceRunId,
             }),
         }),
+        // A product feature that owns the thread (task-agent runs) may refuse it.
+        (dispatch) => sendRestartContinuationIfAdmitted(input, dispatch),
       );
+    if (!sent)
+      yield* Effect.logInfo("orchestration-v2.restart-continuation.not-admitted", {
+        threadId: input.threadId,
+        sourceRunId: input.sourceRunId,
+      });
   },
   // Declined child continuations still owe parent results; existing continuation runs settle them instead.
   (effect, input) =>

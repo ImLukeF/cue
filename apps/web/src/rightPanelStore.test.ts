@@ -27,6 +27,7 @@ beforeEach(() => {
     threadPanelVisibilityByThreadKey: {},
     userActionRevisionByThreadKey: {},
     closeRevisionByThreadKey: {},
+    pinnedSurfaces: [],
   });
 });
 
@@ -848,6 +849,64 @@ describe("rightPanelStore", () => {
     ).toEqual({ inlineOpen: true, popoverOpen: true });
   });
 
+  it("keeps one tab per feature surface and closes it like any other", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "files");
+    store.openFeature(refA, "tasks");
+    store.open(refA, "files");
+    store.openFeature(refA, "tasks");
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "feature:tasks",
+      surfaces: [
+        { id: "files", kind: "files" },
+        { id: "feature:tasks", kind: "feature", featureSurfaceId: "tasks" },
+      ],
+    });
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB)).toEqual({
+      isOpen: false,
+      activeSurfaceId: null,
+      surfaces: [],
+    });
+
+    store.closeSurface(refA, "feature:tasks");
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "files",
+      surfaces: [{ id: "files", kind: "files" }],
+    });
+    store.openFeature(refA, "tasks");
+    store.closeSurface(refA, "files");
+    store.closeSurface(refA, "feature:tasks");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+  });
+
+  it("restores saved feature surfaces and drops malformed ones", () => {
+    expect(
+      migratePersistedRightPanelState({
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "feature:tasks",
+            surfaces: [
+              { id: "feature:tasks", kind: "feature", featureSurfaceId: "tasks" },
+              { id: "feature:notes", kind: "feature" },
+              { id: "feature:pins", kind: "feature", featureSurfaceId: "tasks" },
+            ],
+          },
+        },
+      }),
+    ).toEqual({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "feature:tasks",
+          surfaces: [{ id: "feature:tasks", kind: "feature", featureSurfaceId: "tasks" }],
+        },
+      },
+      threadPanelVisibilityByThreadKey: {},
+    });
+  });
   it("opens workspace-root links as the singleton files explorer", () => {
     const store = useRightPanelStore.getState();
     store.openFile(refA, "README.md");
@@ -1392,5 +1451,27 @@ describe("rightPanelStore", () => {
     store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-b"]);
     expect(surfaceIds()).toEqual(["browser:tab-a", "terminal:term-1", "diff", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
+  });
+});
+
+describe("pinned tabs", () => {
+  it("adds a tab picked from the menu to every chat until it is closed", async () => {
+    const bot = ThreadId.make("bot-chat:bot:1");
+    const store = useRightPanelStore.getState();
+    store.openThread(refA, bot, true);
+    store.openFeature(refA, "tasks.automations", true);
+
+    await reloadRightPanelStore();
+    useRightPanelStore.getState().ensurePinnedSurfaces(refB);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual([`thread:${bot}`, "feature:tasks.automations"]);
+
+    useRightPanelStore.getState().closeSurface(refB, `thread:${bot}`);
+    expect(useRightPanelStore.getState().pinnedSurfaces.map((surface) => surface.id)).toEqual([
+      "feature:tasks.automations",
+    ]);
   });
 });

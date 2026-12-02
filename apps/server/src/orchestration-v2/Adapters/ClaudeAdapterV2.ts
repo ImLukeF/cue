@@ -109,6 +109,9 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderGoal,
+  type OrchestrationV2ProviderMcpFailureReason,
+  type OrchestrationV2ProviderMcpStatus,
+  providerMcpStatusEqual,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2PlanStep,
   type OrchestrationV2PendingBackgroundTask,
@@ -240,8 +243,10 @@ import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
+  makeProviderCrashFailure,
   makeProviderFailure,
   makeProviderRetryTurnItem,
+  readProviderErrorText,
   PROVIDER_RETRY_BUDGET_MS,
   providerProcessExitGuidance,
 } from "@t3tools/provider-core/server/failure";
@@ -859,6 +864,61 @@ export interface ClaudeAgentSdkQuerySession {
   >;
   readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly close: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  /** How Claude took the t3-code server when the query opened; absent when it had none. */
+  readonly t3McpRegistration?: ClaudeT3McpRegistration;
+}
+
+export interface ClaudeT3McpRegistration {
+  readonly outcome: "attached" | "failed" | "timeout";
+  readonly reason?: OrchestrationV2ProviderMcpFailureReason;
+}
+
+/** One entry of init's `mcp_servers` or of `mcpServerStatus()`. */
+export interface ClaudeMcpServerState {
+  readonly name: string;
+  readonly status: string;
+}
+
+const CLAUDE_T3_MCP_SERVER = "t3-code";
+
+/**
+ * The session's MCP status after a registration result or a server list. Init
+ * lists every server at each turn start, so a t3-code server that was attached
+ * and now reads failed has dropped mid-session. Pending and disabled entries
+ * say nothing new.
+ */
+export function claudeMcpStatus(input: {
+  readonly previous: OrchestrationV2ProviderMcpStatus | undefined;
+  readonly registration?: ClaudeT3McpRegistration;
+  readonly servers?: ReadonlyArray<ClaudeMcpServerState>;
+}): OrchestrationV2ProviderMcpStatus {
+  const { previous, registration, servers } = input;
+  let t3 = registration ?? previous?.t3;
+  const t3Status = servers?.find((server) => server.name === CLAUDE_T3_MCP_SERVER)?.status;
+  if (t3Status === "connected") {
+    t3 = { outcome: "attached" };
+  } else if (t3Status === "needs-auth") {
+    t3 = { outcome: "failed", reason: "needs_auth" };
+  } else if (t3Status === "failed" && t3?.outcome !== "failed") {
+    t3 =
+      t3?.outcome === "attached" || t3?.outcome === "disconnected"
+        ? { outcome: "disconnected", reason: "connection_lost" }
+        : { outcome: "failed", reason: "unknown" };
+  }
+  const userServers =
+    servers?.filter(
+      (server) => server.name !== CLAUDE_T3_MCP_SERVER && server.status !== "disabled",
+    ) ?? [];
+  return {
+    ...(t3 === undefined ? {} : { t3 }),
+    userServerCount: servers === undefined ? (previous?.userServerCount ?? 0) : userServers.length,
+    failedUserServers:
+      servers === undefined
+        ? (previous?.failedUserServers ?? [])
+        : userServers
+            .filter((server) => server.status === "failed" || server.status === "needs-auth")
+            .map((server) => server.name),
+  };
 }
 
 type ClaudeQueryStreamExit = Exit.Exit<void, ClaudeAgentSdkQueryRunnerError>;
@@ -1880,7 +1940,7 @@ export const layerQueryRunner: Layer.Layer<
         });
         return child;
       };
-      const queryRuntime = yield* Effect.uninterruptibleMask((restore) =>
+      const { queryRuntime, t3McpRegistration } = yield* Effect.uninterruptibleMask((restore) =>
         Effect.try({
           try: () =>
             withoutClaudeCanUseToolShadowedWarning(() =>
@@ -1891,9 +1951,10 @@ export const layerQueryRunner: Layer.Layer<
             ),
           catch: (cause) => queryRunnerError(cause, "query"),
         }).pipe(
-          Effect.tap((queryRuntime) =>
+          Effect.flatMap((queryRuntime) =>
             restore(
               Effect.gen(function* () {
+                let t3McpRegistration: ClaudeT3McpRegistration | undefined;
                 if (mcpServers !== undefined) {
                   const timedOut = (phase: ClaudeMcpRegistrationTimeoutError["phase"]) => () =>
                     Effect.logWarning("orchestration-v2.claude-mcp-registration-timeout", {
@@ -1920,12 +1981,18 @@ export const layerQueryRunner: Layer.Layer<
                   const onStartupPhase = input.onStartupPhase ?? (() => Effect.void);
                   yield* onStartupPhase("mcp");
                   // Errors and mcp_status can echo headers; log only server names.
-                  const failed = yield* Effect.tryPromise({
+                  const { failed, reason } = yield* Effect.tryPromise({
                     try: () => queryRuntime.setMcpServers(mcpServers),
                     catch: (cause) => queryRunnerError(cause, "setMcpServers"),
                   }).pipe(
-                    Effect.map((result) => Object.keys(result.errors)),
-                    Effect.orElseSucceed(() => Object.keys(mcpServers)),
+                    Effect.map((result) => ({
+                      failed: Object.keys(result.errors),
+                      reason: "rejected" as const,
+                    })),
+                    Effect.orElseSucceed(() => ({
+                      failed: Object.keys(mcpServers),
+                      reason: "request_failed" as const,
+                    })),
                     Effect.timeoutOrElse({
                       duration: CLAUDE_MCP_REGISTRATION_TIMEOUT,
                       orElse: timedOut("setMcpServers"),
@@ -1939,6 +2006,11 @@ export const layerQueryRunner: Layer.Layer<
                       servers: failed,
                     });
                   }
+                  if (CLAUDE_T3_MCP_SERVER in mcpServers) {
+                    t3McpRegistration = failed.includes(CLAUDE_T3_MCP_SERVER)
+                      ? { outcome: "failed", reason }
+                      : { outcome: "attached" };
+                  }
                 }
                 yield* logProtocolEvent({
                   direction: "outgoing",
@@ -1948,6 +2020,7 @@ export const layerQueryRunner: Layer.Layer<
                     options: loggedClaudeQueryOptions(input.options),
                   },
                 });
+                return t3McpRegistration;
               }),
             ).pipe(
               Effect.onError(() =>
@@ -1973,6 +2046,7 @@ export const layerQueryRunner: Layer.Layer<
                   Effect.orDie,
                 ),
               ),
+              Effect.map((t3McpRegistration) => ({ queryRuntime, t3McpRegistration })),
             ),
           ),
         ),
@@ -2263,6 +2337,7 @@ export const layerQueryRunner: Layer.Layer<
             }),
           ),
         ),
+        ...(t3McpRegistration === undefined ? {} : { t3McpRegistration }),
       } satisfies ClaudeAgentSdkQuerySession;
     });
 
@@ -2588,11 +2663,15 @@ export function makeClaudeQueryOptions(input: {
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"];
   readonly attachmentsDir?: string;
+  /** Linked project folders the session may also read and edit. */
+  readonly additionalDirectories?: ReadonlyArray<string>;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  /** False keeps the orchestration block out even with the T3 MCP server attached. */
+  readonly orchestrationInstructions?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
@@ -2604,6 +2683,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly onUserPromptSubmit?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -2760,7 +2840,9 @@ export function makeClaudeQueryOptions(input: {
         }) +
           (input.mcpServers === undefined
             ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+            : (input.orchestrationInstructions === false
+                ? ""
+                : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
@@ -2769,13 +2851,16 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || input.onStop !== undefined
+    ...(deviceInstructions || input.onStop !== undefined || input.onUserPromptSubmit !== undefined
       ? {
           hooks: {
             ...(deviceInstructions
               ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.onUserPromptSubmit === undefined
+              ? {}
+              : { UserPromptSubmit: [{ hooks: [input.onUserPromptSubmit] }] }),
           },
         }
       : {}),
@@ -2788,6 +2873,7 @@ export function makeClaudeQueryOptions(input: {
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
     ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
+    ...(input.additionalDirectories ?? []),
     ...claudeLaunchArgDirectories(input.settings?.launchArgs),
   ];
   const withDirectories =
@@ -2900,9 +2986,6 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_submit_output",
 ];
 
-// The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
-const CLAUDE_T3_MCP_SERVER = "t3-code";
-
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
@@ -2916,6 +2999,7 @@ export function claudeMcpQueryOverrides(input: {
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  readonly orchestrationInstructions?: boolean;
 } {
   const session = input.mcpSession;
   if (session === undefined) {
@@ -2936,6 +3020,7 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
+    orchestrationInstructions: McpProviderSession.wantsOrchestrationInstructions(session),
   };
 }
 
@@ -3028,6 +3113,14 @@ function nextClaudeGoal(
     checks: (current.checks ?? 0) + 1,
     lastCheck: text.slice(prefix.length).trim(),
   };
+}
+
+function isClaudeLoginNotice(message: SDKMessage): boolean {
+  return (
+    message.type === "assistant" &&
+    message.error === "authentication_failed" &&
+    textFromClaudeContent(message.message.content).includes("/login")
+  );
 }
 
 /** The CLI confirms a goal change as a synthetic reply; the goal row shows that change instead. */
@@ -4122,6 +4215,7 @@ export function claudeEffectiveQueryPolicyKey(
   mcpOverrides: {
     readonly allowedTools?: ReadonlyArray<string>;
     readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+    readonly orchestrationInstructions?: boolean;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
@@ -4135,6 +4229,8 @@ export function claudeEffectiveQueryPolicyKey(
         : { allowedTools: mcpOverrides.allowedTools }),
     }),
     mcpServers: mcpOverrides.mcpServers,
+    // The system prompt is fixed when the process opens.
+    orchestrationInstructions: mcpOverrides.orchestrationInstructions,
   });
 }
 
@@ -5116,39 +5212,99 @@ function resultUserFacingError(result: SDKResultMessage): string | undefined {
 }
 
 const CONTEXT_WINDOW_FULL_ERROR =
-  "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new thread.";
+  "This conversation is too long for the model. Run /compact or start a new thread.";
+const CLAUDE_USAGE_LIMIT_TEXT =
+  "Claude usage limit reached. Switch to another model or provider to keep working now.";
+const CLAUDE_SIGNED_OUT_TEXT =
+  "Claude Code isn't signed in. Sign in from Settings → Providers → Connect your agents, then send the message again.";
+const CLAUDE_NO_CREDIT_TEXT =
+  'The Claude account in use has no credit ("Credit balance is too low"). Add credit to that account, or sign in with a Claude subscription in Settings and remove any ANTHROPIC_API_KEY that overrides it. Then send the message again.';
+const CLAUDE_INVALID_API_KEY_TEXT =
+  "Anthropic rejected the API key Claude Code is using. Fix or remove ANTHROPIC_API_KEY (or your API key helper) so Claude Code uses your subscription login, then send the message again.";
+
+/**
+ * Account and billing failures the CLI labels on its synthetic error message.
+ * Their HTTP status (often 400) says nothing about the request itself.
+ */
+function claudeAccountFailure(
+  error: SDKAssistantMessage["error"],
+  cliText: string,
+): { readonly message: string; readonly code: string } | undefined {
+  const reason = cliText.replaceAll(" · ", ". ").replace(/[.\s]+$/u, "");
+  const refused = (fallback: string) =>
+    `Anthropic refused the Claude account in use: ${reason.length > 0 ? reason : fallback}.`;
+  switch (error) {
+    case "billing_error":
+      return { message: CLAUDE_NO_CREDIT_TEXT, code: "billing_error" };
+    case "account_on_hold":
+      return { message: refused("the account is on hold"), code: error };
+    case "oauth_org_not_allowed":
+      return {
+        message: refused("the organization does not allow subscription sign-in for Claude Code"),
+        code: error,
+      };
+    case "verification_required":
+      return { message: refused("the organization must be verified first"), code: error };
+    case "authentication_failed":
+      return /^Invalid API key\b/u.test(cliText)
+        ? { message: CLAUDE_INVALID_API_KEY_TEXT, code: "invalid_api_key" }
+        : undefined;
+    case "invalid_request":
+      return /disabled organization|organization has been disabled/iu.test(cliText)
+        ? { message: refused("the organization is disabled"), code: "organization_disabled" }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
 
 function terminalResultError(
   reason: SDKResultMessage["terminal_reason"],
   failureHint?: string,
+  apiErrorStatus?: number | null,
 ): string | undefined {
   switch (reason) {
     case "api_error":
-      return failureHint ?? "Claude gave up after repeated API errors.";
+      if (failureHint !== undefined) return failureHint;
+      // A 4xx other than a rate limit is a rejection that waiting will not fix.
+      if (apiErrorStatus != null && apiErrorStatus >= 400 && apiErrorStatus < 500) {
+        return `Anthropic rejected this request (${apiErrorStatus}). Change the message or its attachments, then send it again.`;
+      }
+      return `Claude stopped after several failed requests to Anthropic${
+        apiErrorStatus == null ? "" : ` (${apiErrorStatus})`
+      }. Wait a minute and send the message again.`;
     case "malformed_tool_use_exhausted":
-      return "Claude gave up after repeated malformed tool calls.";
+      return "Claude kept making tool calls it couldn't complete, so it gave up. Send the message again, or rephrase it.";
     case "budget_exhausted":
-      return "Claude stopped: the turn's token budget was exhausted.";
+      return "Claude used up this reply's token budget. Ask it to continue.";
     case "structured_output_retry_exhausted":
-      return "Claude could not produce the requested structured output.";
+      return "Claude couldn't produce its answer in the required format. Send the message again.";
     case "tool_deferred_unavailable":
-      return "Claude could not resume a deferred tool call: the tool is no longer available.";
+      return "Claude was waiting on a tool that is no longer available. Send the message again.";
     case "turn_setup_failed":
-      return "Claude could not start the turn.";
+      return "Claude couldn't start this reply. Send the message again.";
     case "blocking_limit":
       // blocking_limit also means context exhaustion; only rate-limit evidence sets the hint.
       return failureHint ?? CONTEXT_WINDOW_FULL_ERROR;
     case "rapid_refill_breaker":
-      return "Claude stopped: the context refilled too quickly after compaction.";
+      return "This conversation filled up again right after it was compacted. Start a new thread to continue.";
     case "prompt_too_long":
       return CONTEXT_WINDOW_FULL_ERROR;
     case "image_error":
-      return "Claude stopped: an image in the conversation could not be processed.";
+      return "Claude couldn't process an image in this conversation. Remove it and send the message again.";
     case "model_error":
-      return "Claude stopped: the model returned an error.";
+      return "The model returned an error. Send the message again.";
     default:
       return undefined;
   }
+}
+
+/** `API Error: 403 {"type":"error","error":{"message":"..."}}` read as a sentence. */
+function claudeRejectedText(result: string): string {
+  const { reason, status } = readProviderErrorText(result);
+  return `Anthropic rejected the request${reason === undefined ? "" : `: ${reason}`}.${
+    status === 403 ? " Check that your account has access to this model." : ""
+  }`;
 }
 
 function isOverloadedResult(result: SDKResultMessage): boolean {
@@ -5347,6 +5503,7 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  extra?: { readonly detail?: string | undefined; readonly permissionCode?: string | undefined },
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
     failureHint === undefined &&
@@ -5364,10 +5521,12 @@ function providerFailureFromResult(
   if (gatewayResetAt !== undefined) {
     return makeProviderFailure({
       class: "usage_limit",
-      message: "Claude API rate limit reached. Try again later.",
+      driver: CLAUDE_PROVIDER,
+      message: CLAUDE_USAGE_LIMIT_TEXT,
       code: "api_error_429",
       retryable: true,
       resetAt: gatewayResetAt,
+      detail: message.subtype === "success" ? message.result : undefined,
     });
   }
   const failureClass =
@@ -5375,30 +5534,42 @@ function providerFailureFromResult(
       ? "usage_limit"
       : "provider_error";
   const listedError = resultUserFacingError(message);
-  const apiErrorMessage =
-    message.subtype === "success" &&
-    message.terminal_reason === "api_error" &&
-    message.result.trim().startsWith("API Error:")
-      ? withoutTrailingHighSurrogate(
-          makeProviderFailure({ message: message.result }).message.slice(0, 500),
-        )
+  const apiErrorStatus = message.subtype === "success" ? (message.api_error_status ?? null) : null;
+  // Claude's own "update Claude Code" text says what to do; the 4xx catch-all below would hide it.
+  const unsupportedVersion =
+    failureHint === undefined && message.subtype === "success"
+      ? CLAUDE_UNSUPPORTED_VERSION_ERROR.test(message.result.trim())
+        ? message.result.trim()
+        : message.terminal_reason === "api_error" && message.result.trim().startsWith("API Error:")
+          ? withoutTrailingHighSurrogate(
+              makeProviderFailure({ message: message.result }).message.slice(0, 500),
+            )
+          : undefined
       : undefined;
   const structuredError = isOverloadedResult(message)
-    ? "Claude API is overloaded (529). Try again shortly."
+    ? "Anthropic is overloaded right now (529). Wait a minute and send the message again."
     : message.subtype === "success" && message.api_error_status === 429
-      ? "Claude API rate limit reached. Try again later."
-      : terminalResultError(message.terminal_reason, failureHint ?? apiErrorMessage);
+      ? CLAUDE_USAGE_LIMIT_TEXT
+      : (unsupportedVersion ??
+        terminalResultError(message.terminal_reason, failureHint, apiErrorStatus));
+  const permissionCode = extra?.permissionCode;
   if (message.subtype !== "success") {
+    const native = message.errors.join("\n");
     return makeProviderFailure({
-      message: listedError ?? structuredError ?? message.errors.join("\n"),
-      code: message.subtype,
-      class: failureClass,
+      driver: CLAUDE_PROVIDER,
+      message:
+        structuredError ??
+        (listedError === undefined
+          ? undefined
+          : `Claude stopped before finishing: ${listedError.replace(/[.\s]+$/u, "")}. Send the message again.`),
+      code: permissionCode ?? message.subtype,
+      class: permissionCode === undefined ? failureClass : "permission_error",
+      detail: extra?.detail ?? (native.length > 0 ? native : undefined),
     });
   }
   if (!message.is_error && structuredError === undefined) {
     return null;
   }
-  const apiErrorStatus = message.api_error_status ?? null;
   // API-key sessions get no rate_limit_info, so a gateway's 429 carries its reset only as text.
   const resetAt =
     apiErrorStatus === 429 && message.result.startsWith("API Error:")
@@ -5418,21 +5589,43 @@ function providerFailureFromResult(
         )
       : undefined;
   return makeProviderFailure({
-    message: listedError ?? structuredError ?? failureHint ?? message.result,
+    driver: CLAUDE_PROVIDER,
+    message:
+      structuredError ??
+      failureHint ??
+      (listedError === undefined
+        ? claudeRejectedText(message.result)
+        : `Claude stopped before finishing: ${listedError.replace(/[.\s]+$/u, "")}. Send the message again.`),
     code:
-      apiErrorStatus === null
+      permissionCode ??
+      (apiErrorStatus === null
         ? (message.terminal_reason ?? "sdk_result_error")
-        : `api_error_${apiErrorStatus}`,
-    class: failureClass,
+        : `api_error_${apiErrorStatus}`),
+    class: permissionCode === undefined ? failureClass : "permission_error",
     retryable: apiErrorStatus === 429 || apiErrorStatus === 529 ? true : null,
     resetAt: resetAt ?? null,
+    detail: extra?.detail ?? listedError ?? message.result,
   });
 }
 
+const CLAUDE_RETRY_REASONS: Record<string, string> = {
+  rate_limit: "the usage limit was hit",
+  overloaded: "Anthropic is overloaded",
+  server_error: "Anthropic had a server error",
+  network: "the network dropped",
+  timeout: "the request timed out",
+  authentication_failed: "the sign-in was rejected",
+};
+
 function providerFailureFromApiRetry(message: SDKAPIRetryMessage): OrchestrationV2ProviderFailure {
-  const errorName = message.error.replaceAll("_", " ");
+  const reason =
+    CLAUDE_RETRY_REASONS[message.error] ??
+    (message.error_status === null
+      ? "the connection failed"
+      : `Anthropic answered ${Math.trunc(message.error_status)}`);
   return makeProviderFailure({
-    message: `Claude API ${errorName}.`,
+    driver: CLAUDE_PROVIDER,
+    message: `Claude's request failed (${reason}), so it is retrying automatically.`,
     code:
       message.error_status === null
         ? message.error
@@ -5661,6 +5854,7 @@ interface ActiveClaudeTurnContext {
   readonly ignoredTaskIds: Set<string>;
   readonly announcedUsageLimits: Set<string>;
   authenticationFailureMessage: string | undefined;
+  accountFailure: ReturnType<typeof claudeAccountFailure>;
   readonly rejectedRateLimitTypes: Set<string>;
   readonly rateLimitResetTimes: Map<string, string | null>;
   latestAssistantRateLimit: {
@@ -5686,6 +5880,8 @@ interface ActiveClaudeTurnContext {
   promptEcho: "pending" | "confirmed";
   // MCP app notes this turn's prompt carries, recorded as delivered only if the turn completes.
   appContextOffered?: ReadonlyMap<string, string> | undefined;
+  // One-shot flag so a mid-turn steer does not re-deliver per-turn instructions.
+  turnInstructionsDelivered?: boolean;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
@@ -7102,6 +7298,39 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
             },
           });
+        });
+        const mcpStatus = yield* Ref.make<OrchestrationV2ProviderMcpStatus | undefined>(undefined);
+        const updateMcpStatus = Effect.fnUntraced(function* (
+          update: Omit<Parameters<typeof claudeMcpStatus>[0], "previous">,
+        ) {
+          const previous = yield* Ref.get(mcpStatus);
+          const next = claudeMcpStatus({ previous, ...update });
+          // Replays and sessions without MCP list no servers; nothing to report.
+          if (previous === undefined && next.t3 === undefined && next.userServerCount === 0) return;
+          if (providerMcpStatusEqual(previous, next)) return;
+          yield* Ref.set(mcpStatus, next);
+          yield* emitProviderEvent({
+            type: "provider_session.updated",
+            driver: CLAUDE_PROVIDER,
+            providerSession: { ...session, mcp: next, updatedAt: yield* DateTime.now },
+          });
+        });
+
+        // A server that drops mid-turn shows in the next init only after the user
+        // has sent another message, so each turn's result asks for the list too.
+        const probeMcpStatus = Effect.fn("ClaudeAdapterV2.probeMcpStatus")(function* (
+          querySession: ClaudeAgentSdkQuerySession,
+        ) {
+          if ((yield* Ref.get(mcpStatus))?.t3 === undefined) return;
+          yield* querySession.mcpServerStatus.pipe(
+            Effect.flatMap((servers) =>
+              sdkMessageLock.withPermits(1)(updateMcpStatus({ servers })),
+            ),
+            Effect.timeout("15 seconds"),
+            // Replays die on a status probe they never recorded.
+            Effect.ignoreCause,
+            Effect.forkIn(sessionScope),
+          );
         });
 
         // Claude has no recovered frame; the next assistant message proves recovery.
@@ -10442,7 +10671,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     `terminal-failure:${input.context.providerTurnId}`,
                   ),
                   status: input.status,
-                  failure: input.failure ?? makeProviderFailure({ class: "provider_error" }),
+                  failure:
+                    input.failure ??
+                    makeProviderFailure({ class: "provider_error", driver: CLAUDE_PROVIDER }),
                   ...(providerRetry === undefined
                     ? {}
                     : {
@@ -10714,10 +10945,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ...(interrupted
                 ? {}
                 : {
-                    failure: makeProviderFailure({
+                    failure: makeProviderCrashFailure({
+                      driver: CLAUDE_PROVIDER,
                       cause: cause === undefined ? undefined : Cause.squash(cause),
-                      ...(cause === undefined ? {} : claudeProcessExitFailure(cause)),
-                      class: "transport_error",
+                      reason:
+                        cause === undefined ? undefined : claudeProcessExitFailure(cause)?.message,
                     }),
                   }),
             });
@@ -11704,7 +11936,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               failure: makeProviderFailure({
                 class: "provider_error",
                 code: "claude_mod_ui_unsupported",
-                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which T3 Code cannot show. Disable the mod for sessions run from T3 Code, or run the task in the Claude Code terminal.`,
+                message: `The Claude Code mod "${focusedPlugin}" is waiting for input in its terminal pane, which Cue cannot show. Disable the mod for sessions run from Cue, or run the task in the Claude Code terminal.`,
               }),
             });
             // Closing ends the CLI process and abandons the held tool call
@@ -11929,6 +12161,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   };
                 }
               }
+              context.accountFailure ??= claudeAccountFailure(
+                message.error,
+                textFromClaudeContent(message.message.content).trim(),
+              );
               if (message.error === "authentication_failed") {
                 context.authenticationFailureMessage = claudeSignedOutMessage({
                   configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
@@ -12784,6 +13020,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             });
             return;
           }
+          // The failure card gives Cue's sign-in step; the CLI's "/login" is not one here.
+          if (isClaudeLoginNotice(message)) return;
           if (isClaudeGoalAcknowledgement(message)) {
             // The CLI repeats a local command's output as the turn's result text.
             if (assistantText !== null) {
@@ -12931,7 +13169,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (!isClaudeProviderContinuationTurn(context.input)) {
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
+            const accountFailure = context.accountFailure;
             const usageLimited =
+              accountFailure === undefined &&
               context.authenticationFailureMessage === undefined &&
               (context.rejectedRateLimitTypes.size > 0 ||
                 context.latestAssistantRateLimit !== null) &&
@@ -12944,6 +13184,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             // The CLI also labels 403 authentication_failed; show its text because login cannot grant access.
             const permissionDenied =
               message.subtype === "success" && message.api_error_status === 403;
+            const authFailed =
+              !permissionDenied && context.authenticationFailureMessage !== undefined;
             const rewrittenVersion = claudeRewrittenVersion(message, liveQuery.claudeCodeVersion);
             const endpointHost =
               rewrittenVersion === undefined
@@ -12962,12 +13204,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               endpointHost === undefined
                 ? undefined
                 : `The custom API endpoint ${endpointHost} reported Claude Code ${rewrittenVersion}, but this session runs Claude Code ${liveQuery.claudeCodeVersion}. Running claude update will not fix this; the endpoint or a proxy behind it rewrote the version.`;
-            const failureHint = permissionDenied
-              ? message.result
-              : (context.authenticationFailureMessage ??
-                (usageLimited
-                  ? "Claude usage limit reached. Send the message again once the limit resets."
-                  : rewrittenVersionError));
+            const failureHint =
+              accountFailure?.message ??
+              (permissionDenied
+                ? claudeRejectedText(message.result)
+                : authFailed
+                  ? CLAUDE_SIGNED_OUT_TEXT
+                  : usageLimited
+                    ? CLAUDE_USAGE_LIMIT_TEXT
+                    : rewrittenVersionError);
             // Usage-limited /compact reports success; fail it so queued messages wait for the limit to clear.
             const limitedCompaction =
               usageLimited && message.subtype === "success" && message.local_command === "compact"
@@ -12986,6 +13231,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    {
+                      permissionCode:
+                        accountFailure?.code ?? (authFailed ? "authentication_failed" : undefined),
+                      // The result, the default detail, carries the account failure's CLI text.
+                      detail:
+                        accountFailure !== undefined
+                          ? undefined
+                          : permissionDenied
+                            ? message.result
+                            : context.authenticationFailureMessage,
+                    },
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
@@ -13232,7 +13488,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 completedAt: yield* DateTime.now,
                 failure: makeProviderFailure({
                   class: "provider_error",
-                  message: "Claude acknowledged the message but never started a turn for it.",
+                  driver: CLAUDE_PROVIDER,
+                  retryable: true,
+                  message: "Claude received this message but didn't reply. Send it again.",
                 }),
               });
               return;
@@ -13970,6 +14228,29 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          // Per-turn app notes travel via hook additionalContext so Claude never stores them as user text.
+          const onUserPromptSubmit: HookCallback = () =>
+            runPromise(
+              Effect.gen(function* () {
+                const current = yield* Ref.get(activeTurn);
+                if (
+                  current === null ||
+                  current.nativeThreadId !== nativeThreadId ||
+                  current.turnInstructionsDelivered === true
+                ) {
+                  return {};
+                }
+                const note = current.input.turnInstructions;
+                if (note === undefined || note.length === 0) return {};
+                current.turnInstructionsDelivered = true;
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: "UserPromptSubmit" as const,
+                    additionalContext: note,
+                  },
+                };
+              }),
+            );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
             readOnlySandbox:
@@ -14165,6 +14446,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
+            ...(turnInput.runtimePolicy.additionalDirectories === undefined
+              ? {}
+              : { additionalDirectories: turnInput.runtimePolicy.additionalDirectories }),
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
@@ -14187,6 +14471,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
+            ...(mcpOverrides.orchestrationInstructions === undefined
+              ? {}
+              : { orchestrationInstructions: mcpOverrides.orchestrationInstructions }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
@@ -14198,6 +14485,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            onUserPromptSubmit,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
@@ -14228,6 +14516,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? openQueryRuntime
               : adapterOptions.installationGate.execute(adapterOptions.instanceId, openQueryRuntime)
           ).pipe(
+            Effect.tapError((error) =>
+              error.method === "setMcpServers"
+                ? updateMcpStatus({ registration: { outcome: "timeout", reason: "no_response" } })
+                : Effect.void,
+            ),
             Effect.onError(() =>
               closedExistingNativeThreadId === nativeThreadId
                 ? Effect.gen(function* () {
@@ -14239,6 +14532,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 : Effect.void,
             ),
           );
+          if (querySession.t3McpRegistration !== undefined) {
+            yield* updateMcpStatus({ registration: querySession.t3McpRegistration });
+          }
           // Mark only successful opens; retries must not resume sessions that failed to create.
           yield* Ref.update(openedNativeThreads, (current) => {
             if (current.has(nativeThreadId)) {
@@ -14377,9 +14673,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       reportedContextWindows.set(model, window);
                       resultsReportingNewContextWindow.add(message);
                     }
+                    return probeMcpStatus(querySession).pipe(
+                      Effect.andThen(handleSdkMessage({ query: querySession, message })),
+                    );
                   }
                   const isInit = message.type === "system" && message.subtype === "init";
-                  const handled = handleSdkMessage({ query: querySession, message }).pipe(
+                  const handled = (
+                    isInit
+                      ? updateMcpStatus({ servers: message.mcp_servers }).pipe(
+                          Effect.andThen(handleSdkMessage({ query: querySession, message })),
+                        )
+                      : handleSdkMessage({ query: querySession, message })
+                  ).pipe(
                     Effect.andThen(
                       isInit
                         ? Ref.get(activeTurn).pipe(
@@ -14625,6 +14930,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ignoredTaskIds: new Set(),
               announcedUsageLimits: new Set(),
               authenticationFailureMessage: undefined,
+              accountFailure: undefined,
               rejectedRateLimitTypes: new Set(),
               rateLimitResetTimes: new Map(),
               latestAssistantRateLimit: null,

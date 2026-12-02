@@ -7,39 +7,77 @@ import * as PlatformError from "effect/PlatformError";
 
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect.each(["t3code", "T3 Code (Alpha)"])(
-  "preserves Windows credential keys from %s without copying browser databases",
-  (sourceName) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-profile-" });
-      const source = path.join(directory, sourceName);
-      const destination = path.join(directory, "t3code-v2");
-      const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
-      yield* fs.makeDirectory(path.join(directory, "T3 Code (Alpha)"), { recursive: true });
-      yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
-      yield* fs.writeFileString(path.join(source, "Local State"), state);
-      yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");
-      yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment: false,
-        platform: "win32",
-      });
-      assert.equal(yield* fs.readFileString(path.join(destination, "Local State")), state);
-      assert.equal(yield* fs.readFileString(path.join(source, "Local State")), state);
-      assert.isFalse(yield* fs.exists(path.join(destination, "IndexedDB")));
-      yield* fs.writeFileString(path.join(destination, "Local State"), "existing V2 state");
-      yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment: false,
-        platform: "win32",
-      });
+// Cue keeps V1's Electron profile folders so an auto-updated V1
+// install keeps its sign-ins, safeStorage keys and browser profiles.
+it.effect.each([
+  { appVersion: "0.0.45", isDevelopment: false, expected: "Cue" },
+  { appVersion: "0.0.45", isDevelopment: true, expected: "Cue (Dev)" },
+  { appVersion: "0.0.45-nightly.20261005.1", isDevelopment: false, expected: "Cue" },
+  { appVersion: "0.0.45-localtest.1", isDevelopment: false, expected: "Cue Local Test" },
+  { appVersion: "0.0.45-demo.1", isDevelopment: false, expected: "Cue Demo" },
+])("uses the V1 profile folder $expected", ({ appVersion, isDevelopment, expected }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "upc-profile-" });
+    for (const platform of ["darwin", "win32", "linux"] as const) {
       assert.equal(
-        yield* fs.readFileString(path.join(destination, "Local State")),
-        "existing V2 state",
+        yield* resolveUserDataPath({
+          appDataDirectory: directory,
+          appVersion,
+          isDevelopment,
+          platform,
+        }),
+        path.join(directory, expected),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps an existing V1 Windows profile in place", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "upc-profile-" });
+    const profile = path.join(directory, "Cue");
+    const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
+    yield* fs.makeDirectory(path.join(directory, "t3code"), { recursive: true });
+    yield* fs.writeFileString(path.join(directory, "t3code", "Local State"), "Cue keys");
+    yield* fs.makeDirectory(profile, { recursive: true });
+    yield* fs.writeFileString(path.join(profile, "Local State"), state);
+
+    const resolved = yield* resolveUserDataPath({
+      appDataDirectory: directory,
+      appVersion: "0.0.45",
+      isDevelopment: false,
+      platform: "win32",
+    });
+
+    assert.equal(resolved, profile);
+    assert.equal(yield* fs.readFileString(path.join(profile, "Local State")), state);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("never copies another app's Windows credential keys into a new profile", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "upc-profile-" });
+    for (const other of ["t3code", "Cue (Alpha)", "t3code-v2"]) {
+      yield* fs.makeDirectory(path.join(directory, other), { recursive: true });
+      yield* fs.writeFileString(path.join(directory, other, "Local State"), "Cue keys");
+    }
+
+    const resolved = yield* resolveUserDataPath({
+      appDataDirectory: directory,
+      appVersion: "0.0.45",
+      isDevelopment: false,
+      platform: "win32",
+    });
+
+    assert.equal(resolved, path.join(directory, "Cue"));
+    assert.isFalse(yield* fs.exists(path.join(resolved, "Local State")));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 const gpuCacheDirectories = [

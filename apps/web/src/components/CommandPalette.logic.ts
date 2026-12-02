@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { plainErrorSentence } from "@t3tools/client-runtime/errors";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -34,6 +34,7 @@ import {
 import { filterFilesystemBrowseEntries } from "@t3tools/client-runtime/state/filesystem";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { type ReactNode } from "react";
+import { isProductFeatureShown } from "../product/productFlags";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { formatRelativeTimeLabel } from "../timestampFormat";
@@ -425,6 +426,7 @@ export function buildProjectActionItems(input: {
 export type BuildThreadActionItemsThread = Pick<
   SidebarThreadSummary,
   | "archivedAt"
+  | "sidebarHidden"
   | "branch"
   | "createdAt"
   | "environmentId"
@@ -444,6 +446,11 @@ export type BuildThreadActionItemsThread = Pick<
   > & {
     updatedAt: string;
   };
+
+// A build without pull requests does not find threads by them.
+function withoutHiddenPullRequests(subject: ThreadSearchSubject): ThreadSearchSubject {
+  return isProductFeatureShown("pullRequests") ? subject : { ...subject, pullRequests: [] };
+}
 
 export function buildThreadActionItems<TThread extends BuildThreadActionItemsThread>(
   input: {
@@ -467,6 +474,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
   const visibleThreads = input.threads.filter(
     (thread) =>
       thread.archivedAt === null &&
+      thread.sidebarHidden !== true &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,
@@ -505,14 +513,16 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         value: `thread:${thread.environmentId}:${thread.id}`,
         threadRef: { environmentId: thread.environmentId, threadId: thread.id },
         searchTerms: [thread.title],
-        threadSearch: threadSearchSubject(
-          {
-            ...thread,
-            latestUserMessageAt: thread.latestUserMessageAt ?? null,
-            opens: thread.opens ?? null,
-          },
-          projectTitle,
-          input.environmentLabelOf?.(thread),
+        threadSearch: withoutHiddenPullRequests(
+          threadSearchSubject(
+            {
+              ...thread,
+              latestUserMessageAt: thread.latestUserMessageAt ?? null,
+              opens: thread.opens ?? null,
+            },
+            projectTitle,
+            input.environmentLabelOf?.(thread),
+          ),
         ),
         title: thread.title,
         description,
@@ -915,11 +925,9 @@ export function buildPaletteRemoteSourceReadiness(
   return buildAddProjectRemoteSourceReadiness(discovery, resolve);
 }
 
-export function errorMessage(error: unknown, resolve: MessageResolver = m): string {
-  return (
-    (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??
-    resolve(msg("An error occurred."))
-  );
+/** Cue: a plain sentence; `resolve` stays for upstream's call sites. */
+export function errorMessage(error: unknown, _resolve: MessageResolver = m): string {
+  return plainErrorSentence(error);
 }
 
 const OVERLAY_MODE_BY_COMMAND = {

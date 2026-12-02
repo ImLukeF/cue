@@ -523,6 +523,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
           (cloudProvider !== undefined ||
             (status?.prepared === prepared && status.value?.supported !== false)));
   return {
+    busyElsewhere,
     available:
       destinationReady &&
       !busyElsewhere &&

@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { plainErrorSentence, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
@@ -50,6 +50,8 @@ import {
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
 import { type ReportLocalUpdateError, useUpdateEverything } from "./useUpdateEverything";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
+import { checkMachineTools } from "@t3tools/tasks-web/machineTools";
 
 type SidebarUpdatePopoverChangeDetails = Parameters<
   NonNullable<ComponentProps<typeof Popover>["onOpenChange"]>
@@ -163,10 +165,7 @@ export async function downloadLocalUpdate(
     if (actionError) reportError(m(msg("Could not download update")), actionError);
     return result.completed;
   } catch (error) {
-    reportError(
-      m(msg("Could not start update download")),
-      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
-    );
+    reportError(m(msg("Could not start update download")), plainErrorSentence(error));
     return false;
   }
 }
@@ -189,10 +188,7 @@ export async function installLocalUpdate(
     reportError(m(msg("Could not install update")), actionError);
     return false;
   } catch (error) {
-    reportError(
-      m(msg("Could not install update")),
-      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
-    );
+    reportError(m(msg("Could not install update")), plainErrorSentence(error));
     return false;
   }
 }
@@ -256,8 +252,9 @@ function SidebarUpdateControl() {
     isDownloading,
     showCheckIcon,
   });
+  // Cue builds have no app update feed; only an administrator's policy reads as unavailable.
   const idleTooltip =
-    !showUpdateDetails && !showCheckIcon
+    !showUpdateDetails && !showCheckIcon && updatesDenial !== undefined
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
   const tooltip = runsEverything
@@ -275,7 +272,8 @@ function SidebarUpdateControl() {
       ? false
       : showUpdateDetails
         ? isDesktopUpdateButtonDisabled(state)
-        : !canCheckForUpdate(state);
+        : // Cue: a build without an update feed still checks its machines and providers.
+          false;
   const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
   const showReleaseNotesPopover =
     !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
@@ -342,32 +340,41 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
-    const appCheck = bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (result.checked) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not check for updates"),
-            description:
-              updatesDenial ??
-              result.state.message ??
-              gt("Automatic updates are not available in this build."),
-          }),
-        );
-      })
-      .catch((error) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not check for updates"),
-            description: thrownErrorMessage(error, m) ?? gt("Update check failed."),
-          }),
-        );
-      });
+    const appCheck = !canCheckForUpdate(state)
+      ? Promise.resolve()
+      : bridge
+          .checkForUpdate()
+          .then((result) => {
+            if (result.checked) return;
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Could not check for updates"),
+                description:
+                  updatesDenial ??
+                  result.state.message ??
+                  gt("Automatic updates are not available in this build."),
+              }),
+            );
+          })
+          .catch((error) => {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Could not check for updates"),
+                description: thrownErrorMessage(error, m) ?? gt("Update check failed."),
+              }),
+            );
+          });
     setProviderCheck("button");
-    const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
+    const providersChecked = Promise.all([
+      checkProviderUpdates(),
+      checkMachineTools(
+        everything.machines
+          .filter((machine) => machine.connected)
+          .map((machine) => machine.environmentId),
+      ),
+    ]).finally(() => setProviderCheck(null));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };
 
@@ -394,7 +401,7 @@ function SidebarUpdateControl() {
         stackedThreadToast({
           type: "error",
           title: gt("Could not update everything"),
-          description: thrownErrorMessage(error, m) ?? gt("An unexpected error occurred."),
+          description: errorToastDescription(error),
         }),
       );
     }
@@ -480,13 +487,10 @@ function SidebarUpdateControl() {
       }
       aria-disabled={isInteractionDisabled || undefined}
       className={cn(
-        "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+        "inline-flex size-8 items-center justify-center rounded-(--control-radius) outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
         isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
         showUpdateIconState
-          ? cn(
-              "bg-sidebar-control-surface text-sidebar-foreground",
-              !isInteractionDisabled && "hover:bg-sidebar-row-hover",
-            )
+          ? cn("text-sidebar-foreground", !isInteractionDisabled && "hover:bg-sidebar-row-hover")
           : cn(
               "text-(--sidebar-icon-color)",
               !isInteractionDisabled && "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
@@ -522,7 +526,7 @@ function SidebarUpdateControl() {
   );
 
   return (
-    <SidebarMenuItem className="ml-auto shrink-0">
+    <SidebarMenuItem className="shrink-0">
       <Popover
         handle={releaseNotesPopoverHandle}
         open={releaseNotesOpen && showReleaseNotesPopover}

@@ -9,6 +9,7 @@ import {
 import { AuthClientPresentationMetadata, ServerAuthDescriptor } from "./auth.ts";
 import {
   ForwardCompatibleArray,
+  ForwardCompatibleOptional,
   IsoDateTime,
   NonNegativeInt,
   PositiveInt,
@@ -23,6 +24,7 @@ import {
   ResolvedKeybindingsConfig,
 } from "./keybindings.ts";
 import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
+import { AppErrorReport } from "./errorTelemetry.ts";
 import { ManagedPolicySummary } from "./managedPolicy.ts";
 import { ModelCapabilities, ProviderOptionDescriptor } from "./model.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
@@ -52,6 +54,16 @@ const ServerConfigIssues = ForwardCompatibleArray(ServerConfigIssue);
 
 export const ServerProviderState = Schema.Literals(["ready", "warning", "error", "disabled"]);
 export type ServerProviderState = typeof ServerProviderState.Type;
+
+/** Cue: why a status check did not reach `ready`, in categories only, never its text. */
+export const ServerProviderStatusReason = Schema.Literals([
+  "migration",
+  "startup_timeout",
+  "models_missing",
+  "auth",
+  "unknown",
+]);
+export type ServerProviderStatusReason = typeof ServerProviderStatusReason.Type;
 
 export const ServerProviderAuthStatus = Schema.Literals([
   "authenticated",
@@ -302,6 +314,11 @@ export const ServerProvider = Schema.Struct({
   auth: ServerProviderAuth,
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
+  // Cue: set on the placeholder a driver publishes until its first
+  // status check finishes, so clients do not present it as a real result.
+  statusPending: Schema.optionalKey(Schema.Boolean),
+  // A category this build does not know reads as absent, so the provider still decodes.
+  statusReason: ForwardCompatibleOptional(ServerProviderStatusReason),
   availability: Schema.optional(ServerProviderAvailability),
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
   models: Schema.Array(ServerProviderModel),
@@ -391,6 +408,18 @@ export type ServerProviders = typeof ServerProviders.Type;
 export const isProviderAvailable = (snapshot: ServerProvider): boolean =>
   snapshot.availability !== "unavailable";
 
+/**
+ * Whether a person or agent can start work on this instance now. Matches the
+ * composer's model picker, which only offers `ready` instances: `warning`
+ * covers disabled, not yet checked, and unverified sign-in states.
+ */
+export const isProviderReady = (snapshot: ServerProvider): boolean =>
+  snapshot.enabled &&
+  snapshot.installed &&
+  isProviderAvailable(snapshot) &&
+  snapshot.status === "ready" &&
+  snapshot.auth.status !== "unauthenticated";
+
 /** Legacy producers omit this field and support text generation. */
 export const isProviderTextGenerationCapable = (snapshot: ServerProvider): boolean =>
   snapshot.supportsTextGeneration !== false;
@@ -433,6 +462,41 @@ export const OtlpEndpointCheckResult = Schema.Union([
   Schema.TaggedStruct("Unreachable", { timedOut: Schema.Boolean }),
 ]);
 export type OtlpEndpointCheckResult = typeof OtlpEndpointCheckResult.Type;
+
+/** Whether this environment's product telemetry is marked as a team or test device. */
+export const TelemetryInternalDevice = Schema.Struct({ enabled: Schema.Boolean });
+export type TelemetryInternalDevice = typeof TelemetryInternalDevice.Type;
+
+export class TelemetryInternalDeviceError extends Schema.TaggedError<TelemetryInternalDeviceError>()(
+  "TelemetryInternalDeviceError",
+  { cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "Could not change the internal device setting.";
+  }
+}
+
+/**
+ * The install's "Share anonymous usage data" switch. `lockedBy` names what keeps it off
+ * whatever the user picks: an environment variable or the organization's managed policy.
+ */
+export const TelemetryPreference = Schema.Struct({
+  enabled: Schema.Boolean,
+  lockedBy: Schema.NullOr(Schema.Literals(["environment", "policy"])),
+});
+export type TelemetryPreference = typeof TelemetryPreference.Type;
+
+export const SetTelemetryPreferenceInput = Schema.Struct({ enabled: Schema.Boolean });
+export type SetTelemetryPreferenceInput = typeof SetTelemetryPreferenceInput.Type;
+
+export class TelemetryPreferenceError extends Schema.TaggedError<TelemetryPreferenceError>()(
+  "TelemetryPreferenceError",
+  { cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "Could not save the usage data setting.";
+  }
+}
 
 /** The client tells the server what it is, so the triage context can name it. */
 export const ServerPrepareTriageInput = Schema.Struct({
@@ -732,6 +796,41 @@ export const ServerEventLoopStall = Schema.Struct({
 });
 export type ServerEventLoopStall = typeof ServerEventLoopStall.Type;
 
+/**
+ * A failure in background work that belongs to no thread: reminders,
+ * automations, scheduled runs, worktree cleanup, remote access. Clients list
+ * them in one notifications place instead of separate banners.
+ */
+export const BackgroundNotice = Schema.Struct({
+  /** Stable per problem, so a repeat updates the notice instead of adding one. */
+  id: TrimmedNonEmptyString,
+  area: Schema.Literals([
+    "reminders",
+    "automations",
+    "scheduled-tasks",
+    "worktrees",
+    "remote-access",
+    "updates",
+    "settings",
+    "tasks",
+    "bots",
+    "app",
+  ]),
+  severity: Schema.Literals(["info", "warning", "error"]),
+  title: TrimmedNonEmptyString,
+  message: TrimmedNonEmptyString,
+  detail: Schema.optionalKey(Schema.String),
+  /** An in-app path that fixes the problem; clients add the notice's environment. */
+  link: Schema.optionalKey(
+    Schema.Struct({ label: TrimmedNonEmptyString, path: TrimmedNonEmptyString }),
+  ),
+  occurredAt: IsoDateTime,
+});
+export type BackgroundNotice = typeof BackgroundNotice.Type;
+
+/** Reported while Cue Connect holds an older key for the environment, so clients read its link state again. */
+export const LINK_KEY_STALE_NOTICE_ID = "remote-access:link-key-stale";
+
 /** The boolean `T3CODE_FEATURE_FLAGS` a server started with. Unset flags are off. */
 export const ServerFeatureFlags = Schema.Struct({
   secretProviders: Schema.optionalKey(Schema.Boolean),
@@ -749,6 +848,8 @@ export const ServerConfig = Schema.Struct({
   keybindings: ResolvedKeybindingsConfig,
   issues: ServerConfigIssues,
   providers: ServerProviders,
+  /** Only for subscribers that asked for background notices. */
+  backgroundNotices: Schema.optionalKey(ForwardCompatibleArray(BackgroundNotice)),
   availableEditors: ForwardCompatibleArray(EditorId),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   /** Hints only; verify each address answers as this environment. */
@@ -941,6 +1042,14 @@ export const ServerConfigStreamUsageLimitSourcesUpdatedEvent = Schema.Struct({
 export type ServerConfigStreamUsageLimitSourcesUpdatedEvent =
   typeof ServerConfigStreamUsageLimitSourcesUpdatedEvent.Type;
 
+export const ServerConfigStreamBackgroundNoticesUpdatedEvent = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("backgroundNoticesUpdated"),
+  payload: Schema.Struct({ notices: ForwardCompatibleArray(BackgroundNotice) }),
+});
+export type ServerConfigStreamBackgroundNoticesUpdatedEvent =
+  typeof ServerConfigStreamBackgroundNoticesUpdatedEvent.Type;
+
 export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamSnapshotEvent,
   ServerConfigStreamKeybindingsUpdatedEvent,
@@ -949,6 +1058,7 @@ export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamSettingsUpdatedEvent,
   ServerConfigStreamEnvironmentThemesUpdatedEvent,
   ServerConfigStreamUsageLimitSourcesUpdatedEvent,
+  ServerConfigStreamBackgroundNoticesUpdatedEvent,
 ]);
 export type ServerConfigStreamEvent = typeof ServerConfigStreamEvent.Type;
 
@@ -1136,3 +1246,193 @@ export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateEr
     return `Server update failed: ${this.reason}`;
   }
 }
+
+const OnboardingStep = Schema.Literals(["connection", "agents", "import"]);
+/**
+ * Which first-run screens sent the event; absent means upstream's wizard.
+ * `first_run` is no screen at all: a new user lands in the app while it
+ * installs OpenCode for them. `welcome` is upstream's Welcome page;
+ * `cue` was the agent table it replaced.
+ */
+const OnboardingFlow = Schema.optionalKey(
+  Schema.Literals(["upstream", "cue", "first_run", "welcome"]),
+);
+
+// Driver kinds are free-form slugs, so a client could put any text there. Telemetry names
+// only the drivers we ship; anything else is "other".
+const TELEMETRY_PROVIDERS = [
+  "codex",
+  "claudeAgent",
+  "cursor",
+  "grok",
+  "opencode",
+  "antigravity",
+  "muse",
+  "pi",
+  "acpRegistry",
+] as const;
+const TelemetryProvider = Schema.Literals([...TELEMETRY_PROVIDERS, "other"]);
+const isShippedTelemetryProvider = Schema.is(Schema.Literals(TELEMETRY_PROVIDERS));
+
+export const toTelemetryProvider = (driver: string): typeof TelemetryProvider.Type =>
+  isShippedTelemetryProvider(driver) ? driver : "other";
+
+/**
+ * The app section a UI event happened in, derived from the route's shape. Never
+ * a route param, so no thread, task or project id reaches analytics.
+ */
+export const AppView = Schema.Literals([
+  "home",
+  "threads",
+  "new_thread",
+  "tasks",
+  "planner",
+  "automations",
+  "agents",
+  "bots",
+  "settings",
+  "usage",
+  "projects",
+  "pull_requests",
+  "onboarding",
+  "other",
+]);
+export type AppView = typeof AppView.Type;
+
+/**
+ * Click targets are `data-track` names written in our code. Button text, labels
+ * and titles carry thread, task and project names, so they are never a target.
+ */
+export const UI_TRACK_TARGET_PATTERN = /^[a-z0-9_.-]{1,64}$/;
+/** A click on an element without a valid `data-track` name. */
+export const UI_UNTRACKED_TARGET = "untracked";
+
+export const FirstRunAgentFailureReason = Schema.Literals([
+  "install",
+  ...ServerProviderStatusReason.literals,
+]);
+export type FirstRunAgentFailureReason = typeof FirstRunAgentFailureReason.Type;
+
+/** The failures the no-agent screen tells apart. */
+export const NoAgentScreenFailure = Schema.Literals(["install", "timeout", "models"]);
+export type NoAgentScreenFailure = typeof NoAgentScreenFailure.Type;
+
+/**
+ * UI events the server records as product telemetry, so they share the
+ * install's identity with its server events. Bounded values only.
+ */
+export const ClientTelemetryEvent = Schema.Union([
+  Schema.Struct({
+    event: Schema.Literal("onboarding.step.viewed"),
+    step: OnboardingStep,
+    flow: OnboardingFlow,
+  }),
+  Schema.Struct({
+    event: Schema.Literal("onboarding.step.completed"),
+    step: OnboardingStep,
+    flow: OnboardingFlow,
+    outcome: Schema.Literals(["continued", "skipped"]),
+    /** Agents step: providers ready on the environments being set up. */
+    readyProviders: Schema.optionalKey(NonNegativeInt),
+  }),
+  Schema.Struct({
+    event: Schema.Literal("onboarding.agent.action"),
+    provider: TelemetryProvider,
+    action: Schema.Literals(["install", "sign_in", "continue_with_chatgpt", "use_existing_cli"]),
+  }),
+  Schema.Struct({
+    event: Schema.Literal("onboarding.agent.terminal_closed"),
+    provider: TelemetryProvider,
+    action: Schema.Literals(["install", "sign_in"]),
+    installed: Schema.Boolean,
+    authStatus: ServerProviderAuthStatus,
+  }),
+  Schema.Struct({
+    event: Schema.Literal("onboarding.first_run_agent"),
+    outcome: Schema.Literals(["started", "ready", "failed", "retried", "connect_other"]),
+    /** With `failed`: the install, or the first agent's start after it. */
+    reason: Schema.optionalKey(FirstRunAgentFailureReason),
+    /** With `retried`: the app's own second attempt after the first failed, not a Retry press. */
+    automatic: Schema.optionalKey(Schema.Literal(true)),
+    /** The user picked the install on the no-agent screen; without it, the app installed on its own. */
+    source: Schema.optionalKey(Schema.Literal("no_agent_screen")),
+  }),
+  Schema.Struct({
+    /** The first-launch screen for a user with no coding agent installed, and each click on it. */
+    event: Schema.Literal("onboarding.no_agent_screen"),
+    action: Schema.Literals([
+      "shown",
+      "install_clicked",
+      "copy_prompt_clicked",
+      "setup_myself_clicked",
+      "try_again_clicked",
+      "setup_another_way_clicked",
+    ]),
+    /** With `shown`: the user's agents found installed, and those of them signed out. */
+    installedAgents: Schema.optionalKey(NonNegativeInt),
+    signedOutAgents: Schema.optionalKey(NonNegativeInt),
+    /** With `shown`: some agent checks had not answered when the wait for them ran out. */
+    checksTimedOut: Schema.optionalKey(Schema.Boolean),
+    /** With `install_clicked`: 1 for this window's first click, higher for later ones. */
+    attempt: Schema.optionalKey(PositiveInt),
+    /** With `copy_prompt_clicked` and `setup_myself_clicked`: a failed install was shown before. */
+    afterFailure: Schema.optionalKey(Schema.Boolean),
+    /** With `setup_myself_clicked`: the setup prompt was copied before. */
+    copiedPrompt: Schema.optionalKey(Schema.Boolean),
+    /** With `try_again_clicked`: the failure it retries. */
+    reason: Schema.optionalKey(NoAgentScreenFailure),
+    /** With `setup_another_way_clicked`: the install in progress, or the failure shown. */
+    during: Schema.optionalKey(Schema.Literals(["installing", ...NoAgentScreenFailure.literals])),
+  }),
+  Schema.Struct({
+    /** The free agent's first message, and each quick reply clicked under it. */
+    event: Schema.Literal("onboarding.agent_setup_offer"),
+    action: Schema.Literals(["shown", "choice_clicked"]),
+    /** With `choice_clicked`. Typed names after `something_else` are never sent. */
+    choice: Schema.optionalKey(
+      Schema.Literals(["claude", "codex", "antigravity", "something_else", "not_now"]),
+    ),
+  }),
+  Schema.Struct({
+    /** The first message after the no-agent screen, once per install of the app. */
+    event: Schema.Literal("onboarding.first_message_sent"),
+    /** The way the user chose on the screen last, if any. */
+    path: Schema.optionalKey(
+      Schema.Literals(["installed_free_agent", "setup_myself", "copied_prompt"]),
+    ),
+    provider: TelemetryProvider,
+    msSinceScreen: NonNegativeInt,
+  }),
+  Schema.Struct({
+    event: Schema.Literal("onboarding.completed"),
+    flow: OnboardingFlow,
+    importedProject: Schema.Boolean,
+    importedThreads: NonNegativeInt,
+  }),
+  Schema.Struct({
+    event: Schema.Literals(["composer.provider_setup.shown", "composer.provider_setup.clicked"]),
+    /** The provider "Open provider settings" leads to, if any. */
+    target: Schema.optionalKey(TelemetryProvider),
+  }),
+  Schema.Struct({
+    /** First-run setup finished in this window, then no turn within `thresholdMs`. */
+    event: Schema.Literal("onboarding.first_screen_idle"),
+    thresholdMs: PositiveInt,
+  }),
+  Schema.Struct({
+    event: Schema.Literal("app.view.opened"),
+    view: AppView,
+  }),
+  Schema.Struct({
+    /** An error the client did not handle; see `AppErrorReport`. */
+    event: Schema.Literal("app.error"),
+    ...AppErrorReport.fields,
+  }),
+  Schema.Struct({
+    event: Schema.Literal("ui.click"),
+    view: AppView,
+    role: Schema.Literals(["button", "tab", "menuitem", "link"]),
+    target: Schema.String.check(Schema.isPattern(UI_TRACK_TARGET_PATTERN)),
+  }),
+]);
+export type ClientTelemetryEvent = typeof ClientTelemetryEvent.Type;

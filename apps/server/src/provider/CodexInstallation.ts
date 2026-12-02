@@ -4,6 +4,7 @@ import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
+import { VERSION_PROBE_TIMEOUT_MS } from "@t3tools/provider-core/server/snapshotProbe";
 import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -119,7 +120,7 @@ const RELEASES: Readonly<Record<string, CodexReleaseAsset>> = {
     archiveBytes: 202589789,
   },
 };
-const resolveCodexReleaseAsset = (platform: NodeJS.Platform, arch: string) =>
+export const resolveCodexReleaseAsset = (platform: NodeJS.Platform, arch: string) =>
   RELEASES[`${platform}-${arch}`] ?? null;
 export class CodexInstallationError extends Schema.TaggedError<CodexInstallationError>()(
   "CodexInstallationError",
@@ -210,6 +211,9 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   const localProbePath = path.join(options.baseDir, "caches", "codex-local-probe.json");
   const executableName = platform === "win32" ? "codex.exe" : "codex";
   const gate = yield* Semaphore.make(1);
+  // Cue: one local CLI probe at a time, so consumers that arrive while
+  // the startup probe runs wait for its cached result instead of probing again.
+  const localProbe = yield* Semaphore.make(1);
   const updateCheckGate = yield* Semaphore.make(1);
   const leases = new Map<string, number>();
   let running: { readonly operationId: string; readonly fiber: Fiber.Fiber<void> } | undefined;
@@ -388,7 +392,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       return executable;
     },
     Effect.mapError(
-      wrapFailure("resolve", "Codex is not installed in T3 Code. Install it to continue."),
+      wrapFailure("resolve", "Codex is not installed in Cue. Install it to continue."),
     ),
   );
   const acquire = Effect.fn("CodexInstallation.acquire")(function* () {
@@ -551,7 +555,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
           );
         return local(version);
       }).pipe(
-        Effect.timeout("5 seconds"),
+        Effect.timeout(VERSION_PROBE_TIMEOUT_MS),
         Effect.orElseSucceed(() => null),
       );
       const executable =
@@ -564,6 +568,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       return advisory?.status === "supported" ? executable : null;
     },
     Effect.orElseSucceed(() => null),
+    (effect) => localProbe.withPermit(effect),
   );
   const resolve = Effect.fn("CodexInstallation.resolve")(function* () {
     const local = yield* resolveLocal();
@@ -572,20 +577,22 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   const reuseLocal = Effect.fn("CodexInstallation.reuseLocal")(function* () {
     const local = yield* resolveLocal();
     if (!local) return false;
-    yield* SubscriptionRef.update(
-      state,
-      (current) =>
-        ({
-          ...current,
-          phase: "succeeded",
-          source: "local",
-          operationId: null,
-          installedVersion: local.version,
-          executablePath: local.executablePath,
-          downloadedBytes: 0,
-          totalBytes: null,
-          message: null,
-        }) satisfies ProviderInstallState,
+    yield* SubscriptionRef.update(state, (current) =>
+      // Cue: the startup probe finishes in the background and must not
+      // overwrite an install the user started meanwhile.
+      isRunning(current)
+        ? current
+        : ({
+            ...current,
+            phase: "succeeded",
+            source: "local",
+            operationId: null,
+            installedVersion: local.version,
+            executablePath: local.executablePath,
+            downloadedBytes: 0,
+            totalBytes: null,
+            message: null,
+          } satisfies ProviderInstallState),
     );
     return true;
   });
@@ -1011,7 +1018,6 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       canRemove = Option.isNone(remaining) || remaining.value.length > 0;
     }
     yield* SubscriptionRef.update(state, (current) => ({ ...current, canRemove }));
-    if (yield* reuseLocal()) return;
     if (!(yield* fs.exists(activePath))) return;
     const active = yield* readRecord(activePath, ActiveRelease);
     const installed = yield* completedRelease(active.version);
@@ -1043,6 +1049,10 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       ),
     ),
   );
+  // Cue: a local CLI still wins over the managed runtime, but probing it
+  // (up to VERSION_PROBE_TIMEOUT_MS on a cold or hung launcher) runs after
+  // construction, so server startup never waits on `codex --version`.
+  yield* Effect.forkIn(reuseLocal(), serviceScope);
 
   // A startup install prunes when it activates; pruning now could delete the release it is verifying.
   if (!isRunning(yield* SubscriptionRef.get(state))) yield* pruneInactiveReleases;

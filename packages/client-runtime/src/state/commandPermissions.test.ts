@@ -70,6 +70,33 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
+  it.effect("requires the destination orchestration grant for every bot mutation", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        for (const name of [
+          "save",
+          "remove",
+          "remember",
+          "forget",
+          "acceptProposal",
+          "rejectProposal",
+          "assign",
+          "extract",
+          "mention",
+        ]) {
+          const bot = createCommandPermissions(runtime, `cue.bots.v1.${name}`);
+          registry.set(sessions(env), AsyncResult.success(grant(false)));
+          expect(registry.get(bot.permissionAtom(env))).toBe(false);
+          expect((yield* bot.authorize(registry, env).pipe(Effect.result))._tag).toBe("Failure");
+          registry.set(sessions(env), AsyncResult.success(grant(true)));
+          expect(registry.get(bot.permissionAtom(env))).toBe(true);
+          yield* bot.authorize(registry, env);
+        }
+      }),
+    ),
+  );
+
   it.effect("requires the destination read grant to refresh providers", () =>
     Effect.gen(function* () {
       const registry = yield* setup;
@@ -261,6 +288,27 @@ describe("command permissions", () => {
         }),
       );
       expect(registry.get(saving.permissionAtom(env))).toBe(true);
+    }),
+  );
+  it.effect.each([
+    WS_METHODS.serverSetTelemetryInternalDevice,
+    WS_METHODS.serverSetTelemetryPreference,
+  ] as const)("requires the destination settings grant for %s", (method) =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const mark = createCommandPermissions(runtime, method);
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      expect(registry.get(mark.permissionAtom(env))).toBe(false);
+      registry.set(
+        sessions(env),
+        AsyncResult.success({
+          ...grant(false),
+          scopes: [AuthSettingsWriteScope],
+          permissions: [AuthSettingsWriteScope],
+        }),
+      );
+      expect(registry.get(mark.permissionAtom(env))).toBe(true);
+      yield* mark.authorize(registry, env);
     }),
   );
   it.effect("waits for an initial grant", () =>

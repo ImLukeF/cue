@@ -9,6 +9,7 @@ import type { ServerSettings, SourceControlAppAccessInput } from "@t3tools/contr
 import { parseGitRemoteRepository } from "@t3tools/shared/git";
 
 export {
+  /** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
   isMonochromeSourceControlIcon,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
   type ChangeRequestLink,

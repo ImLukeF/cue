@@ -46,9 +46,14 @@ import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
+import {
+  cueWindowBackgroundColor,
+  cueWindowVibrancyOptions,
+} from "./CueWindowVibrancy.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 
@@ -107,6 +112,21 @@ type WindowTitleBarOptions = Pick<
   "titleBarOverlay" | "titleBarStyle" | "trafficLightPosition"
 >;
 
+function rendererGoneReason(reason: Electron.RenderProcessGoneDetails["reason"]): string {
+  switch (reason) {
+    case "oom":
+      return "it ran out of memory";
+    case "killed":
+      return "the system stopped it";
+    case "launch-failed":
+      return "it couldn't start";
+    case "integrity-failure":
+      return "a security check failed";
+    default:
+      return "it stopped unexpectedly";
+  }
+}
+
 type DesktopWindowRuntimeServices =
   | DesktopEnvironment.DesktopEnvironment
   | DesktopState.DesktopState
@@ -137,6 +157,8 @@ export class DesktopWindow extends Context.Service<
     readonly activate: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
     readonly showConnectingSplash: Effect.Effect<void>;
+    // Shows the splash with another status, or switches the open splash to it.
+    readonly showSplash: (status: DesktopSplashStatus) => Effect.Effect<void>;
     readonly handleBackendReady: (httpBaseUrl: URL) => Effect.Effect<void, DesktopWindowError>;
     readonly handleBackendNotReady: Effect.Effect<void>;
     readonly flushMainWindowBounds: Effect.Effect<void>;
@@ -171,7 +193,7 @@ function getIconOption(
 }
 
 function getInitialWindowBackgroundColor(shouldUseDarkColors: boolean): string {
-  return shouldUseDarkColors ? "#000000" : "#ffffff";
+  return shouldUseDarkColors ? "#131313" : "#fefefe";
 }
 
 type DisplayBounds = Pick<Electron.Rectangle, "x" | "y" | "width" | "height">;
@@ -269,18 +291,36 @@ export function resolveInitialMainWindowBounds(
   return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
 }
 
+export interface DesktopSplashStatus {
+  readonly label: string;
+  // Shows the spinner; a status that waits on the person has none.
+  readonly busy: boolean;
+}
+
+const CONNECTING_TO_WSL: DesktopSplashStatus = { label: "Connecting to WSL…", busy: true };
+
+function resolveSplashStatus(
+  status: DesktopSplashStatus,
+  progress: DatabaseMigrationProgress | null,
+): DesktopSplashStatus {
+  if (progress !== null && status.busy) {
+    return {
+      label: `Upgrading database (${progress.current} of ${progress.total})`,
+      busy: true,
+    };
+  }
+  return status;
+}
+
 function buildConnectingSplashDataUrl(
   shouldUseDarkColors: boolean,
-  progress: DatabaseMigrationProgress | null,
+  status: DesktopSplashStatus,
 ): string {
   const background = getInitialWindowBackgroundColor(shouldUseDarkColors);
   const label = shouldUseDarkColors ? "#9ca3af" : "#6b7280";
   const accent = shouldUseDarkColors ? "#f8fafc" : "#1f2937";
   const track = shouldUseDarkColors ? "rgba(248,250,252,0.18)" : "rgba(31,41,55,0.18)";
-  const message = progress
-    ? `Upgrading database (${progress.current} of ${progress.total})`
-    : "Connecting to WSL…";
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;height:100%}body{background:${background};color:${label};font-family:system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;-webkit-user-select:none;user-select:none;-webkit-app-region:drag}.spinner{width:26px;height:26px;border:3px solid ${track};border-top-color:${accent};border-radius:50%;animation:spin .8s linear infinite}.label{font-size:13px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><div class="spinner"></div><div class="label">${message}</div></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;height:100%}body{background:${background};color:${label};font-family:system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;-webkit-user-select:none;user-select:none;-webkit-app-region:drag}.spinner{width:26px;height:26px;border:3px solid ${track};border-top-color:${accent};border-radius:50%;animation:spin .8s linear infinite}.label{font-size:13px}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body>${status.busy ? '<div class="spinner"></div>' : ""}<div class="label">${status.label}</div></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
@@ -367,7 +407,12 @@ function syncWindowAppearance(
       return;
     }
 
-    window.setBackgroundColor(getInitialWindowBackgroundColor(shouldUseDarkColors));
+    window.setBackgroundColor(
+      cueWindowBackgroundColor(
+        platform,
+        getInitialWindowBackgroundColor(shouldUseDarkColors),
+      ),
+    );
     const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);
@@ -412,6 +457,8 @@ export const make = Effect.gen(function* () {
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+  const splashStatusRef = yield* Ref.make(CONNECTING_TO_WSL);
+  let renderedSplashUrl: string | undefined;
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
@@ -497,6 +544,7 @@ export const make = Effect.gen(function* () {
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
       backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+      ...cueWindowVibrancyOptions(environment.platform),
       ...iconOption,
       title: environment.displayName,
       ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
@@ -796,9 +844,21 @@ export const make = Effect.gen(function* () {
     });
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
-    window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
-      callback(permission !== "openExternal"),
-    );
+    window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) => {
+      if (
+        permission === "media" &&
+        environment.platform === "darwin" &&
+        typeof Electron.systemPreferences?.getMediaAccessStatus === "function" &&
+        Electron.systemPreferences.getMediaAccessStatus("microphone") === "not-determined"
+      ) {
+        void Electron.systemPreferences.askForMediaAccess("microphone").then(
+          (granted) => callback(granted),
+          () => callback(false),
+        );
+        return;
+      }
+      callback(permission !== "openExternal");
+    });
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -1019,6 +1079,31 @@ export const make = Effect.gen(function* () {
             ...(shouldRecover ? { reloadInMs } : {}),
           });
           if (!shouldRecover) {
+            if (details.reason === "clean-exit" || window.isDestroyed()) return;
+            // Recovery gave up or can't help: without this the window stays blank.
+            const dialog = yield* Effect.serviceOption(ElectronDialog.ElectronDialog);
+            if (Option.isNone(dialog)) return;
+            const { response } = yield* dialog.value
+              .showMessageBox(
+                {
+                  type: "error",
+                  title: "The window crashed",
+                  message: "The window crashed",
+                  detail: `Cue's window crashed (${rendererGoneReason(details.reason)}). Your agents keep running. Reload the window, or restart the app if it keeps crashing.`,
+                  buttons: ["Reload window", "Restart Cue", "Close"],
+                  defaultId: 0,
+                  cancelId: 2,
+                },
+                window,
+              )
+              .pipe(Effect.orElseSucceed(() => ({ response: 2, checkboxChecked: false })));
+            if (response === 0 && !window.isDestroyed()) {
+              rendererRecoveryTimestamps = [];
+              loadApplication();
+            } else if (response === 1) {
+              yield* electronApp.relaunch({});
+              yield* electronApp.exit(0);
+            }
             return;
           }
           rendererRecoveryTimestamps.push(now + reloadInMs);
@@ -1166,23 +1251,28 @@ export const make = Effect.gen(function* () {
     }
     yield* rendererHistory.register(splash.webContents, { surface: "splash" });
     yield* Ref.set(splashWindowRef, Option.some(splash));
-    let renderedUrl: string | undefined;
+    renderedSplashUrl = undefined;
     const progressFiber = runFork(
       Effect.gen(function* () {
         if (splash.isDestroyed() || (yield* Ref.get(desktopState.quitting))) return;
+        const status = yield* Ref.get(splashStatusRef);
         const progress = yield* Ref.get(desktopState.databaseMigrationProgress);
-        const url = buildConnectingSplashDataUrl(shouldUseDarkColors, progress);
-        if (url === renderedUrl) return;
+        const url = buildConnectingSplashDataUrl(
+          shouldUseDarkColors,
+          resolveSplashStatus(status, progress),
+        );
+        if (url === renderedSplashUrl) return;
         const loaded = yield* Effect.promise(() =>
           splash.loadURL(url).then(
             () => true,
             () => false,
           ),
         );
-        if (loaded) renderedUrl = url;
+        if (loaded) renderedSplashUrl = url;
       }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
     );
     splash.once("closed", () => {
+      renderedSplashUrl = undefined;
       runFork(
         Fiber.interrupt(progressFiber).pipe(
           Effect.andThen(Ref.set(splashWindowRef, Option.none())),
@@ -1201,6 +1291,24 @@ export const make = Effect.gen(function* () {
     ),
     Effect.withSpan("desktop.window.showConnectingSplash"),
   );
+
+  const showSplash = Effect.fn("desktop.window.showSplash")(function* (
+    status: DesktopSplashStatus,
+  ) {
+    yield* Ref.set(splashStatusRef, status);
+    const existingSplash = yield* Ref.get(splashWindowRef);
+    if (Option.isNone(existingSplash)) return yield* showConnectingSplash;
+    if (existingSplash.value.isDestroyed()) return;
+    const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
+    const progress = yield* Ref.get(desktopState.databaseMigrationProgress);
+    const url = buildConnectingSplashDataUrl(
+      shouldUseDarkColors,
+      resolveSplashStatus(status, progress),
+    );
+    if (url === renderedSplashUrl) return;
+    renderedSplashUrl = url;
+    void existingSplash.value.loadURL(url);
+  });
 
   const dispatchRendererEvent = Effect.fn("desktop.window.dispatchRendererEvent")(function* (
     channel: string,
@@ -1261,6 +1369,7 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.withSpan("desktop.window.activate")),
     createMainIfBackendReady,
     showConnectingSplash,
+    showSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
       backendHasStarted = true;
       yield* Ref.set(backendReadyRef, true);

@@ -33,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -456,6 +457,22 @@ export function isLegacyUpdateHandoffLoss(cause: Cause.Cause<unknown>): boolean 
   );
 }
 
+// Desktop hosts before 0.0.38 answer an update their own feed has nothing for with this failure.
+// It is the no-restart result a host already current returns now.
+const DESKTOP_ALREADY_CURRENT_REASON = /desktop app on this machine is already up to date on /;
+
+/** A desktop host refused the update only because its own update feed has nothing newer. */
+function isDesktopAlreadyCurrentFailure(cause: Cause.Cause<unknown>): boolean {
+  return cause.reasons.some(
+    (reason) =>
+      Cause.isFailReason(reason) &&
+      Predicate.isTagged(reason.error, "ServerSelfUpdateError") &&
+      Predicate.hasProperty(reason.error, "reason") &&
+      typeof reason.error.reason === "string" &&
+      DESKTOP_ALREADY_CURRENT_REASON.test(reason.error.reason),
+  );
+}
+
 export function resolveServerUpdateProgressResult<E>(
   targetVersion: string,
   terminal: Option.Option<ServerSelfUpdateResult>,
@@ -487,6 +504,7 @@ export interface ServerConfigSubscriptionOptions {
   readonly environmentThemes?: boolean;
   readonly usageLimitSources?: boolean;
   readonly usageLimitsCommand?: boolean;
+  readonly backgroundNotices?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
   readonly providerStatusDeltas?: boolean;
@@ -659,6 +677,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ...(subscription.environmentThemes === true ? { environmentThemes: true } : {}),
       ...(subscription.usageLimitSources === true ? { usageLimitSources: true } : {}),
       ...(subscription.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
+      ...(subscription.backgroundNotices === true ? { backgroundNotices: true } : {}),
       ...(subscription.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
       ...(subscription.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
       ...(subscription.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
@@ -966,6 +985,7 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly environmentThemes?: boolean;
     readonly usageLimitSources?: boolean;
     readonly usageLimitsCommand?: boolean;
+    readonly backgroundNotices?: boolean;
     readonly providerCatalogsOnDemand?: boolean;
     readonly providerCatalogDigests?: boolean;
     readonly providerStatusDeltas?: boolean;
@@ -994,6 +1014,7 @@ export function createServerEnvironmentAtoms<R, E>(
             ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
             ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
             ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
+            ...(options.backgroundNotices === true ? { backgroundNotices: true } : {}),
             ...(options.providerCatalogsOnDemand === true
               ? { providerCatalogsOnDemand: true }
               : {}),
@@ -1197,6 +1218,12 @@ export function createServerEnvironmentAtoms<R, E>(
                     (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
                       ? { targetVersion, method: selfUpdateMethod }
                       : undefined;
+                  if (
+                    Exit.isFailure(streamExit) &&
+                    isDesktopAlreadyCurrentFailure(streamExit.cause)
+                  ) {
+                    return { targetVersion: fromVersion, method: "desktop-app" as const };
+                  }
                   return yield* resolveServerUpdateProgressResult(
                     targetVersion,
                     yield* Ref.get(terminal),
@@ -1227,6 +1254,9 @@ export function createServerEnvironmentAtoms<R, E>(
                     // unary acknowledgement arrives. Treat only that transport
                     // loss as a handoff, then prove it by waiting for target ready.
                     return { targetVersion, method: selfUpdateMethod };
+                  }
+                  if (isDesktopAlreadyCurrentFailure(exit.cause)) {
+                    return { targetVersion: fromVersion, method: "desktop-app" as const };
                   }
                   return yield* Effect.failCause(exit.cause);
                 });
@@ -1265,8 +1295,8 @@ export function createServerEnvironmentAtoms<R, E>(
           }).pipe(Effect.mapError(localizeServerSelfUpdateError)),
         );
 
-        // A track switch's desktop host already on its track's newest build only saved the
-        // track; nothing restarts.
+        // A desktop host already on its track's newest build has nothing to install (a track
+        // switch only saved the track); nothing restarts.
         if (
           result.method === "desktop-app" &&
           result.desktopUpdateToken === undefined &&
@@ -1783,6 +1813,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
+    recordClientEvent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:record-client-event",
+      tag: WS_METHODS.serverRecordClientEvent,
+    }),
     refreshProviders: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-providers",
       tag: WS_METHODS.serverRefreshProviders,
@@ -2062,6 +2096,30 @@ export function createServerEnvironmentAtoms<R, E>(
     checkOtlpEndpoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-otlp-endpoint",
       tag: WS_METHODS.serverCheckOtlpEndpoint,
+    }),
+    getTelemetryInternalDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-telemetry-internal-device",
+      tag: WS_METHODS.serverGetTelemetryInternalDevice,
+    }),
+    setTelemetryInternalDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-telemetry-internal-device",
+      tag: WS_METHODS.serverSetTelemetryInternalDevice,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId }) => environmentId,
+      },
+    }),
+    getTelemetryPreference: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-telemetry-preference",
+      tag: WS_METHODS.serverGetTelemetryPreference,
+    }),
+    setTelemetryPreference: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-telemetry-preference",
+      tag: WS_METHODS.serverSetTelemetryPreference,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId }) => environmentId,
+      },
     }),
     checkSecretSource: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-secret-source",

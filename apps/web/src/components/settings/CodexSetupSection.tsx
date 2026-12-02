@@ -101,17 +101,36 @@ interface CodexSetupSectionProps {
   // Onboarding's "Use existing CLI" opens a terminal, which this session may not be allowed.
   readonly existingCliDisabled?: boolean;
   readonly presentation?: "settings" | "onboarding";
-  readonly onModeChange: (mode: "managed" | "existing") => void;
+  readonly onModeChange: (
+    mode: "managed" | "existing",
+    options?: { readonly restore?: boolean },
+  ) => void;
   readonly autoStart?: boolean;
   readonly displayName?: string | undefined;
   readonly onAutoStartConsumed?: () => void;
   readonly onSignInCancelled?: (() => void) | undefined;
+  /** Onboarding telemetry for the managed "Continue with ChatGPT" button. */
+  readonly onContinueWithChatGpt?: () => void;
 }
 
 export function CodexSetupSection(props: CodexSetupSectionProps) {
   const gt = useGT();
   const m = useMessages();
   const [requested, setRequested] = useState(false);
+  const [previousMode, setPreviousMode] = useState<"managed" | "existing" | null>(null);
+  if (props.provider?.auth.status === "authenticated" && previousMode !== null) {
+    setPreviousMode(null);
+  }
+  const willRestoreOnCancel = previousMode !== null && previousMode !== props.mode;
+  const restoreOnCancel = () => {
+    if (willRestoreOnCancel && previousMode !== null) {
+      const targetMode = previousMode;
+      setPreviousMode(null);
+      setRequested(false);
+      props.onModeChange(targetMode, { restore: true });
+    }
+    props.onSignInCancelled?.();
+  };
   // A policy that owns Codex's launch settings also rules out ChatGPT's own runtime.
   const codexLocks = managedInstanceLocks(
     useManagedPolicy(props.environmentId),
@@ -173,6 +192,7 @@ export function CodexSetupSection(props: CodexSetupSectionProps) {
                 size="sm"
                 disabled={props.readOnly}
                 onClick={() => {
+                  setPreviousMode("existing");
                   setRequested(true);
                   props.onModeChange("managed");
                 }}
@@ -188,7 +208,10 @@ export function CodexSetupSection(props: CodexSetupSectionProps) {
               size="sm"
               variant="ghost-muted"
               disabled={props.existingCliDisabled}
-              onClick={() => props.onModeChange("existing")}
+              onClick={() => {
+                setPreviousMode(null);
+                props.onModeChange("existing");
+              }}
             >
               <T>Use existing CLI</T>
             </Button>
@@ -206,7 +229,12 @@ export function CodexSetupSection(props: CodexSetupSectionProps) {
             </Button>
           }
           secondaryControl={
-            <Button size="sm" variant="ghost-muted" disabled>
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              disabled={!willRestoreOnCancel || props.readOnly}
+              onClick={restoreOnCancel}
+            >
               <T>Cancel</T>
             </Button>
           }
@@ -219,6 +247,13 @@ export function CodexSetupSection(props: CodexSetupSectionProps) {
         key={`${props.environmentId}:${props.instanceId}`}
         {...props}
         autoStart={requested || props.autoStart === true}
+        willRestoreOnCancel={willRestoreOnCancel}
+        onSignInCancelled={restoreOnCancel}
+        onModeChange={(nextMode, options) => {
+          setPreviousMode(null);
+          if (options) props.onModeChange(nextMode, options);
+          else props.onModeChange(nextMode);
+        }}
         onAutoStartConsumed={() => {
           setRequested(false);
           props.onAutoStartConsumed?.();
@@ -275,14 +310,17 @@ function ManagedCodexSetup({
   autoStart,
   onAutoStartConsumed,
   allowExistingCli = true,
+  willRestoreOnCancel = false,
   existingCliDisabled,
   presentation,
   displayName,
   onSignInCancelled,
+  onContinueWithChatGpt,
 }: CodexSetupSectionProps & {
   readonly autoStart: boolean;
   readonly onAutoStartConsumed: () => void;
   readonly allowExistingCli?: boolean;
+  readonly willRestoreOnCancel?: boolean;
 }) {
   const gt = useGT();
   const target = { environmentId, input: { instanceId } };
@@ -309,6 +347,10 @@ function ManagedCodexSetup({
   const hasSavedAccount = auth?.methods?.some((method) => method.id.startsWith("chatgpt-profile:"));
   const url = auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
   const installation = installQuery.data;
+  // The server stops answering these queries for a CLI instance before the new
+  // mode reaches this screen, which then unmounts it.
+  const [leavingForCli, setLeavingForCli] = useState(false);
+  const statusUnreadable = !leavingForCli && (authQuery.error || installQuery.error);
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const local = isLoopbackUrl(httpBaseUrl);
   const options = { reportFailure: false, reportDefect: false };
@@ -477,6 +519,25 @@ function ManagedCodexSetup({
     }
     return run(() => cancelAuth({ environmentId, input: { instanceId, flowId: auth!.flowId! } }));
   };
+  const handleCancel = () => {
+    abortOperation();
+    setAwaitingProvider(null);
+    if (willRestoreOnCancel) setLeavingForCli(true);
+    const cancel =
+      handoff || (authActive && auth?.flowId)
+        ? cancelSignIn()
+        : installActive && installation?.operationId
+          ? run(() =>
+              cancelInstall({
+                environmentId,
+                input: { instanceId, operationId: installation.operationId! },
+              }),
+            )
+          : Promise.resolve();
+    void cancel.finally(() => {
+      onSignInCancelled?.();
+    });
+  };
 
   const receivingCallback = useRef<string | null>(null);
   const openPage = async (
@@ -484,6 +545,7 @@ function ManagedCodexSetup({
     flowId: string | null,
     viaClientCallback: boolean,
   ) => {
+    let waitingForCallback = false;
     try {
       const receive = window.desktopBridge?.receiveProviderAuthCallback;
       if (receive && viaClientCallback && flowId) {
@@ -492,6 +554,7 @@ function ManagedCodexSetup({
           return;
         }
         receivingCallback.current = authorizationUrl;
+        waitingForCallback = true;
         const callbackUrl = await receive(authorizationUrl);
         if (receivingCallback.current !== authorizationUrl) return;
         receivingCallback.current = null;
@@ -502,6 +565,11 @@ function ManagedCodexSetup({
         await ensureLocalApi().shell.openExternal(authorizationUrl);
       }
     } catch {
+      // Cancelling sign-in ends the callback wait with a rejection; that is no failure.
+      if (waitingForCallback && receivingCallback.current !== authorizationUrl) return;
+      receivingCallback.current = null;
+      // The paste field sits behind "Having trouble signing in?", so open it with the error.
+      setCallbackHelpOpen(true);
       setError(gt("Could not finish sign-in on this computer. Try again."));
     }
   };
@@ -648,11 +716,13 @@ function ManagedCodexSetup({
                 ? gt("Using your installed Codex · v{version}.", {
                     version: installation.installedVersion,
                   })
-                : gt("Managed by T3 Code · v{version}.", { version: installation.installedVersion })
+                : gt("Managed by Cue · v{version}.", {
+                    version: installation.installedVersion,
+                  })
               : installation?.source === "local"
                 ? gt("Using your installed Codex.")
-                : gt("Managed by T3 Code.")
-            : (installation?.message ?? gt("T3 Code downloads and manages Codex for you."));
+                : gt("Managed by Cue.")
+            : (installation?.message ?? gt("Cue downloads and manages Codex for you."));
   const accountDescription = finishingSignIn ? (
     gt("Finishing sign-in...")
   ) : installActive ? (
@@ -732,7 +802,9 @@ function ManagedCodexSetup({
     !handoff && auth?.phase === "waiting" && url ? (
       <div className="flex w-full flex-col gap-3 text-xs leading-relaxed text-muted-foreground">
         <p>
-          <T>If sign-in doesn't return to T3 Code, paste the URL from the final localhost page.</T>
+          <T>
+            If sign-in doesn't return to Cue, paste the URL from the final localhost page.
+          </T>
         </p>
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-center"
@@ -846,7 +918,7 @@ function ManagedCodexSetup({
     const setupError =
       logoutWarning ??
       error ??
-      (authQuery.error || installQuery.error
+      (statusUnreadable
         ? gt("Could not read setup status. Reconnect and try again.")
         : installation?.phase === "failed"
           ? installation.message
@@ -913,7 +985,10 @@ function ManagedCodexSetup({
                 }
                 onClick={() => {
                   if (hasSavedAccount) setAccountPickerOpen(true);
-                  else void setup();
+                  else {
+                    onContinueWithChatGpt?.();
+                    void setup();
+                  }
                 }}
               >
                 {installActive || pending
@@ -930,17 +1005,7 @@ function ManagedCodexSetup({
                 size="sm"
                 variant="ghost-muted"
                 disabled={pending || readOnly}
-                onClick={() => {
-                  abortOperation();
-                  if (handoff || (authActive && auth?.flowId)) void cancelSignIn();
-                  else if (installation?.operationId)
-                    void run(() =>
-                      cancelInstall({
-                        environmentId,
-                        input: { instanceId, operationId: installation.operationId! },
-                      }),
-                    );
-                }}
+                onClick={handleCancel}
               >
                 <T>Cancel</T>
               </Button>
@@ -958,7 +1023,10 @@ function ManagedCodexSetup({
                 size="sm"
                 variant="ghost-muted"
                 disabled={readOnly || busy || existingCliDisabled}
-                onClick={() => onModeChange("existing")}
+                onClick={() => {
+                  setLeavingForCli(true);
+                  onModeChange("existing");
+                }}
               >
                 <T>Use existing CLI</T>
               </Button>
@@ -993,10 +1061,8 @@ function ManagedCodexSetup({
                     variant="ghost"
                     disabled={pending || readOnly}
                     onClick={() => {
-                      if (!handoff && !auth?.flowId) return;
-                      abortOperation();
-                      void cancelSignIn();
-                      onSignInCancelled?.();
+                      if (!handoff && !auth?.flowId && !willRestoreOnCancel) return;
+                      handleCancel();
                     }}
                   >
                     <T>Cancel</T>
@@ -1009,14 +1075,8 @@ function ManagedCodexSetup({
                 variant="ghost"
                 disabled={pending || readOnly}
                 onClick={() => {
-                  if (!installation?.operationId) return;
-                  abortOperation();
-                  void run(() =>
-                    cancelInstall({
-                      environmentId,
-                      input: { instanceId, operationId: installation.operationId! },
-                    }),
-                  );
+                  if (!installation?.operationId && !willRestoreOnCancel) return;
+                  handleCancel();
                 }}
               >
                 <T>Cancel</T>
@@ -1142,7 +1202,7 @@ export function CodexManagedRuntimeFields({
     <>
       <SettingsRow
         title={gt("Binary path")}
-        description={gt("Selected by T3 Code.")}
+        description={gt("Selected by Cue.")}
         control={
           <div className="w-full sm:w-80">
             <Input

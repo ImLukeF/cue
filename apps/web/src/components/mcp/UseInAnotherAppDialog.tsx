@@ -65,14 +65,20 @@ import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } fro
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 
-const requestAtom = Atom.make<{ readonly environmentId: EnvironmentId | null } | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mcp:use-in-another-app"),
-);
+const requestAtom = Atom.make<{
+  readonly environmentId: EnvironmentId | null;
+  readonly appId?: string;
+} | null>(null).pipe(Atom.keepAlive, Atom.withLabel("mcp:use-in-another-app"));
 
 /** Opens the wizard for `environmentId`, or for the one Sharing & access picks when null. */
-export function openUseInAnotherApp(environmentId: EnvironmentId | null): void {
-  appAtomRegistry.set(requestAtom, { environmentId });
+export function openUseInAnotherApp(
+  environmentId: EnvironmentId | null,
+  options?: { readonly appId?: string },
+): void {
+  appAtomRegistry.set(requestAtom, {
+    environmentId,
+    ...(options?.appId ? { appId: options.appId } : {}),
+  });
 }
 
 const close = () => appAtomRegistry.set(requestAtom, null);
@@ -80,18 +86,31 @@ const close = () => appAtomRegistry.set(requestAtom, null);
 /** Hosted once at the root, so Cmd-K and Settings can open it from anywhere. */
 export function UseInAnotherAppDialogHost() {
   const request = useAtomValue(requestAtom);
-  return request === null ? null : <UseInAnotherAppDialog requested={request.environmentId} />;
+  return request === null ? null : (
+    <UseInAnotherAppDialog requested={request.environmentId} initialAppId={request.appId} />
+  );
 }
 
-function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
+function UseInAnotherAppDialog({
+  requested,
+  initialAppId,
+}: {
+  readonly requested: EnvironmentId | null;
+  readonly initialAppId?: string | undefined;
+}) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt("Use T3 Code in another app (MCP)")} · ${label ?? "T3 Code"}`;
+  const title = `${gt("Use Cue in another app (MCP)")} · ${label ?? "Cue"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <WizardPopup>
         {environment !== null && hasCloudPublicConfig() ? (
-          <Wizard key={environment.environmentId} environment={environment} title={title} />
+          <Wizard
+            key={`${environment.environmentId}:${initialAppId ?? ""}`}
+            environment={environment}
+            title={title}
+            initialAppId={initialAppId}
+          />
         ) : (
           <>
             <WizardHeader title={title} />
@@ -100,7 +119,7 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
                 title={
                   environment === null
                     ? gt("Connect to an environment first.")
-                    : gt("T3 Connect is not available in this build.")
+                    : gt("Cue Connect is not available in this build.")
                 }
               />
             </WizardPanel>
@@ -123,22 +142,28 @@ type Choice = McpApp | "other";
 function Wizard({
   environment,
   title,
+  initialAppId,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly title: string;
+  readonly initialAppId?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const gate = useGate(environment);
   const levels = useGrantableLevels(environment);
-  const [step, setStep] = useState<Step>(0);
-  const [choice, setChoice] = useState<Choice | null>(null);
-  const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
-  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
-  const open = gate.gate.kind === "open";
   // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
   const hostedApproval =
     environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
+  const initialChoice =
+    initialAppId !== undefined
+      ? (MCP_APPS.find((app) => app.id === initialAppId && !app.hidden) ?? null)
+      : null;
+  const [step, setStep] = useState<Step>(initialChoice ? (hostedApproval ? 2 : 1) : 0);
+  const [choice, setChoice] = useState<Choice | null>(initialChoice);
+  const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
+  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
+  const open = gate.gate.kind === "open";
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
   const next = () => setStep(step === 0 ? (hostedApproval ? 2 : 1) : 2);
@@ -401,29 +426,34 @@ function GateScreen({
       <T>Check again</T>
     </Button>
   );
-  const offlineTitle = gt("{environment}''s T3 Connect is offline", { environment: name });
-  const cannotCheckTitle = gt("Can't check T3 Connect on {environment}", { environment: name });
+  const offlineTitle = gt("{environment}''s Cue Connect is offline", { environment: name });
+  const cannotCheckTitle = gt("Can't check Cue Connect on {environment}", {
+    environment: name,
+  });
   const checkAgain = retry(() => void check());
   switch (gate.kind) {
     case "checking":
       return (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner size="sm" tone="muted" />
-          <T>Checking T3 Connect…</T>
+          <T>Checking Cue Connect…</T>
         </p>
       );
     case "sign-in":
       return (
         <GateMessage
-          title={gt("Sign in to T3 Connect")}
+          title={gt("Sign in to Cue Connect")}
           lines={[
             gt(
               "Apps like Poke and Claude run in the cloud. They need a public address to reach {environment}.",
               { environment: name },
             ),
-            gt("T3 Connect gives {environment} that address. Each app still needs your approval.", {
-              environment: name,
-            }),
+            gt(
+              "Cue Connect gives {environment} that address. Each app still needs your approval.",
+              {
+                environment: name,
+              },
+            ),
           ]}
         >
           {/* Clerk's sign-in is its own modal, so this dialog closes first. */}
@@ -433,7 +463,7 @@ function GateScreen({
               openAuthPrompt();
             }}
           >
-            <T>Sign in to T3 Connect</T>
+            <T>Sign in to Cue Connect</T>
           </Button>
         </GateMessage>
       );
@@ -446,7 +476,7 @@ function GateScreen({
         </GateMessage>
       );
     case "update":
-      return <GateMessage title={gt("Update T3 Code on {environment}", { environment: name })} />;
+      return <GateMessage title={gt("Update Cue on {environment}", { environment: name })} />;
     case "no-relay-read":
       return (
         <GateMessage
@@ -481,7 +511,7 @@ function GateScreen({
       }
       return (
         <GateMessage
-          title={gt("Turn on T3 Connect for {environment}", { environment: name })}
+          title={gt("Turn on Cue Connect for {environment}", { environment: name })}
           lines={[
             gt("{environment} gets a public https address, with no router setup.", {
               environment: name,
@@ -500,7 +530,7 @@ function GateScreen({
               {tunnelLimit !== null ? (
                 <>
                   <p className="text-sm text-destructive-foreground">
-                    <T>Your T3 Connect account is out of tunnels.</T>
+                    <T>Your Cue Connect account is out of tunnels.</T>
                   </p>
                   <ManageAccessButton environment={environment} label={gt("Manage tunnels")} />
                 </>
@@ -510,10 +540,10 @@ function GateScreen({
             <p className="text-sm text-muted-foreground">{turnOnHere.reason}</p>
           ) : (
             <div className="space-y-2 text-sm">
-              <CommandBlock command="t3 connect link" />
+              <CommandBlock command="cue connect link" />
               <p>
                 <T>
-                  Restart T3 Code on <Var>{name}</Var>.
+                  Restart Cue on <Var>{name}</Var>.
                 </T>
               </p>
               {checkAgain}
@@ -616,10 +646,10 @@ function ConnectStep({
       <p className="text-sm text-muted-foreground">
         {app === null
           ? gt(
-              "When the app opens the sign-in page, choose what it may do and approve with your T3 Connect account.",
+              "When the app opens the sign-in page, choose what it may do and approve with your Cue Connect account.",
             )
           : gt(
-              "When {app} opens the sign-in page, choose what it may do and approve with your T3 Connect account.",
+              "When {app} opens the sign-in page, choose what it may do and approve with your Cue Connect account.",
               { app: app.name },
             )}
       </p>

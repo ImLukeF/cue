@@ -191,14 +191,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         );
       }
       return yield* failWith(
-        "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
+        "This server is managed by the Cue desktop app on its machine; update the desktop app to update it.",
       );
     }
     // The target must accept the launcher that will run it, which can be older than this server.
     const launcherProtocol = launcher.protocol;
     if (capability === null || launcherProtocol === undefined) {
       return yield* failWith(
-        "Remote updates require the T3 Code background service. Run `t3 service install` on the server machine.",
+        "Remote updates require the Cue background service. Run `cue service install` on the server machine.",
       );
     }
 
@@ -237,6 +237,13 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         Effect.mapError((error) => {
           if (error._tag === "PinnedRuntimePreflightBlockedError") {
             return failWith(error.reason, error);
+          }
+          // Cue builds are not published; this machine builds each one after a deploy.
+          if (/-cue\.\d+$/.test(targetVersion) && error.httpStatus !== undefined) {
+            return failWith(
+              `Cue ${targetVersion} is still building on this machine. Try again in a few minutes.`,
+              error,
+            );
           }
           if (mirror !== undefined && isUnpublishedRelease(error)) {
             return failWith(

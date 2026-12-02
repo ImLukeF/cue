@@ -1,10 +1,10 @@
 {
   "id": "/",
-  "name": "T3 Code",
-  "short_name": "T3 Code",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "name": "Cue",
+  "short_name": "Cue",
   "background_color": "#161616",
   "theme_color": "#161616",
   "icons": [

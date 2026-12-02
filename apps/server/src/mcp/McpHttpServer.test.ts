@@ -639,6 +639,9 @@ it.effect("checks each preview_act action against that action's own input", () =
 
       yield* callTool("preview_act", { action: "type", selector: "#name", text: "Ada" });
       expect(inputs.at(-2)).toEqual({ selector: "#name", text: "Ada" });
+
+      yield* callTool("preview_act", { action: "press", selector: "#name", key: "Backspace" });
+      expect(inputs.at(-2)).toEqual({ selector: "#name", key: "Backspace" });
     }),
   ).pipe(Effect.provide(layerTest)),
 );
@@ -879,6 +882,25 @@ it.effect("bounds large ARIA trees without dropping every server locator", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("returns a snapshot without a screenshot as text, even when an image is asked for", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const warning = "The page could not be painted in time.";
+      yield* serveSnapshots("mcp-unpainted-client", {
+        ...snapshotResult,
+        accessibilityTree: '- button "Save" [ref=t3-snapshot-e1]',
+        screenshot: null,
+        warning,
+      });
+      const result = yield* callSnapshot({ includeImage: true, save: true });
+      expect(result.isError).toBe(false);
+      expect(result.structuredContent).toMatchObject({ screenshot: null, warning });
+      expect(result.structuredContent).not.toHaveProperty("screenshotPath");
+      expect(result.content.map((content) => content.type)).toEqual(["text", "text"]);
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps the snapshot text under the agent's output ceiling", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -990,6 +1012,47 @@ it.effect("bounds page text made of wide characters before dropping locators", (
       expect(notice?.type === "text" ? notice.text : "").toContain(
         "visibleText after 4000 characters",
       );
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("returns the bounded page state beside the saved screenshot path", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const accessibilityTree = '- button "Save" [ref=t3-snapshot-e1]';
+      yield* serveSnapshots("mcp-saved-client", {
+        ...snapshotResult,
+        visibleText: "界".repeat(9_000),
+        accessibilityTree,
+      });
+
+      const result = yield* callSnapshot({ save: true });
+
+      expect(result.isError).toBe(false);
+      const { screenshotPath } = result.structuredContent as { screenshotPath: string };
+      const saved = yield* (yield* FileSystem.FileSystem).readFile(screenshotPath);
+      expect(Buffer.from(saved).toString()).toBe("png");
+      const [identity, text, notice] = result.content;
+      expect(result.content.map((content) => content.type)).toEqual(["text", "text", "text"]);
+      expect(identity?.type === "text" ? decodeJsonText(identity.text) : null).toEqual({
+        url: snapshotResult.url,
+      });
+      const body = text?.type === "text" ? text.text : "";
+      expect(Buffer.byteLength(body, "utf8")).toBeLessThanOrEqual(
+        McpHttpServer.MAX_SNAPSHOT_TEXT_BYTES,
+      );
+      expect(decodeJsonText(body)).toMatchObject({
+        title: snapshotResult.title,
+        visibleText: expect.stringMatching(/^界+…$/),
+        accessibilityTree,
+        screenshot: { mimeType: "image/png", width: 10, height: 5 },
+        screenshotPath,
+      });
+      expect(notice?.type === "text" ? notice.text : "").toContain("visibleText after");
+      expect(result.structuredContent).toEqual({
+        ...(decodeJsonText(body) as object),
+        omitted: [expect.stringContaining("visibleText after")],
+      });
     }),
   ).pipe(Effect.provide(layerTest)),
 );
@@ -2118,7 +2181,7 @@ it.effect(
           environmentId,
           requestNamespace: "client:linked",
           thread: undefined,
-          client: { sessionId: "linked", label: "T3 Code · laptop", access: "auto" },
+          client: { sessionId: "linked", label: "Cue · laptop", access: "auto" },
           capabilities: new Set(["orchestration"]),
           issuedAt: 1,
         };
@@ -2270,6 +2333,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       });
       const scopes = new Map([
         ["deferringToken", scopeFor("deferringToken")],
+        ["coreToken", scopeFor("coreToken")],
         ["otherToken", scopeFor("otherToken")],
       ]);
       const tool = (name: string, description: string) =>
@@ -2283,6 +2347,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         tool("delegate_task", "Delegates a task."),
         tool("preview_open", "Opens a browser preview."),
         tool("schedule_task", "Schedules a task."),
+        tool("task_create", "Creates a task."),
       );
       const reads = McpToolAccess.reads(() => Effect.succeed({}));
       const serverLayer = McpHttpServer.layerMcpTransport(
@@ -2293,6 +2358,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               delegate_task: reads,
               preview_open: reads,
               schedule_task: reads,
+              task_create: reads,
             }),
           ),
           McpHttpServer.layerToolSearch,
@@ -2310,12 +2376,12 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         Layer.build,
       );
       const httpClient = yield* HttpClient.HttpClient;
-      const session = (token: string, deferred: boolean) =>
+      const session = (token: string, exposure: "deferred" | "core" | undefined) =>
         Effect.gen(function* () {
           const headers = {
             accept: "application/json, text/event-stream",
             authorization: `Bearer ${token}`,
-            ...(deferred ? { "t3-tool-exposure": "deferred" } : {}),
+            ...(exposure ? { "t3-tool-exposure": exposure } : {}),
           };
           const initialize = yield* httpClient.post("/mcp", {
             headers,
@@ -2363,10 +2429,13 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           };
         });
 
-      const deferring = yield* session("deferringToken", true);
-      const other = yield* session("otherToken", false);
+      const deferring = yield* session("deferringToken", "deferred");
+      const core = yield* session("coreToken", "core");
+      const other = yield* session("otherToken", undefined);
+      const everything = ["delegate_task", "preview_open", "schedule_task", "task_create"];
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      expect(yield* core.listed).toEqual(["delegate_task", "task_create", "tool_search"]);
+      expect(yield* other.listed).toEqual(everything);
       // Unlisted tools stay callable.
       expect((yield* deferring.call("schedule_task", {})).structuredContent).toEqual({});
 
@@ -2374,7 +2443,15 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         (yield* deferring.call("tool_search", { query: "browser" })).structuredContent,
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
       expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      expect(yield* other.listed).toEqual(everything);
+      expect(yield* core.listed).toEqual(["delegate_task", "task_create", "tool_search"]);
+      yield* core.call("tool_search", { query: "browser" });
+      expect(yield* core.listed).toEqual([
+        "delegate_task",
+        "preview_open",
+        "task_create",
+        "tool_search",
+      ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

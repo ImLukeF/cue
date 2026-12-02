@@ -76,7 +76,7 @@ export interface SkippedMachine {
 
 // Desktop servers without the desktop control fd (older apps, WSL backends: wsl.exe cannot pass
 // fds) cannot be updated from here, and their desktop app is not necessarily the stale part.
-const UPDATE_ON_THAT_MACHINE = msg("update T3 Code on that machine");
+const UPDATE_ON_THAT_MACHINE = msg("update Cue on that machine");
 
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
  * Desktop-managed servers use their own feed. Each server's updater checks that it can install the
@@ -404,7 +404,7 @@ export function collectChannelSwitchTargets(
       skip(
         resolve(
           msg("run `{command}` there", {
-            command: `t3 update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade`,
+            command: `cue update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade`,
           }),
         ),
       );
@@ -567,6 +567,24 @@ export function closeFinishedUpdateRun(run: UpdateEverythingRun): UpdateEverythi
     run.machines.every((machine) => machine.result === "done")
     ? null
     : run;
+}
+
+/** A failed server that is no longer behind, say after a manual update, has nothing to retry. */
+export function withoutRecoveredMachines(
+  run: UpdateEverythingRun,
+  serverVersionOf: (environmentId: EnvironmentId) => string | null,
+): UpdateEverythingRun | null {
+  const machines = run.machines.filter((machine) => {
+    if (machine.result !== "failed" || machine.server === null) return true;
+    const serverVersion = serverVersionOf(machine.environmentId);
+    return (
+      serverVersion === null ||
+      resolveVersionMismatch(serverVersion, machine.server.targetVersion) !== null
+    );
+  });
+  return machines.length === run.machines.length
+    ? run
+    : closeFinishedUpdateRun({ ...run, machines });
 }
 
 const UPDATE_SLOW_AFTER_MS = 3 * 60 * 1000;

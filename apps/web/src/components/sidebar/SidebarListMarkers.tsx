@@ -3,6 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { type ReactNode, useLayoutEffect } from "react";
 import { cn } from "~/lib/utils";
+import { SIDEBAR_LIST_ROW_SPACING, SIDEBAR_SECTION_GAP } from "~/sidebarMetrics/sidebarMetrics";
 import {
   animateSidebarLayoutChanges,
   sidebarMarkerId,
@@ -106,6 +107,25 @@ export function SidebarDragBoundary(props: {
           />
         </div>
       ) : null}
+    </SortableSidebarMarker>
+  );
+}
+
+/**
+ * Cue: a sidebar section header in the list (Pinned, Threads), where
+ * upstream draws its drag-only Pinned and Active labels.
+ */
+export function SidebarListSectionMarker(props: {
+  marker: "pinned-header" | "pinned-divider";
+  children: ReactNode;
+}) {
+  return (
+    <SortableSidebarMarker
+      marker={props.marker}
+      data-testid={`sidebar-${props.marker}`}
+      className={cn("relative", SIDEBAR_SECTION_GAP, SIDEBAR_LIST_ROW_SPACING)}
+    >
+      {props.children}
     </SortableSidebarMarker>
   );
 }

@@ -77,6 +77,7 @@ import { ComposerControl } from "./chat/ComposerControl";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
 import { stackedThreadToast, toastManager } from "./ui/toast";
+import { describeError } from "@t3tools/client-runtime/errors";
 
 export interface BranchToolbarBranchSelectorHandle {
   open: () => void;
@@ -87,6 +88,8 @@ interface BranchToolbarBranchSelectorProps {
   ref?: Ref<BranchToolbarBranchSelectorHandle>;
   className?: string;
   displayMode?: "toolbar" | "panel";
+  /** The toolbar's pull request badge; the Cue row leaves it out. */
+  showPullRequestBadge?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   draftId?: DraftId;
@@ -113,6 +116,7 @@ export function BranchToolbarBranchSelector({
   ref,
   className,
   displayMode = "toolbar",
+  showPullRequestBadge = true,
   environmentId,
   threadId,
   draftId,
@@ -386,16 +390,23 @@ export function BranchToolbarBranchSelector({
         : null;
   const [isBranchActionPending, startBranchActionTransition] = useTransition();
   const totalBranchCount = branchRefState.data?.totalCount ?? 0;
-  const branchStatusText = isInitialBranchesLoadPending
-    ? gt("Loading refs...")
-    : isFetchingNextPage
-      ? gt("Loading more refs...")
-      : hasNextPage
-        ? gt(
-            "{total, plural, one {Showing {shown} of {total} refs} other {Showing {shown} of {total} refs}}",
-            { shown: refs.length, total: totalBranchCount },
-          )
-        : null;
+  // A failed list used to look like a project with no branches.
+  const branchStatusText =
+    branchRefState.error !== null && refs.length === 0
+      ? gt(
+          "Cue couldn't list the branches in this project: {reason}. Close and reopen this menu to try again.",
+          { reason: describeError(branchRefState.error).reason ?? gt("something went wrong") },
+        )
+      : isInitialBranchesLoadPending
+        ? gt("Loading branches...")
+        : isFetchingNextPage
+          ? gt("Loading more branches...")
+          : hasNextPage
+            ? gt(
+                "{total, plural, one {Showing {shown} of # branch} other {Showing {shown} of # branches}}",
+                { shown: refs.length, total: totalBranchCount },
+              )
+            : null;
 
   const copyBranchName = (branchName: string) => {
     void writeTextToClipboard(branchName, {
@@ -567,7 +578,7 @@ export function BranchToolbarBranchSelector({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Failed to switch ref."),
+            title: gt("Couldn't switch branches"),
             description: toBranchActionErrorMessage(squashAtomCommandFailure(checkoutResult)),
           }),
         );
@@ -617,7 +628,7 @@ export function BranchToolbarBranchSelector({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Failed to create and switch ref."),
+            title: gt("Couldn't create the branch"),
             description: toBranchActionErrorMessage(squashAtomCommandFailure(createBranchResult)),
           }),
         );
@@ -683,6 +694,8 @@ export function BranchToolbarBranchSelector({
     worktreeBaseBranchCandidate,
   ]);
 
+  const branchListFailed = branchRefState.error !== null;
+  const refreshBranches = branchRefState.refresh;
   const handleOpenChange = (open: boolean) => {
     setIsBranchMenuOpen(open);
     if (open && !isBranchMenuOpen && branchCwd !== null) {
@@ -693,6 +706,8 @@ export function BranchToolbarBranchSelector({
     }
     if (!open) {
       setBranchQuery("");
+    } else if (branchListFailed) {
+      refreshBranches();
     }
   };
 
@@ -871,7 +886,7 @@ export function BranchToolbarBranchSelector({
           className,
         )}
       >
-        {displayMode !== "panel" ? (
+        {displayMode !== "panel" && showPullRequestBadge ? (
           <ThreadPullRequestBadgeControl
             render={<ComposerControl size="xs" />}
             badge={prBadge}

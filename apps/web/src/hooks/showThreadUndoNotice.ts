@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -14,6 +13,7 @@ import { announce, cancelAnnouncement } from "../lib/announce";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { errorToastDescription } from "~/components/errors/ErrorDetails";
 
 type UndoOptions = {
   action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
@@ -71,7 +71,10 @@ function setNotice(notice: UndoNotice | null) {
   if (summary === announcedSummary) return;
   announcedSummary = summary;
   if (summary) {
-    const label = threadUndoLabel(appAtomRegistry.get(primaryServerKeybindingsAtom));
+    // Cue: a touch screen has no key to press, and its notices hide the key hint.
+    const label = globalThis.matchMedia?.("(pointer: coarse)").matches
+      ? m(msg("Undo"))
+      : threadUndoLabel(appAtomRegistry.get(primaryServerKeybindingsAtom));
     announce(m(msg("{summary}, {label}", { summary, label })), "thread-undo-notice");
   } else {
     cancelAnnouncement("thread-undo-notice");
@@ -117,7 +120,7 @@ function refreshNotice() {
               stackedThreadToast({
                 type: "error",
                 title: failureTitle,
-                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+                description: errorToastDescription(error),
               }),
             );
           };

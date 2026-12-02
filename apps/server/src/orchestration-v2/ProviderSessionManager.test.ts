@@ -11,6 +11,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2ProviderCapabilities,
+  type OrchestrationV2ProviderMcpStatus,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2RestartCancelledBackgroundWork,
@@ -20,6 +21,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderSessionId,
+  ProviderSetupError,
   RunId,
   ThreadId,
   TurnItemId,
@@ -44,6 +46,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { registerOrchestrationInstructionsResolver } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { registerToolCallHintsResolver } from "../provider/ToolCallHints.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -65,6 +69,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderTelemetry from "../telemetry/ProviderTelemetry.ts";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
@@ -482,7 +487,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly beforeOpen?: (input: {
       readonly providerSessionId: ProviderSessionId;
       readonly initialProviderItemIdentityVersion?: 2;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterOpenSessionError>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
@@ -663,7 +668,7 @@ function layerTest(input: {
   readonly beforeOpen?: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly initialProviderItemIdentityVersion?: 2;
-  }) => Effect.Effect<void>;
+  }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterOpenSessionError>;
   readonly failReleaseEventWrites?: boolean;
   readonly flakyReleaseWrites?: FlakyReleaseWrites;
   readonly pauseAttachWrite?: Parameters<typeof layerPausingAttachEventSink>[0];
@@ -1138,6 +1143,207 @@ it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", ()
       ),
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 reports provider readiness and a coarse open failure kind",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const recorded: Array<{ event: string; properties: Readonly<Record<string, unknown>> }> = [];
+      const failNextOpen = yield* Ref.make(true);
+      const beforeOpen = (input: { readonly providerSessionId: ProviderSessionId }) =>
+        Ref.getAndSet(failNextOpen, false).pipe(
+          Effect.flatMap((fail) =>
+            fail
+              ? Effect.fail(
+                  new ProviderAdapter.ProviderAdapterOpenSessionError({
+                    driver: CODEX_DRIVER,
+                    providerSessionId: input.providerSessionId,
+                    // The category comes from the typed sign-in failure, never its text.
+                    cause: new ProviderSetupError({
+                      instanceId: modelSelection.instanceId,
+                      operation: "access",
+                      detail: "Not logged in. Run `codex login` in /Users/someone/project.",
+                    }),
+                  }),
+                )
+              : Effect.void,
+          ),
+        );
+
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-readiness");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+        const failed = yield* Effect.exit(open);
+        yield* open;
+        // Adopting the live session is not a new readiness boundary.
+        yield* open;
+
+        assert.isTrue(Exit.isFailure(failed));
+        assert.deepEqual(recorded, [
+          {
+            event: "provider.readiness.failed",
+            properties: {
+              provider: "codex",
+              readinessBoundary: "session-start",
+              errorCategory: "not_authenticated",
+            },
+          },
+          {
+            event: "provider.readiness.succeeded",
+            properties: { provider: "codex", readinessBoundary: "session-start" },
+          },
+        ]);
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 60_000, beforeOpen }).pipe(
+            Layer.provide(
+              Layer.succeed(ProviderTelemetry.ProviderReadinessAnalytics, {
+                record: (event, properties) =>
+                  Effect.sync(() => {
+                    recorded.push({ event, properties });
+                  }),
+              }),
+            ),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 projects MCP status and reports provider.mcp.attach without server names",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const recorded: Array<{ event: string; properties: Readonly<Record<string, unknown>> }> = [];
+      const allRecorded = yield* Deferred.make<void>();
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-mcp");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const events = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+        assert.isDefined(events);
+        const statuses: ReadonlyArray<OrchestrationV2ProviderMcpStatus> = [
+          { t3: { outcome: "attached" }, userServerCount: 2, failedUserServers: ["acme-crm"] },
+          // A repeat of the same status reports nothing.
+          { t3: { outcome: "attached" }, userServerCount: 2, failedUserServers: ["acme-crm"] },
+          {
+            t3: { outcome: "disconnected", reason: "connection_lost" },
+            userServerCount: 2,
+            failedUserServers: [],
+          },
+        ];
+        for (const mcp of statuses) {
+          yield* Queue.offer(events!, {
+            type: "provider_session.updated",
+            driver: CODEX_DRIVER,
+            providerSession: { ...runtime.providerSession, mcp },
+          });
+        }
+        yield* Deferred.await(allRecorded);
+
+        assert.deepEqual(recorded, [
+          {
+            event: "provider.mcp.attach",
+            properties: {
+              provider: "codex",
+              server: "t3",
+              outcome: "attached",
+              failedCount: 0,
+              userServerCount: 2,
+            },
+          },
+          {
+            event: "provider.mcp.attach",
+            properties: {
+              provider: "codex",
+              server: "user",
+              outcome: "failed",
+              failedCount: 1,
+              userServerCount: 2,
+            },
+          },
+          {
+            event: "provider.mcp.attach",
+            properties: {
+              provider: "codex",
+              server: "t3",
+              outcome: "disconnected",
+              reason: "connection_lost",
+              failedCount: 1,
+              userServerCount: 2,
+            },
+          },
+          {
+            event: "provider.mcp.attach",
+            properties: {
+              provider: "codex",
+              server: "user",
+              outcome: "attached",
+              failedCount: 0,
+              userServerCount: 2,
+            },
+          },
+        ]);
+        assert.notInclude(JSON.stringify(recorded), "acme-crm");
+        const projection = yield* projectionStore.getThreadProjection(threadId);
+        assert.deepEqual(
+          projection.providerSessions.find((session) => session.id === providerSessionId)?.mcp,
+          statuses[2],
+        );
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 60_000 }).pipe(
+            Layer.provide(
+              Layer.succeed(ProviderTelemetry.ProviderReadinessAnalytics, {
+                record: (event, properties) =>
+                  Effect.suspend(() => {
+                    if (event !== "provider.mcp.attach") return Effect.void;
+                    recorded.push({ event, properties });
+                    return recorded.length === 4
+                      ? Deferred.succeed(allRecorded, undefined)
+                      : Effect.void;
+                  }),
+              }),
+            ),
+          ),
+        ),
+      );
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 closes every live session for a provider instance", () =>
@@ -2866,6 +3072,52 @@ it.effect(
     }),
 );
 
+it.effect(
+  "ProviderSessionManagerV2 records the thread's orchestration block and tool call hints",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const narrowed = ThreadId.make("thread-provider-session-manager-task-agent");
+      const chat = ThreadId.make("thread-provider-session-manager-chat");
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        yield* registerOrchestrationInstructionsResolver((threadId) =>
+          Effect.succeed(threadId === narrowed ? false : undefined),
+        );
+        yield* registerToolCallHintsResolver((threadId) =>
+          Effect.succeed(threadId === chat ? [{ name: "task_get", args: "{id}" }] : []),
+        );
+        for (const threadId of [narrowed, chat]) {
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* eventSink.write({
+            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+          });
+          yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+          yield* manager.close(providerSessionId);
+        }
+        const [taskAgent, chatSession] = yield* Ref.get(mcpConfigs);
+        assert.isFalse(taskAgent?.orchestrationInstructions);
+        assert.isTrue(chatSession?.orchestrationInstructions);
+        assert.deepEqual(taskAgent?.toolCallHints, []);
+        assert.deepEqual(chatSession?.toolCallHints, [{ name: "task_get", args: "{id}" }]);
+      });
+
+      yield* effect.pipe(
+        Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })),
+        Effect.scoped,
+      );
+    }),
+);
+
 it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", () =>
   Effect.gen(function* () {
     const captured = yield* runBrowserAccessScenario({
@@ -4208,7 +4460,7 @@ it.effect("ProviderSessionManagerV2 releases sessions when provider event stream
       assert.equal(projection.providerSessions.at(-1)?.status, "error");
       assert.equal(
         projection.providerSessions.at(-1)?.lastError,
-        "The provider event stream closed unexpectedly. Retry the turn; if it keeps failing, check the provider and server logs.",
+        "The connection to the agent dropped while it was working. Send the message again to continue.",
       );
     });
 

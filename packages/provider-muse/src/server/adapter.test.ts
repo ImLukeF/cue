@@ -133,13 +133,18 @@ const makeFakeMuse = Effect.fnUntraced(function* (idPrefix = "native") {
   const host: MuseSdkHost = {
     connection: {
       mintCommandId: () => `${idPrefix}-${++sequence}`,
-      command: (method, params, options) =>
+      command: (
+        method: string,
+        params: Record<string, unknown>,
+        options?: { readonly commandId?: string },
+      ) =>
         respond({
           method,
           params,
           ...(options?.commandId ? { commandId: options.commandId } : {}),
         }),
-      request: (method, params = {}) => respond({ method, params }),
+      request: (method: string, params: Record<string, unknown> = {}) =>
+        respond({ method, params }),
       onNotification: (handler) => {
         notify = handler;
       },
@@ -811,7 +816,7 @@ describe("MuseAdapterV2", () => {
       assert.strictEqual(terminal.threadDisposition, "reusable");
       assert.strictEqual(
         terminal.failure?.message,
-        "Provider rejected this turn: api_key=[REDACTED]",
+        "Muse Code reported an error: provider rejected this turn: api_key=[REDACTED]. Send the message again.",
       );
       assert.strictEqual(
         harness.allEvents.findLast((event) => event.type === "provider_session.updated")

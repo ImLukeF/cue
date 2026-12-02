@@ -29,6 +29,7 @@ import {
   managedRuntimeModeDenial,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Mac from "effect/crypto/Mac";
@@ -60,6 +61,9 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import { isProductFeatureShown } from "../product/ServerProduct.ts";
+import * as BackgroundNotices from "../background/BackgroundNotices.ts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
 import {
@@ -89,7 +93,9 @@ export const scheduledTaskIdForCommand = (commandId: CommandId) =>
   ScheduledTaskId.make(`scheduled-task:${commandId}`);
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
-const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
+// Deliveries recorded before the plain-language text keep their retention class.
+const LEGACY_PROMPT_TOO_LONG = "The filled-in prompt is too long.";
+const PROMPT_TOO_LONG = `This request made the prompt longer than ${PROVIDER_SEND_TURN_MAX_INPUT_CHARS} characters, so it didn't run. Use fewer or shorter placeholders in the prompt.`;
 const WEBHOOK_DELIVERY_RETENTION = 50;
 const WEBHOOK_DEDUPE_DELIVERY_RETENTION = 20;
 const WEBHOOK_FILTERED_DELIVERY_RETENTION = 20;
@@ -115,6 +121,7 @@ const LEGACY_DELIVERY_OUTCOMES: ReadonlySet<string> = new Set([
   "rate_limited",
   "expired",
 ]);
+const REJECTED_WEBHOOK_REPORT_MS = 60_000;
 
 interface WebhookOrigin {
   readonly relayHookBaseUrl: string | null;
@@ -143,8 +150,37 @@ export class ScheduledTaskWebhookOrigin extends Context.Reference<Effect.Effect<
 
 class WebhookDeliverySkipped extends Schema.TaggedError<WebhookDeliverySkipped>()(
   "WebhookDeliverySkipped",
-  { reason: Schema.String },
+  {
+    reason: Schema.String,
+    code: Schema.Literals(["deleted", "replaced", "trigger_changed", "policy_blocked", "paused"]),
+  },
 ) {}
+
+/** Why a scheduled task run started or did not, for `schedule.fired`. */
+type ScheduleFiredReason =
+  | "new_thread"
+  | "existing_thread"
+  | "dispatch_failed"
+  | "already_running"
+  | "missed"
+  | WebhookDeliverySkipped["code"];
+
+/** `webhook.received` groups each delivery outcome; the outcome itself is its reason. */
+const WEBHOOK_RECEIVED_OUTCOMES = {
+  accepted: "accepted",
+  duplicate: "accepted",
+  coalesced: "accepted",
+  filtered: "rejected",
+  rate_limited: "rejected",
+  queue_full: "rejected",
+  disabled: "rejected",
+  rejected_signature: "rejected",
+  expired: "rejected",
+  not_found: "rejected",
+  blocked_by_policy: "rejected",
+  prompt_too_long: "failed",
+  error: "failed",
+} as const satisfies Record<WebhookDeliveryOutcome, "accepted" | "rejected" | "failed">;
 
 interface RateWindow {
   readonly accepted: ReadonlyArray<{ readonly at: number }>;
@@ -378,17 +414,36 @@ function requireFutureOnce(
     : Effect.void;
 }
 
+/**
+ * What a person reads about a failed run: a short reason when the cause is
+ * readable, never Cause.pretty output or a stack.
+ */
 function errorMessage(error: unknown): string {
-  const failure = Cause.isCause(error) ? Cause.squash(error) : error;
-  return failure instanceof Error ? failure.message : String(failure);
+  const reason = userFacingDispatchErrorMessage(Cause.isCause(error) ? Cause.squash(error) : error);
+  const line = reason
+    ?.split("\n")[0]
+    ?.trim()
+    .replace(/[.\s]+$/u, "");
+  const readable =
+    line !== undefined &&
+    line.length > 0 &&
+    line.length <= 160 &&
+    !/[{}[\]<>`]|\b[A-Za-z]+Error\b|\bat \w+ \(|\b\w+_\w+\b|\/\w+\//u.test(line);
+  return readable
+    ? `It didn't run: ${line.charAt(0).toLowerCase()}${line.slice(1)}. It tries again at its next scheduled time.`
+    : "It didn't run because of an internal error. It tries again at its next scheduled time.";
 }
+
+const DAMAGED_SCHEDULE_ERROR =
+  "This schedule can't run because its saved data is damaged. Open it and save the schedule again.";
+const RESTART_INTERRUPTED_ERROR =
+  "This run was cut off because Cue closed. It runs again at its next scheduled time.";
 
 function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
+  if (!isOrchestratorDispatchError(failure)) return errorMessage(failure);
   // Direct orchestration refusals are user-facing; nested defects can contain private data.
-  return isOrchestratorDispatchError(failure) && typeof failure.cause === "string"
-    ? (userFacingDispatchErrorMessage(failure.cause) ?? errorMessage(failure))
-    : errorMessage(failure);
+  return errorMessage(typeof failure.cause === "string" ? failure.cause : undefined);
 }
 
 function webhookPath(taskId: string, token: string): string {
@@ -452,6 +507,72 @@ const decodeRow = Effect.fnUntraced(
     ),
 );
 
+/**
+ * A row the poll can't read is skipped and tried again on the next pass, so a
+ * schedule saved by a newer version resumes once it is readable. Say so on
+ * its row and in the notifications place, once.
+ */
+const reportDamagedRow = Effect.fn("ScheduledTaskService.reportDamagedRow")(
+  function* (row: ScheduledTaskRow, title: string | null) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE scheduled_tasks
+      SET last_run_status = 'failed',
+          last_run_error = ${DAMAGED_SCHEDULE_ERROR}
+      WHERE task_id IS ${row.task_id} AND last_run_error IS NOT ${DAMAGED_SCHEDULE_ERROR}
+    `;
+    const id = damagedNoticeId(row.task_id);
+    const notices = yield* Effect.serviceOption(BackgroundNotices.BackgroundNotices);
+    if (Option.isNone(notices)) return;
+    if ((yield* notices.value.list).some((notice) => notice.id === id)) return;
+    yield* notices.value.report({
+      id,
+      area: "scheduled-tasks",
+      severity: "error",
+      title: "Schedule can't run",
+      message: `"${title?.trim() || "A scheduled task"}" can't run because its schedule data is damaged. Open it in Settings, Scheduled tasks, and save the schedule again.`,
+    });
+  },
+  Effect.ignore({ log: true }),
+);
+
+const damagedNoticeId = (taskId: string | null) => `scheduled-task:${taskId}:damaged`;
+
+const reportNotice = (
+  notice: Parameters<BackgroundNotices.BackgroundNotices["Service"]["report"]>[0],
+) =>
+  Effect.serviceOption(BackgroundNotices.BackgroundNotices).pipe(
+    Effect.flatMap((notices) =>
+      Option.isSome(notices) ? notices.value.report(notice) : Effect.void,
+    ),
+  );
+
+/** Clears a task's notices whose problem is gone. */
+const resolveNotices = (
+  taskId: string | null,
+  kinds: ReadonlyArray<"damaged" | "stuck" | "missed">,
+) =>
+  Effect.serviceOption(BackgroundNotices.BackgroundNotices).pipe(
+    Effect.flatMap((notices) =>
+      Option.isNone(notices)
+        ? Effect.void
+        : Effect.forEach(
+            kinds,
+            (kind) => notices.value.resolve(`scheduled-task:${taskId}:${kind}`),
+            {
+              discard: true,
+            },
+          ),
+    ),
+  );
+
+function formatRunTime(iso: string | null): string {
+  const at = iso === null ? Option.none() : DateTime.make(iso);
+  return Option.isNone(at)
+    ? "scheduled"
+    : DateTime.formatLocal(at.value, { dateStyle: "medium", timeStyle: "short" });
+}
+
 export const listDueTasks = Effect.fn("ScheduledTaskService.listDueTasks")(function* (
   now: DateTime.DateTime,
 ) {
@@ -470,16 +591,19 @@ export const listDueTasks = Effect.fn("ScheduledTaskService.listDueTasks")(funct
       // next_run_at is freeform; skip unparseable values before they defect the poll.
       if (task.nextRunAt === null || Option.isSome(DateTime.make(task.nextRunAt))) {
         tasks.push(task);
+        yield* resolveNotices(row.task_id, ["damaged"]);
       } else {
         yield* Effect.logWarning("Skipping schedule task row with invalid next_run_at", {
           taskId: row.task_id,
         });
+        yield* reportDamagedRow(row, task.title);
       }
     } else {
       yield* Effect.logWarning("Skipping undecodable schedule task row", {
         taskId: row.task_id,
         cause: decoded.failure,
       });
+      yield* reportDamagedRow(row, row.title);
     }
   }
   return tasks;
@@ -497,6 +621,21 @@ export const layer = Layer.effect(
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const secretRequests = yield* SecretRequests.SecretRequests;
+    // Absent only where a test builds this service without the server runtime.
+    const analytics = yield* Effect.serviceOption(AnalyticsService.AnalyticsService);
+    const recordFired = (input: {
+      readonly trigger: "scheduled" | "manual" | "webhook";
+      readonly outcome: "started" | "skipped" | "failed";
+      readonly reason: ScheduleFiredReason;
+    }) =>
+      Option.isSome(analytics)
+        ? analytics.value.record("schedule.fired", {
+            kind: "scheduled_task",
+            trigger: input.trigger === "scheduled" ? "schedule" : input.trigger,
+            outcome: input.outcome,
+            reason: input.reason,
+          })
+        : Effect.void;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
@@ -612,7 +751,7 @@ export const layer = Layer.effect(
     const findTask = Effect.fn("ScheduledTaskService.findTask")(function* (id: ScheduledTaskId) {
       const rows = yield* getRows(id).pipe(
         Effect.mapError((cause) =>
-          taskError("Could not load schedule task.", { taskId: id, cause }),
+          taskError("Couldn't load the scheduled task. Try again.", { taskId: id, cause }),
         ),
       );
       const row = rows[0];
@@ -628,7 +767,7 @@ export const layer = Layer.effect(
             : { token: rows[0].webhook_token, secret: rows[0].webhook_secret },
         ),
         Effect.mapError((cause) =>
-          taskError("Could not load schedule task.", { taskId: id, cause }),
+          taskError("Couldn't load the scheduled task. Try again.", { taskId: id, cause }),
         ),
       );
 
@@ -758,7 +897,7 @@ export const layer = Layer.effect(
         RETURNING task_id
       `.pipe(
         Effect.mapError((cause) =>
-          taskError("Could not save schedule task.", { taskId: task.id, cause }),
+          taskError("Couldn't save the scheduled task. Try again.", { taskId: task.id, cause }),
         ),
         Effect.flatMap((rows) =>
           rows.length > 0
@@ -859,7 +998,17 @@ export const layer = Layer.effect(
             Effect.logWarning("Could not release stuck schedule task run", {
               taskId: task.id,
               cause,
-            }),
+            }).pipe(
+              Effect.andThen(
+                reportNotice({
+                  id: `scheduled-task:${task.id}:stuck`,
+                  area: "scheduled-tasks",
+                  severity: "error",
+                  title: "Schedule stuck",
+                  message: `"${task.title}" is stuck and won't run again until Cue restarts. Restart the app, or turn the schedule off and on.`,
+                }),
+              ),
+            ),
           ),
         ),
     );
@@ -993,6 +1142,7 @@ export const layer = Layer.effect(
           if (webhook !== undefined) {
             return yield* new WebhookDeliverySkipped({
               reason: "The task was deleted before this delivery ran.",
+              code: "deleted",
             });
           }
           if (trigger !== "scheduled") {
@@ -1044,17 +1194,26 @@ export const layer = Layer.effect(
         }
         // Reject queued deliveries after pause, same-id recreation or trigger changes.
         if (webhook !== undefined) {
-          const reason =
+          const skipped =
             active.createdAt !== task.createdAt
-              ? "The task was replaced before this delivery ran."
+              ? ({
+                  reason: "The task was replaced before this delivery ran.",
+                  code: "replaced",
+                } as const)
               : active.schedule.type !== "webhook"
-                ? "The task's trigger changed before this delivery ran."
+                ? ({
+                    reason: "The task's trigger changed before this delivery ran.",
+                    code: "trigger_changed",
+                  } as const)
                 : webhookPolicyBlock !== undefined
-                  ? webhookPolicyBlock
+                  ? ({ reason: webhookPolicyBlock, code: "policy_blocked" } as const)
                   : !active.enabled
-                    ? "The task was paused before this delivery ran."
+                    ? ({
+                        reason: "The task was paused before this delivery ran.",
+                        code: "paused",
+                      } as const)
                     : null;
-          if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
+          if (skipped !== null) return yield* new WebhookDeliverySkipped(skipped);
         }
 
         if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
@@ -1072,7 +1231,8 @@ export const layer = Layer.effect(
                 taskError("Could not start webhook run.", { taskId: task.id, cause }),
               ),
             );
-
+        // It runs again, so it isn't stuck, and a skipped run needs no catching up.
+        yield* resolveNotices(active.id, ["stuck", "missed"]);
         yield* notifyChanged;
 
         const fireKey =
@@ -1164,6 +1324,15 @@ export const layer = Layer.effect(
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
         const lastRunError = runSucceeded ? null : dispatchErrorMessage(result.cause);
         const threadId = runSucceeded ? result.value : null;
+        yield* recordFired({
+          trigger,
+          outcome: runSucceeded ? "started" : "failed",
+          reason: !runSucceeded
+            ? "dispatch_failed"
+            : active.threadId === null
+              ? "new_thread"
+              : "existing_thread",
+        });
         // One transaction, so an edit cannot land between reading the schedule and
         // writing the next run computed from it. The origin is read first: it reads
         // files, and the transaction holds SQLite's writer lock.
@@ -1258,9 +1427,15 @@ export const layer = Layer.effect(
         (reserved) =>
           reserved
             ? run
-            : trigger !== "scheduled"
-              ? Effect.fail(taskError("Schedule task is already running.", { taskId: task.id }))
-              : Effect.succeed({ task, threadId: null, dispatchFailed: false }),
+            : recordFired({ trigger, outcome: "skipped", reason: "already_running" }).pipe(
+                Effect.andThen(
+                  trigger !== "scheduled"
+                    ? Effect.fail(
+                        taskError("Schedule task is already running.", { taskId: task.id }),
+                      )
+                    : Effect.succeed({ task, threadId: null, dispatchFailed: false }),
+                ),
+              ),
         (reserved) =>
           reserved
             ? Ref.update(activeRuns, (active) => {
@@ -1279,26 +1454,35 @@ export const layer = Layer.effect(
       runError?: string,
     ) {
       const next = nextRunAt(task, now);
+      if (reason === "missed") {
+        yield* recordFired({ trigger: "scheduled", outcome: "skipped", reason: "missed" });
+      }
       yield* Effect.logInfo("Skipping schedule task run", {
         taskId: task.id,
         reason,
         missedRunAt: task.nextRunAt,
         rescheduledTo: next,
       });
+      // Cue: a missed run says why in plain words, and the person gets a notice.
+      const skipped =
+        reason === "missed"
+          ? `Skipped the ${formatRunTime(task.nextRunAt)} run because the computer was asleep or Cue was closed. Run it now if you still need it.`
+          : undefined;
+      const lastRunError = skipped ?? runError;
       // `task` can be a stale batch snapshot; a run or edit since then already moved the row on.
       const updated = yield* sql`
         UPDATE scheduled_tasks
         SET next_run_at = ${next},
             updated_at = ${iso(now)}
             ${
-              runError === undefined
+              lastRunError === undefined
                 ? sql``
                 : sql`, last_run_status = CASE
                     WHEN last_run_status IS ${task.lastRunStatus} AND last_run_error IS ${task.lastRunError}
                     THEN 'failed' ELSE last_run_status END,
                   last_run_error = CASE
                     WHEN last_run_status IS ${task.lastRunStatus} AND last_run_error IS ${task.lastRunError}
-                    THEN ${runError} ELSE last_run_error END`
+                    THEN ${lastRunError} ELSE last_run_error END`
             }
         WHERE task_id = ${task.id}
           AND next_run_at IS ${task.nextRunAt}
@@ -1309,7 +1493,17 @@ export const layer = Layer.effect(
           taskError("Could not reschedule missed schedule task run.", { taskId: task.id, cause }),
         ),
       );
-      if (updated.length > 0) yield* notifyChanged;
+      if (updated.length === 0) return;
+      yield* notifyChanged;
+      if (skipped !== undefined) {
+        yield* reportNotice({
+          id: `scheduled-task:${task.id}:missed`,
+          area: "scheduled-tasks",
+          severity: "info",
+          title: "Run skipped",
+          message: `"${task.title}": ${skipped}`,
+        });
+      }
     });
 
     const runDueTasks = Effect.fn("ScheduledTaskService.runDueTasks", { attributes: routineSpan })(
@@ -1380,7 +1574,7 @@ export const layer = Layer.effect(
               yield* sql`
                 UPDATE scheduled_tasks
                 SET last_run_status = 'failed',
-                    last_run_error = 'Run was interrupted by a server restart.',
+                    last_run_error = ${RESTART_INTERRUPTED_ERROR},
                     next_run_at = ${nextRunAfterRun(decoded.success, now)},
                     updated_at = ${iso(now)},
                     run_count = run_count + CASE WHEN EXISTS (
@@ -1399,7 +1593,7 @@ export const layer = Layer.effect(
             yield* sql`
               UPDATE scheduled_tasks
               SET last_run_status = 'failed',
-                  last_run_error = 'Run was interrupted by a server restart.',
+                  last_run_error = ${RESTART_INTERRUPTED_ERROR},
                   updated_at = ${iso(now)},
                   run_count = run_count + CASE WHEN EXISTS (
                     SELECT 1 FROM scheduled_task_webhook_pending
@@ -1468,6 +1662,14 @@ export const layer = Layer.effect(
     const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
       "ScheduledTaskService.upsert",
     )(function* (input) {
+      if (
+        input.schedule.type === "webhook" &&
+        !(yield* isProductFeatureShown("scheduledTaskWebhooks"))
+      ) {
+        return yield* taskError(
+          "Webhook triggers aren't available in this version of Cue.",
+        );
+      }
       // A webhook task the policy blocks can still be edited while it is off.
       if (input.enabled && input.schedule.type === "webhook" && webhookPolicyBlock !== undefined) {
         return yield* taskError(
@@ -1580,9 +1782,12 @@ export const layer = Layer.effect(
               const secretChanged =
                 signature == null || provided !== undefined || existing === null;
               if (signature != null && secret === null) {
-                return yield* taskError("A webhook signature check needs a signing secret.", {
-                  taskId: id,
-                });
+                return yield* taskError(
+                  "Add the signing secret from the sending service to check its signature, or turn the signature check off.",
+                  {
+                    taskId: id,
+                  },
+                );
               }
               return { token, secret, secretChanged };
             })
@@ -1600,6 +1805,10 @@ export const layer = Layer.effect(
         isSameSchedule(existingTask.schedule, schedule);
       if (!scheduleUnchanged)
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+      // A damaged next run time is what saving again is meant to repair.
+      const keepsNextRun =
+        scheduleUnchanged &&
+        (existingTask.nextRunAt === null || Option.isSome(DateTime.make(existingTask.nextRunAt)));
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -1617,22 +1826,31 @@ export const layer = Layer.effect(
         creationSource: input.creationSource ?? "web",
         createdAt: existingTask?.createdAt ?? iso(now),
         updatedAt: iso(now),
-        nextRunAt: scheduleUnchanged
+        nextRunAt: keepsNextRun
           ? existingTask.nextRunAt
           : nextRunAt({ enabled: input.enabled, schedule }, now),
         lastRunAt: existingTask?.lastRunAt ?? null,
         lastRunStatus: existingTask?.lastRunStatus ?? "never",
-        lastRunError: existingTask?.lastRunError ?? null,
+        lastRunError:
+          existingTask?.lastRunError === DAMAGED_SCHEDULE_ERROR
+            ? null
+            : (existingTask?.lastRunError ?? null),
         runCount: existingTask?.runCount ?? 0,
       };
       yield* saveTask(
         task,
         input.requireExisting === true,
-        scheduleUnchanged ? existingTask.schedule : null,
+        keepsNextRun ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
       );
+      yield* resolveNotices(id, ["damaged", "stuck"]);
       yield* notifyChanged;
+      if (existingTask === null && Option.isSome(analytics))
+        yield* analytics.value.recordMilestone("app.first_scheduled_task_created", {
+          trigger: schedule.type === "webhook" ? "webhook" : "schedule",
+          via: task.creationSource === "mcp" ? "agent" : "app",
+        });
       return { task: (yield* findTask(id)) ?? task };
     });
 
@@ -1679,6 +1897,8 @@ export const layer = Layer.effect(
       if (updated.length === 0) {
         return yield* taskError("Schedule task not found.", { taskId: input.id });
       }
+      // Turning it off and on is how the stuck notice says to recover.
+      yield* resolveNotices(input.id, input.enabled ? ["stuck"] : ["stuck", "missed"]);
       yield* notifyChanged;
       return {
         task: { ...existing, enabled: input.enabled, nextRunAt: next, updatedAt: iso(now) },
@@ -1720,6 +1940,7 @@ export const layer = Layer.effect(
     const deleteTask: ScheduledTaskService["Service"]["delete"] = (input) =>
       deleteRow(input.id).pipe(
         Effect.andThen(forgetWebhookTask(input.id)),
+        Effect.andThen(resolveNotices(input.id, ["damaged", "stuck", "missed"])),
         Effect.andThen(notifyChanged),
         Effect.as({ id: input.id }),
       );
@@ -1778,11 +1999,17 @@ export const layer = Layer.effect(
         });
       }
       return yield* runTask(task, "manual").pipe(
-        Effect.mapError((cause) =>
-          isScheduledTaskError(cause)
-            ? cause
-            : taskError("Could not run schedule task.", { taskId: input.id, cause }),
-        ),
+        Effect.mapError((cause) => {
+          const reason = cause.message.trim().replace(/[.\s]+$/u, "");
+          return taskError(
+            `"${task.title}" couldn't run now${
+              reason.length > 0 && reason.length <= 160
+                ? `: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`
+                : ""
+            }. Try again in a moment.`,
+            { taskId: input.id, cause },
+          );
+        }),
       );
     });
 
@@ -1912,16 +2139,18 @@ export const layer = Layer.effect(
         : outcome === "duplicate" ||
             outcome === "coalesced" ||
             outcome === "rate_limited" ||
-            error === PROMPT_TOO_LONG
+            error === PROMPT_TOO_LONG ||
+            error === LEGACY_PROMPT_TOO_LONG
           ? "dedupe"
           : "main";
     const pruneDeliveries = (
       taskId: string,
       retentionBucket: ReturnType<typeof deliveryBucket>,
     ) => {
-      const rowBucket = sql.literal(`CASE WHEN outcome = 'filtered' THEN 'filtered'
-        WHEN outcome IN ('duplicate', 'coalesced', 'rate_limited') OR error = 'The filled-in prompt is too long.' THEN 'dedupe'
-        ELSE 'main' END`);
+      const rowBucket = sql`CASE WHEN outcome = 'filtered' THEN 'filtered'
+        WHEN outcome IN ('duplicate', 'coalesced', 'rate_limited')
+          OR error IN (${PROMPT_TOO_LONG}, ${LEGACY_PROMPT_TOO_LONG}) THEN 'dedupe'
+        ELSE 'main' END`;
       return sql`
         DELETE FROM scheduled_task_webhook_deliveries
         WHERE task_id = ${taskId} AND ${rowBucket} = ${retentionBucket}
@@ -2071,6 +2300,8 @@ export const layer = Layer.effect(
       });
     });
 
+    const lastRejectedReportMs = new Map<WebhookDeliveryOutcome, number>();
+
     const releaseFailedDelivery = Effect.fn("ScheduledTaskService.releaseFailedDelivery")(
       function* (deliveryId: string) {
         yield* releaseReplay(deliveryId);
@@ -2098,10 +2329,17 @@ export const layer = Layer.effect(
         ]);
       const dispatched = yield* Ref.make(false);
       return yield* runTask(task, "webhook", { deliveryId, prompt, dispatched }).pipe(
-        Effect.flatMap(({ dispatchFailed }) =>
+        Effect.flatMap(({ task: completed, dispatchFailed }) =>
           dispatchFailed
             ? runOutcome("failed").pipe(
-                Effect.andThen(markDeliveryFailed(deliveryId, "The run failed to start.")),
+                Effect.andThen(
+                  markDeliveryFailed(
+                    deliveryId,
+                    `A request arrived but "${task.title}" couldn't start. ${
+                      completed.lastRunError ?? "Fix the task, then send the request again."
+                    }`,
+                  ),
+                ),
                 Effect.andThen(releaseFailedDelivery(deliveryId)),
               )
             : runOutcome("started"),
@@ -2109,6 +2347,9 @@ export const layer = Layer.effect(
         Effect.catchTags({
           WebhookDeliverySkipped: (skipped) =>
             runOutcome("skipped").pipe(
+              Effect.andThen(
+                recordFired({ trigger: "webhook", outcome: "skipped", reason: skipped.code }),
+              ),
               Effect.andThen(markDeliveryFailed(deliveryId, skipped.reason)),
               Effect.andThen(releaseFailedDelivery(deliveryId)),
             ),
@@ -2123,8 +2364,8 @@ export const layer = Layer.effect(
             yield* markDeliveryFailed(
               deliveryId,
               started
-                ? "The run started, but completion could not be recorded."
-                : "The run failed to start.",
+                ? `A request started "${task.title}", but Cue couldn't record that it finished.`
+                : `A request arrived but "${task.title}" couldn't start. Fix the task, then send the request again.`,
             );
             if (!started) {
               yield* sql
@@ -2161,6 +2402,21 @@ export const layer = Layer.effect(
         "scheduled_task.webhook.source": source,
       });
       yield* Metrics.increment(Metrics.webhookDeliveriesTotal, { outcome, source });
+      const group = WEBHOOK_RECEIVED_OUTCOMES[outcome];
+      const nowMs = yield* Clock.currentTimeMillis;
+      // Anyone who knows the hostname can send rejected requests, so those are
+      // reported at most once a minute per reason.
+      const throttled =
+        group === "rejected" &&
+        nowMs - (lastRejectedReportMs.get(outcome) ?? -Infinity) < REJECTED_WEBHOOK_REPORT_MS;
+      if (Option.isSome(analytics) && !throttled) {
+        if (group === "rejected") lastRejectedReportMs.set(outcome, nowMs);
+        yield* analytics.value.record("webhook.received", {
+          outcome: group,
+          reason: outcome,
+          source,
+        });
+      }
       if (request.receivedAt !== undefined && receivedAt !== undefined && now !== undefined) {
         const heldMs = Math.max(
           0,
@@ -2202,7 +2458,10 @@ export const layer = Layer.effect(
       if (Option.isNone(taskId)) return yield* notFound;
       const rows = yield* getRows(taskId.value).pipe(
         Effect.mapError((cause) =>
-          taskError("Could not load schedule task.", { taskId: taskId.value, cause }),
+          taskError("Couldn't load the scheduled task. Try again.", {
+            taskId: taskId.value,
+            cause,
+          }),
         ),
       );
       const row = rows[0];
@@ -2616,7 +2875,10 @@ export const layer = Layer.effect(
               const remove = sql`DELETE FROM scheduled_task_webhook_pending WHERE delivery_id = ${entry.delivery_id}`;
               if (entry.state === "completed" || entry.state === "failed") {
                 if (entry.state === "failed") {
-                  yield* markDeliveryFailed(entry.delivery_id, "The run failed to start.");
+                  yield* markDeliveryFailed(
+                    entry.delivery_id,
+                    "A request arrived but its task couldn't start. Fix the task, then send the request again.",
+                  );
                   yield* releaseFailedDelivery(entry.delivery_id);
                 }
                 yield* remove;
@@ -2644,7 +2906,7 @@ export const layer = Layer.effect(
                   return yield* Effect.failCause(prepared.cause);
                 yield* markDeliveryFailed(
                   entry.delivery_id,
-                  "The pending webhook payload could not be prepared.",
+                  "A request arrived but Cue couldn't read it after a restart. Send the request again.",
                 );
                 yield* releaseFailedDelivery(entry.delivery_id);
                 yield* remove;

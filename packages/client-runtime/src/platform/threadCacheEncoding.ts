@@ -14,6 +14,7 @@ import {
 } from "./orchestrationCache.ts";
 
 // Keep the full format for web/desktop; older clients discard compact records.
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export const COMPACT_THREAD_CACHE_SCHEMA_VERSION = 6 as const;
 
 /**
@@ -220,6 +221,7 @@ export function makeStoredThreadSnapshotEncoder(options: {
   });
 }
 
+/** @public Used by apps/mobile, which Cue keeps outside the pnpm workspace. */
 export const decodeStoredThreadSnapshot = Effect.fn("ThreadCache.decode")(function* (raw: string) {
   const stored = yield* decodeCompatible(raw);
   if (stored.schemaVersion !== COMPACT_THREAD_CACHE_SCHEMA_VERSION) return stored;

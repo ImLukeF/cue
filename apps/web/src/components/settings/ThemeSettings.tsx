@@ -27,6 +27,8 @@ import {
   GROVE_THEME,
   IRIS_THEME,
   OCEAN_THEME,
+  CUE_THEME,
+  CUE_BRAND_THEMES,
 } from "../../themePalette";
 import {
   AlertDialog,
@@ -56,6 +58,8 @@ import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT } from "gt-react";
 
 const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
+  CUE_THEME,
+  ...CUE_BRAND_THEMES,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,

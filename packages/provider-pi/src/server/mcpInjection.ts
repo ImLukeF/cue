@@ -2,7 +2,10 @@ import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import {
+  type McpProviderSessionConfig,
+  wantsOrchestrationInstructions,
+} from "@t3tools/provider-core/server/mcpSession";
 import {
   PI_T3_MCP_EXTENSION_FILENAME,
   PI_T3_MCP_EXTENSION_SOURCE,
@@ -10,7 +13,12 @@ import {
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
+  T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV,
+  T3_PI_TURN_INSTRUCTIONS_PATH_ENV,
+  T3_PI_USER_INSTRUCTIONS_PATH_ENV,
 } from "./mcpExtensionSource.ts";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { currentUserInstructionsBlock } from "@t3tools/provider-core/server/userInstructions";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -112,7 +120,7 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
     if (reserved !== undefined) {
       return {
         ok: false,
-        message: `Pi launch argument '${reserved}' is controlled by T3 Code and cannot be overridden.`,
+        message: `Pi launch argument '${reserved}' is controlled by Cue and cannot be overridden.`,
       };
     }
     if (arg === "--") {
@@ -146,7 +154,7 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
       continue;
     }
     if (arg.startsWith("-")) {
-      return { ok: false, message: `Pi launch argument '${arg}' is not supported by T3 Code.` };
+      return { ok: false, message: `Pi launch argument '${arg}' is not supported by Cue.` };
     }
     return {
       ok: false,
@@ -246,11 +254,56 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
   return dest;
 });
 
+const PI_T3_USER_INSTRUCTIONS_FILENAME = "pi-t3-user-instructions.md";
+
+/** Where the extension next to `extensionPath` reads the user's instructions. */
+export function piUserInstructionsPath(extensionPath: string): string {
+  const normalized = extensionPath.replace(/\\/g, "/");
+  return `${normalized.slice(0, normalized.lastIndexOf("/") + 1)}${PI_T3_USER_INSTRUCTIONS_FILENAME}`;
+}
+
+/**
+ * Writes the current "all chats" instructions for the extension next to
+ * `extensionPath`, empty when there are none. Sessions share the file, as they
+ * share the instructions; the rename keeps a concurrent read from seeing half a file.
+ */
+export const writePiUserInstructions = Effect.fn("writePiUserInstructions")(function* (
+  extensionPath: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const dest = piUserInstructionsPath(extensionPath);
+  const temporary = `${dest}.${yield* randomUuidV4}.tmp`;
+  yield* fs.writeFileString(temporary, currentUserInstructionsBlock() ?? "");
+  yield* fs.rename(temporary, dest);
+});
+
+export function piTurnInstructionsPath(extensionPath: string, sessionId: string): string {
+  const normalized = extensionPath.replace(/\\/g, "/");
+  const encoded = Buffer.from(sessionId, "utf8").toString("base64url");
+  return `${normalized.slice(0, normalized.lastIndexOf("/") + 1)}pi-t3-turn-instructions-${encoded}.md`;
+}
+
+export const writePiTurnInstructions = Effect.fn("writePiTurnInstructions")(function* (
+  dest: string,
+  instructions: string | undefined,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const trimmed = instructions?.trim() ?? "";
+  if (trimmed.length === 0) {
+    yield* fs.remove(dest, { force: true });
+    return;
+  }
+  const temporary = `${dest}.${yield* randomUuidV4}.tmp`;
+  yield* fs.writeFileString(temporary, trimmed);
+  yield* fs.rename(temporary, dest);
+});
+
 export function buildPiRpcLaunch(input: {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly mcpSession: McpProviderSessionConfig | undefined;
   readonly extensionPath: string | undefined;
+  readonly turnInstructionsPath?: string | undefined;
   readonly sessionPath?: string | undefined;
   readonly ephemeral?: boolean;
   // T3 stops these processes as soon as they answer. They run --offline because Pi's startup
@@ -297,13 +350,22 @@ export function buildPiRpcLaunch(input: {
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
+  delete environment[T3_PI_USER_INSTRUCTIONS_PATH_ENV];
+  delete environment[T3_PI_TURN_INSTRUCTIONS_PATH_ENV];
+  delete environment[T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV];
 
   return {
     args,
     env: {
       ...environment,
       ...(hasT3Extension && input.extensionPath !== undefined
-        ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: input.extensionPath }
+        ? {
+            [T3_PI_MCP_EXTENSION_PATH_ENV]: input.extensionPath,
+            [T3_PI_USER_INSTRUCTIONS_PATH_ENV]: piUserInstructionsPath(input.extensionPath),
+            ...(input.turnInstructionsPath !== undefined
+              ? { [T3_PI_TURN_INSTRUCTIONS_PATH_ENV]: input.turnInstructionsPath }
+              : {}),
+          }
         : {}),
       ...(hasT3Extension && input.runtimeMode !== undefined
         ? {
@@ -317,6 +379,9 @@ export function buildPiRpcLaunch(input: {
             [T3_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),
+            ...(wantsOrchestrationInstructions(input.mcpSession)
+              ? {}
+              : { [T3_PI_ORCHESTRATION_INSTRUCTIONS_ENV]: "omit" }),
           }
         : {}),
     },

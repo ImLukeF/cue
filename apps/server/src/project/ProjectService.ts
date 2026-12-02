@@ -226,6 +226,9 @@ export const make = Effect.gen(function* () {
     autoPull: row.autoPull,
     projectIcon: row.projectIcon,
     scripts: row.scripts,
+    ...(row.linkedProjectIds === undefined || row.linkedProjectIds.length === 0
+      ? {}
+      : { linkedProjectIds: row.linkedProjectIds }),
     trackedFolders: row.trackedFolders,
     pinnedAt: row.pinnedAt,
     archivedAt: row.archivedAt,
@@ -420,9 +423,15 @@ export const make = Effect.gen(function* () {
       const eventId = yield* idAllocator.allocate
         .event({ commandId: command.commandId })
         .pipe(Effect.mapError(dispatchError));
+      const linkTargets =
+        command.type === "project.meta.update" && command.linkedProjectIds !== undefined
+          ? yield* projects
+              .list({ projectIds: command.linkedProjectIds })
+              .pipe(Effect.mapError(dispatchError))
+          : undefined;
       const planned = planProjectCommand({
         command,
-        state: { project, workspaceOwner },
+        state: { project, workspaceOwner, ...(linkTargets === undefined ? {} : { linkTargets }) },
         eventId,
         now,
       });
@@ -651,6 +660,9 @@ export const make = Effect.gen(function* () {
           ? {}
           : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+        ...(input.linkedProjectIds === undefined
+          ? {}
+          : { linkedProjectIds: input.linkedProjectIds }),
         ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
         ...(input.archived === undefined ? {} : { archived: input.archived }),
       } as const;

@@ -19,6 +19,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { reportProjectFailure } from "./useProjectGroupUpdate";
 import { useNewThreadHandler } from "./useHandleNewThread";
+import { selectAddedProjectInSidebar } from "../sidebarProjects/sidebarProjectScope";
 
 /**
  * Opens a folder on this computer as a project in this computer's environment: an
@@ -74,7 +75,7 @@ export function useOpenLocalWorkspace() {
           const error = squashAtomCommandFailure(result);
           throw error instanceof Error
             ? error
-            : new Error(m(msg("T3 Code could not add the project.")));
+            : new Error(m(msg("Cue could not add the project.")));
         }
         return projectId;
       },
@@ -94,6 +95,7 @@ export function useOpenLocalWorkspace() {
             input: { projectId: projectRef.projectId, archived: false },
           }).then((result) => reportProjectFailure(m(msg("Failed to unarchive project")), result));
         }
+        selectAddedProjectInSidebar(projectRef);
         return openThread(projectRef);
       },
     });

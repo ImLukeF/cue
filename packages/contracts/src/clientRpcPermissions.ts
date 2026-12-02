@@ -30,6 +30,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetTelemetryInternalDevice]: AuthSettingsWriteScope,
+  [WS_METHODS.serverSetTelemetryPreference]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
@@ -108,6 +110,22 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+// Feature RPCs are outside the core WS group, so the server's core scope table must not
+// list them; their server contributions declare the same scopes.
+const CLIENT_GUARDED_FEATURE_RPC_SCOPES = {
+  "cue.bots.v1.save": AuthOrchestrationOperateScope,
+  "cue.bots.v1.remove": AuthOrchestrationOperateScope,
+  "cue.bots.v1.remember": AuthOrchestrationOperateScope,
+  "cue.bots.v1.forget": AuthOrchestrationOperateScope,
+  "cue.bots.v1.acceptProposal": AuthOrchestrationOperateScope,
+  "cue.bots.v1.rejectProposal": AuthOrchestrationOperateScope,
+  "cue.bots.v1.assign": AuthOrchestrationOperateScope,
+  "cue.bots.v1.extract": AuthOrchestrationOperateScope,
+  "cue.bots.v1.mention": AuthOrchestrationOperateScope,
+  "cue.user-surveys.v1.report": AuthOrchestrationOperateScope,
+  "cue.user-surveys.v1.feedback": AuthOrchestrationOperateScope,
+} as const;
+
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -137,7 +155,9 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
   }
-  return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
-    ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
+  if (Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method))
+    return [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]];
+  return Object.hasOwn(CLIENT_GUARDED_FEATURE_RPC_SCOPES, method)
+    ? [CLIENT_GUARDED_FEATURE_RPC_SCOPES[method as keyof typeof CLIENT_GUARDED_FEATURE_RPC_SCOPES]]
     : [];
 }

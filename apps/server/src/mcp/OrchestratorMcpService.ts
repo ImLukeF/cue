@@ -3,6 +3,7 @@ import {
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
+  isProviderReady,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -68,6 +69,7 @@ import {
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -117,7 +119,6 @@ import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTit
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
-import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -285,8 +286,19 @@ function agentStopReason(reason: string | undefined): string {
   return reason === undefined ? "Stopped by an agent" : `Stopped by an agent: ${reason}`;
 }
 
+/** A short readable reason, or a fixed phrase: dispatch causes can quote ids and internals. */
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  const reason = userFacingDispatchErrorMessage(error);
+  const line = reason
+    ?.split("\n")[0]
+    ?.trim()
+    .replace(/[.\s]+$/u, "");
+  return line !== undefined &&
+    line.length > 0 &&
+    line.length <= 200 &&
+    !/[{}[\]<>`]|\b[A-Za-z]+Error\b|\bprojection\b/u.test(line)
+    ? line.charAt(0).toLowerCase() + line.slice(1)
+    : "something went wrong in Cue";
 }
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
@@ -463,23 +475,25 @@ function providerConstraints(
 ): ReadonlyArray<string> {
   const constraints: Array<string> = [];
   if (!supportsOrchestrationV2) {
-    constraints.push("No V2 provider adapter is registered.");
+    constraints.push("it can't run as a helper in this version");
   }
   if (provider === undefined) return constraints;
   if (!isProviderAvailable(provider)) {
-    constraints.push(provider.unavailableReason ?? "Provider driver is unavailable.");
+    constraints.push(provider.unavailableReason ?? "it isn't available on this computer");
   }
   if (!provider.enabled) {
-    constraints.push("Provider instance is disabled.");
+    constraints.push("it's turned off");
     // Disabled snapshots contain placeholders for installation, health, and auth.
     return constraints;
   }
-  if (!provider.installed) constraints.push("Provider executable is not installed.");
+  if (!provider.installed) constraints.push("it isn't installed");
+  // `warning` (not yet checked, unverified sign-in) stays delegatable: a parent running on that
+  // very instance proves it works. Readiness only decides what the listings offer.
   if (provider.status === "error" || provider.status === "disabled") {
-    constraints.push(provider.message ?? `Provider status is ${provider.status}.`);
+    constraints.push("it isn't working right now");
   }
   if (provider.auth.status === "unauthenticated") {
-    constraints.push("Provider is not authenticated.");
+    constraints.push("it's signed out");
   }
   return constraints;
 }
@@ -1406,7 +1420,7 @@ const make = Effect.gen(function* () {
       : Effect.fail(
           failure(
             "capability_denied",
-            "This MCP credential does not grant orchestration capabilities.",
+            "This agent can't use Cue tools right now (tasks, delegation). Allow them for this client in Settings, Connections, then retry.",
           ),
         );
 
@@ -1475,7 +1489,7 @@ const make = Effect.gen(function* () {
   const resolveProjectTarget = (
     parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
     projectId: ProjectId | undefined,
-    missingMessage = "Pass projectId: this MCP client is not running inside a T3 thread.",
+    missingMessage = "This client isn't running inside an Cue chat, so name the project: pass projectId.",
   ) =>
     projectId !== undefined
       ? Effect.succeed(projectId)
@@ -1541,7 +1555,7 @@ const make = Effect.gen(function* () {
   ) => {
     const notActive = failure(
       "parent_not_active",
-      "The calling provider no longer owns an active thread run.",
+      "This agent's turn already ended, so it can't start new work now. Send it a message to continue.",
     );
     const activeRun = ThreadManagementService.latestActiveRun(parent);
     if (parent.thread.archivedAt === null && activeRun === undefined) {
@@ -1660,7 +1674,11 @@ const make = Effect.gen(function* () {
   const loadOrchestrationCapableInstanceIds = () =>
     providerAdapters.list().pipe(Effect.map((instanceIds) => new Set(instanceIds)));
 
-  /** Background agents miss foreground-only health probes; re-probe once before refusing. */
+  /**
+   * Provider snapshots only re-probe while a client is in the foreground, so an
+   * unattended agent can see a provider as unavailable after it was fixed.
+   * Re-probe the requested instance, or a driver's unusable instances, once before refusing.
+   */
   const assertTargetEnabledForProject = (
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
     commandId: CommandId,
@@ -1674,36 +1692,51 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
 
-  const resolveTargetRechecking = (
-    input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
-  ) => {
-    const instanceId =
-      input.target?.providerInstanceId ??
-      (input.target?.driverKind === undefined
-        ? input.parent.thread.modelSelection.instanceId
-        : undefined);
-    const resolved = resolveTarget({
-      ...input,
-      providers: withWorkspaceModels(input.providers, input.cwd),
-    });
-    if (instanceId === undefined) return resolved;
-    return resolved.pipe(
-      Effect.catchIf(
-        (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
-        () =>
-          (input.cwd === undefined
-            ? providerRegistry.refreshInstance(instanceId)
-            : providerRegistry
-                .refreshInstance(instanceId)
-                .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
-          ).pipe(
-            Effect.flatMap((providers) =>
-              resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
+  const resolveTargetRechecking = Effect.fn("OrchestratorMcpService.resolveTargetRechecking")(
+    function* (input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined }) {
+      const cwd = input.cwd;
+      const instanceId =
+        input.target?.providerInstanceId ??
+        (input.target?.driverKind === undefined
+          ? input.parent.thread.modelSelection.instanceId
+          : undefined);
+      const requestedDriver = input.target?.driverKind;
+      const refreshIds =
+        instanceId !== undefined
+          ? [instanceId]
+          : input.providers
+              .filter(
+                (provider) =>
+                  provider.driver === requestedDriver &&
+                  providerConstraints(provider, true).length > 0,
+              )
+              .map((provider) => provider.instanceId);
+      const resolved = resolveTarget({
+        ...input,
+        providers: withWorkspaceModels(input.providers, cwd),
+      });
+      if (refreshIds.length === 0) return yield* resolved;
+      const refresh = (id: ServerProvider["instanceId"]) =>
+        cwd === undefined
+          ? providerRegistry.refreshInstance(id)
+          : providerRegistry.refreshInstance(id).pipe(Effect.andThen(scanWorkspace(id, cwd)));
+      return yield* resolved.pipe(
+        Effect.catchIf(
+          (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
+          () =>
+            // Sequential, so the last refresh returns a list that holds every re-probed instance.
+            Effect.forEach(refreshIds, refresh).pipe(
+              Effect.flatMap((lists) =>
+                resolveTarget({
+                  ...input,
+                  providers: withWorkspaceModels(lists.at(-1) ?? input.providers, cwd),
+                }),
+              ),
             ),
-          ),
-      ),
-    );
-  };
+        ),
+      );
+    },
+  );
 
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
@@ -1728,7 +1761,7 @@ const make = Effect.gen(function* () {
       if (candidates.length === 0) {
         return yield* failure(
           "provider_unavailable",
-          `No V2 provider adapter is registered for driver ${requestedDriver}.`,
+          `Can't hand this to ${requestedDriver}: it can't run as a helper in this version. Pick another provider.`,
         );
       }
       const healthyCandidates = candidates.filter(
@@ -1757,8 +1790,8 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "provider_unavailable",
           healthyCandidates.length === 0
-            ? `No available V2 provider instance for driver ${requestedDriver}.`
-            : `No instance of driver ${requestedDriver} is enabled for this project.`,
+            ? `Can't hand this to ${requestedDriver}: it isn't available on this computer. Pick another provider.`
+            : `Can't hand this to ${requestedDriver}: it's off for this project. Turn it on in Settings, or pick another provider.`,
         );
       }
     }
@@ -1768,13 +1801,13 @@ const make = Effect.gen(function* () {
     if (provider === undefined) {
       return yield* failure(
         "provider_unavailable",
-        `Provider instance ${instanceId} is not registered.`,
+        `Can't hand this to ${instanceId}: there is no provider by that name here. Pick another provider.`,
       );
     }
     if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
       return yield* failure(
         "invalid_request",
-        `Provider instance ${instanceId} uses driver ${provider.driver}, not ${requestedDriver}.`,
+        `${instanceId} is a ${provider.driver} provider, not ${requestedDriver}. Pick a matching provider.`,
       );
     }
     const constraints = providerConstraints(
@@ -1784,7 +1817,7 @@ const make = Effect.gen(function* () {
     if (constraints.length > 0) {
       return yield* failure(
         "provider_unavailable",
-        `Provider ${instanceId} cannot run a child task: ${constraints.join(" ")}`,
+        `Can't hand this to ${instanceId}: ${constraints.join(", ")}. Fix it in Settings, or pick another provider.`,
       );
     }
 
@@ -1801,10 +1834,24 @@ const make = Effect.gen(function* () {
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",
-        `Provider ${instanceId} has no model available for inheritance.`,
+        `Can't hand this to ${instanceId}: it has no model to use. Pass a model, or pick another provider.`,
       );
     }
-    if (requestedModel !== undefined) yield* requireAdvertisedModel(provider, model);
+    if (
+      requestedModel !== undefined &&
+      provider.models.length > 0 &&
+      advertisedModel(provider, model) === undefined
+    ) {
+      // A model the installed CLI is too old for gets the version it needs.
+      if (provider.updateRequiredModels?.some((candidate) => candidate.slug === model)) {
+        yield* requireAdvertisedModel(provider, model);
+      }
+      return yield* failure(
+        "model_unavailable",
+        `Can't hand this to ${instanceId}: it has no model ${requestedModel}. ${advertisedModelsHint(provider.models, model)} Pick one of its models, or another provider.`,
+      );
+    }
+
     const advertised = advertisedModel(provider, model);
     const descriptors = advertised?.capabilities?.optionDescriptors;
     const requestedOptions = yield* validateModelOptions(provider, model, input.target?.options);
@@ -2130,6 +2177,9 @@ const make = Effect.gen(function* () {
       MAX_WAIT_TIMEOUT_MS,
       Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
     );
+    // Cue: without the wake the parent never hears the result; the agent must poll
+    // instead, and the person should know why it does.
+    let wakeArmed = true;
     const upgradeWake = threadManagement
       .dispatch({
         type: "delegated_task.wake-policy",
@@ -2143,6 +2193,7 @@ const make = Effect.gen(function* () {
         completionWake: "always",
       })
       .pipe(
+        Effect.as(true),
         Effect.catch((error) =>
           Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
             taskId,
@@ -2151,13 +2202,18 @@ const make = Effect.gen(function* () {
                 ? "previously_rejected"
                 : "dispatch_failed",
             error,
-          }),
+          }).pipe(Effect.as(false)),
         ),
         Effect.catchCause((cause) =>
           Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
             taskId,
             outcome: "defect",
             cause,
+          }).pipe(Effect.as(false)),
+        ),
+        Effect.flatMap((armed) =>
+          Effect.sync(() => {
+            wakeArmed = armed;
           }),
         ),
       );
@@ -2172,7 +2228,14 @@ const make = Effect.gen(function* () {
       ),
     );
     if (Option.isSome(waited) && delivered(waited)) return waited.value;
-    return yield* restore(readTask(scope, taskId, Option.isNone(waited), true));
+    const waitedTask = yield* restore(readTask(scope, taskId, Option.isNone(waited), true));
+    return wakeArmed
+      ? waitedTask
+      : {
+          ...waitedTask,
+          notice:
+            "The helper task is running, but this chat won't be told when it finishes. Check it with task_status, look at it in Tasks, or open the helper's chat.",
+        };
   });
 
   /**
@@ -2468,7 +2531,7 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "invalid_request",
           parent === undefined
-            ? "bindToCurrentThread needs an agent running inside a T3 thread."
+            ? "Only an agent inside an Cue chat can bind this to its chat (bindToCurrentThread). Leave it off here."
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
@@ -2566,7 +2629,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a T3 thread."
+              ? "Only an agent inside an Cue chat can bind this to its chat (bindToCurrentThread). Leave it off here."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
@@ -2657,7 +2720,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "parent_not_active",
-          "Asking for a secret requires an active run owned by this MCP provider session.",
+          "This agent's turn already ended, so it can't start new work now. Send it a message to continue.",
         );
       }
       if (
@@ -2815,7 +2878,7 @@ const make = Effect.gen(function* () {
       if (Option.isNone(secretRef)) {
         return yield* failure(
           "orchestration_error",
-          "The user saved the secret, but it could not be read. Ask again with a new clientRequestId.",
+          "The person saved the secret, but it couldn't be read back. Ask for it again with a new clientRequestId, and tell them to enter it once more.",
         );
       }
       return { status, secretRef: secretRef.value };
@@ -2845,7 +2908,9 @@ const make = Effect.gen(function* () {
       );
       const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
       const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+        Effect.mapError(() =>
+          failure("orchestration_error", "Couldn't read Cue's settings. Try again."),
+        ),
       );
       const inherited = parent?.thread.modelSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
@@ -2872,10 +2937,17 @@ const make = Effect.gen(function* () {
               parent.thread.projectId,
               provider.instanceId,
             );
-          const constraints = providerConstraints(
+          const blockers = providerConstraints(
             enabledForCaller ? provider : { ...provider, enabled: false },
             orchestrationCapableInstanceIds.has(provider.instanceId),
           );
+          const listsModels = blockers.length === 0 && isProviderReady(provider);
+          const constraints =
+            blockers.length > 0 || listsModels
+              ? blockers
+              : [
+                  `Not verified yet. ${provider.message ?? `Provider status is ${provider.status}.`} Child tasks are still accepted, but do not offer this provider or its models to the user as available.`,
+                ];
           const { listed, omitted } = listCapabilityModels({
             provider,
             preferences: settings.providerModelPreferences?.[provider.instanceId],
@@ -2892,7 +2964,8 @@ const make = Effect.gen(function* () {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
             displayName: provider.displayName ?? null,
-            models: listed.map((model) => {
+            // Agents offer any listed model, so only a ready provider lists them.
+            models: (listsModels ? listed : []).map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               return {
                 id: model.slug,
@@ -2902,13 +2975,13 @@ const make = Effect.gen(function* () {
                 ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
               };
             }),
-            ...(omitted === 0 ? {} : { omittedModels: omitted }),
+            ...(omitted === 0 || !listsModels ? {} : { omittedModels: omitted }),
             ...(provider.supportedRuntimeModes === undefined ||
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            canRunChildTask: constraints.length === 0,
-            canRunCrossProviderChildTask: constraints.length === 0,
+            canRunChildTask: blockers.length === 0,
+            canRunCrossProviderChildTask: blockers.length === 0,
             constraints: [...constraints],
           };
         }),
@@ -2961,7 +3034,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "parent_not_active",
-          "Delegated tasks require an active run owned by this MCP provider session.",
+          "This agent's turn already ended, so it can't start new work now. Send it a message to continue.",
         );
       }
       const providers = yield* loadProviders;
@@ -3006,7 +3079,10 @@ const make = Effect.gen(function* () {
           })
           .pipe(
             Effect.mapError(() =>
-              failure("invalid_request", "Unable to resolve the parent checkout commit."),
+              failure(
+                "invalid_request",
+                "Couldn't start the helper in its own copy of the project: this project isn't a git repository, or it has no commits yet. Run it without isolation, or commit first.",
+              ),
             ),
           );
         // Launch preparation creates the worktree from the project root, so a
@@ -3183,7 +3259,7 @@ const make = Effect.gen(function* () {
                 Effect.mapError((error) =>
                   failure(
                     "orchestration_error",
-                    `Unable to dispose delegated task ${input.taskId} completion delivery: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                    `Couldn't stop the helper's report to this chat: ${errorMessage(error)}. Try again.`,
                   ),
                 ),
               );
@@ -3214,7 +3290,7 @@ const make = Effect.gen(function* () {
             Effect.mapError((error) =>
               failure(
                 "task_not_cancellable",
-                `Unable to stop delegated task ${input.taskId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                `Unable to stop delegated task ${input.taskId}: ${errorMessage(error)}`,
               ),
             ),
           );
@@ -3261,7 +3337,7 @@ const make = Effect.gen(function* () {
                     refusal.mode === "runtime"
                       ? "runtime_mode_escalation_denied"
                       : "interaction_mode_escalation_denied",
-                    `Thread ${refusal.threadId} now runs in ${refusal.runtimeMode}/${refusal.interactionMode} mode, above this thread's; its user changed it while the task was being cancelled.`,
+                    `The person raised that chat's permissions (${refusal.runtimeMode}, ${refusal.interactionMode}) while this ran, so this chat can't stop it anymore. Ask them to stop it.`,
                   ),
             ),
           ),
@@ -3341,7 +3417,7 @@ const make = Effect.gen(function* () {
         ) {
           return yield* failure(
             "parent_not_active",
-            "Thread creation requires an active run owned by this MCP provider session.",
+            "This agent's turn already ended, so it can't start new work now. Send it a message to continue.",
           );
         }
         const parentNodeId = parentRun.rootNodeId;
@@ -3436,7 +3512,7 @@ const make = Effect.gen(function* () {
                   Effect.mapError((error) =>
                     failure(
                       "orchestration_error",
-                      `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      `Unable to create thread ${index + 1}: ${errorMessage(error)}`,
                     ),
                   ),
                 );
@@ -3478,7 +3554,7 @@ const make = Effect.gen(function* () {
                         ? threadManagementFailure(error)
                         : failure(
                             "orchestration_error",
-                            `Unable to start thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                            `Couldn't start chat ${index + 1}: ${errorMessage(error)}. Try again.`,
                           ),
                     ),
                     Effect.catch((error) =>
@@ -3518,7 +3594,7 @@ const make = Effect.gen(function* () {
                   Effect.mapError((error) =>
                     failure(
                       "orchestration_error",
-                      `Unable to record thread ${index + 1} in the parent timeline: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      `Unable to record thread ${index + 1} in the parent timeline: ${errorMessage(error)}`,
                     ),
                   ),
                 );
@@ -3549,7 +3625,7 @@ const make = Effect.gen(function* () {
         : yield* resolveProjectTarget(
             parent,
             input.projectId,
-            "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a T3 thread.",
+            "Pass projectId, or allProjects: true for every project. This MCP client is not running inside an Cue thread.",
           );
       if (!input.allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
@@ -3802,7 +3878,7 @@ const make = Effect.gen(function* () {
               ? threadManagementFailure(error)
               : failure(
                   "orchestration_error",
-                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  `Couldn't send the message to that chat: ${errorMessage(error)}. Try again.`,
                 ),
           ),
         );
@@ -3945,7 +4021,7 @@ const make = Effect.gen(function* () {
               ? threadManagementFailure(error)
               : failure(
                   "orchestration_error",
-                  `Unable to interrupt thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  `Unable to interrupt thread ${input.threadId}: ${errorMessage(error)}`,
                 ),
           ),
         );

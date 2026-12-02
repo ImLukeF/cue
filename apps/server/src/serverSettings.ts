@@ -1,4 +1,5 @@
 import {
+  DEFAULT_CUSTOM_INSTRUCTIONS,
   DEFAULT_SERVER_SETTINGS,
   ModelSelection,
   ProjectId,
@@ -16,12 +17,15 @@ import {
   ServerSettings,
   ServerSettingsError,
   type ServerSettingsPatch,
+  TrimmedString,
+  upgradeCustomInstructions,
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import * as BackgroundNotices from "./background/BackgroundNotices.ts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -380,8 +384,22 @@ const PersistedResponseStreamingMode = Schema.Union([
     }),
   ),
 );
+// A saved all-chats text still carrying a retired default line gets the
+// current line; edited text no longer matches and is kept as written.
+const PersistedCustomInstructions = TrimmedString.pipe(
+  Schema.decodeTo(
+    Schema.String,
+    SchemaTransformation.transform({
+      decode: upgradeCustomInstructions,
+      encode: (text) => text,
+    }),
+  ),
+);
 const PersistedServerSettings = Schema.Struct({
   ...ServerSettings.fields,
+  customInstructions: PersistedCustomInstructions.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CUSTOM_INSTRUCTIONS)),
+  ),
   responseStreamingMode: PersistedResponseStreamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
   ),
@@ -859,6 +877,18 @@ const make = Effect.gen(function* () {
           issues: Cause.pretty(file.failure),
           cause: file.failure,
         });
+        // Settings seem to vanish otherwise: providers, source control, all of it.
+        const notices = yield* Effect.serviceOption(BackgroundNotices.BackgroundNotices);
+        if (Option.isSome(notices)) {
+          yield* notices.value.report({
+            id: "settings:file-invalid",
+            area: "settings",
+            severity: "error",
+            title: "Settings file has an error",
+            message: `Cue couldn't read ${settingsPath} and is using default settings for now. Fix the file and restart Cue.`,
+            detail: Cause.pretty(file.failure),
+          });
+        }
       }
     }
     // Settings saved by a server that kept the mode in `compactIdleThreads` move

@@ -4,9 +4,9 @@ import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/c
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
-import { FolderPlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderPlusIcon, MessageSquareDashedIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { shortcutLabelForCommand } from "~/keybindings";
@@ -22,7 +22,7 @@ import {
   buildSidebarProjectPickerEntries,
   projectGroupsSpanEnvironments,
 } from "~/sidebarProjectGrouping";
-import { useProjects } from "~/state/entities";
+import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -44,8 +44,22 @@ import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
+import {
+  showsDraftHeroNoProjectItem,
+  showsDraftHeroNoProjectPicker,
+} from "~/composerContextRow/composerContextRowSurface";
+import {
+  cancelMoveDraftIntoAddedProject,
+  moveDraftIntoNextAddedProject,
+} from "~/composerContextRow/draftIntoAddedProject";
+import { projectIconColorClassName } from "~/projectIconColors";
 
 const ADD_PROJECT_VALUE = "add-project";
+// Picker value for V1's "No project" row (`showsDraftHeroNoProjectItem`).
+const NO_PROJECT_VALUE = "no-project";
+
+/** "owner/repo" names show as just the repo. */
+const projectNameOnly = (name: string) => name.split("/").at(-1)?.trim() || name;
 
 interface PickerItem {
   readonly value: string;
@@ -65,6 +79,7 @@ export function DraftHeroHeadline({
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
   const projects = useProjects();
+  const visibleThreads = useVisibleThreadShells();
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // A boolean, so typing in a draft does not re-render the hero.
@@ -131,10 +146,27 @@ export function DraftHeroHeadline({
   const isScratchDraft =
     activeProject !== null &&
     isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId));
+  // Our surface's line under the heading of a draft without a project, where
+  // upstream shows its "No project" picker.
+  const offersProjectLine = isScratchDraft && !showsDraftHeroNoProjectPicker();
+  // Adding a project from that line takes this draft along (`draftIntoAddedProject`).
+  const addProject = () => {
+    if (offersProjectLine && draftId && activeProjectRef) {
+      moveDraftIntoNextAddedProject(draftId, activeProjectRef);
+    }
+    openAddProject();
+  };
+  useEffect(() => {
+    if (!offersProjectLine || !draftId) return;
+    return () => cancelMoveDraftIntoAddedProject(draftId);
+  }, [draftId, offersProjectLine]);
 
   // Pinning from a row keeps rows in place while the picker is open.
   const pickerItems: readonly PickerItem[] = useOrderWhileOpen(
     [
+      ...(scratchWorkspaceRoot !== null && !isScratchDraft && showsDraftHeroNoProjectItem()
+        ? [{ value: NO_PROJECT_VALUE, label: gt("No project") }]
+        : []),
       ...menuEntries.map(({ group }) => ({ value: group.projectKey, label: group.displayName })),
       { value: ADD_PROJECT_VALUE, label: gt("Add project") },
     ],
@@ -188,7 +220,7 @@ export function DraftHeroHeadline({
     return true;
   };
 
-  const projectSelector = shouldShowProjectMenu ? (
+  const projectPicker = (trigger: ReactNode) => (
     <Combobox
       items={pickerItems}
       filteredItems={filteredPickerItems}
@@ -208,7 +240,11 @@ export function DraftHeroHeadline({
         if (!item) return;
         setPickerOpen(false);
         if (item.value === ADD_PROJECT_VALUE) {
-          openAddProject();
+          addProject();
+          return;
+        }
+        if (item.value === NO_PROJECT_VALUE) {
+          void startScratch();
           return;
         }
         const entry = projectEntryByKey.get(item.value);
@@ -218,27 +254,7 @@ export function DraftHeroHeadline({
         selectProject(entry.targetProject);
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <ComboboxTrigger
-              render={<InlineButton tone="picker" />}
-              data-draft-project-trigger=""
-              className="pointer-events-auto min-w-0 max-w-full align-baseline"
-            />
-          }
-        >
-          <DraftProjectName
-            value={
-              isScratchDraft ? gt("No project") : (activeProjectTitle ?? gt("Choose a project"))
-            }
-            singleLine
-          />
-        </TooltipTrigger>
-        {activeProjectTitle && !isScratchDraft ? (
-          <TooltipPopup side="top">{activeProjectTitle}</TooltipPopup>
-        ) : null}
-      </Tooltip>
+      {trigger}
       <ComboboxPopup
         align="center"
         className="w-72 overflow-hidden"
@@ -270,6 +286,14 @@ export function DraftHeroHeadline({
               <ComboboxItem key={item.value} hideIndicator value={item}>
                 {item.value === ADD_PROJECT_VALUE ? (
                   <FolderPlusIcon className="size-4 shrink-0" />
+                ) : item.value === NO_PROJECT_VALUE ? (
+                  // Boxed like ProjectFavicon so the label lines up with project rows.
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex size-4 shrink-0 ${projectIconColorClassName("gray")}`}
+                  >
+                    <MessageSquareDashedIcon className="size-full" />
+                  </span>
                 ) : entry ? (
                   <ProjectFavicon project={entry.group} className="size-4 shrink-0" />
                 ) : null}
@@ -300,6 +324,50 @@ export function DraftHeroHeadline({
         </ComboboxList>
       </ComboboxPopup>
     </Combobox>
+  );
+  const projectSelector = shouldShowProjectMenu ? (
+    projectPicker(
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <ComboboxTrigger
+              render={<InlineButton tone="picker" />}
+              data-draft-project-trigger=""
+              className="pointer-events-auto min-w-0 max-w-full align-baseline"
+            />
+          }
+        >
+          {hasResolvedProject && !isScratchDraft ? (
+            <span className="inline-flex max-w-full items-baseline gap-1.5 font-medium text-primary underline decoration-primary/40 decoration-dotted underline-offset-4">
+              {activeProjectGroup ? (
+                <ProjectFavicon
+                  project={activeProjectGroup}
+                  className="size-[0.8em] shrink-0 self-center"
+                />
+              ) : null}
+              <DraftProjectName
+                value={
+                  activeProjectTitle ? projectNameOnly(activeProjectTitle) : gt("Choose a project")
+                }
+                singleLine
+              />
+              <ChevronDownIcon className="size-[0.6em] shrink-0 self-center opacity-70" />
+            </span>
+          ) : isScratchDraft ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 font-medium text-muted-foreground transition-colors hover:text-foreground">
+              <MessageSquareDashedIcon aria-hidden="true" className="size-4 shrink-0" />
+              <DraftProjectName value={gt("No project")} singleLine />
+              <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
+            </span>
+          ) : (
+            <DraftProjectName value={activeProjectTitle ?? gt("Choose a project")} singleLine />
+          )}
+        </TooltipTrigger>
+        {activeProjectTitle && !isScratchDraft ? (
+          <TooltipPopup side="top">{activeProjectTitle}</TooltipPopup>
+        ) : null}
+      </Tooltip>,
+    )
   ) : (
     <button
       type="button"
@@ -335,6 +403,42 @@ export function DraftHeroHeadline({
       </Tooltip>
     ) : null;
 
+  const projectLine = !offersProjectLine ? null : menuEntries.length > 0 ? (
+    projectSelector
+  ) : (
+    <InlineButton tone="muted" className="pointer-events-auto" onClick={addProject}>
+      <T>or add a project</T>
+    </InlineButton>
+  );
+  // One click moves the draft to another recently used project, on a single row.
+  const latestActivityByProjectKey = new Map<string, number>();
+  for (const thread of visibleThreads) {
+    if (thread.archivedAt !== null) continue;
+    const timestamp = Date.parse(thread.updatedAt);
+    if (!Number.isFinite(timestamp)) continue;
+    const key = scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId));
+    const current = latestActivityByProjectKey.get(key) ?? 0;
+    if (timestamp > current) {
+      latestActivityByProjectKey.set(key, timestamp);
+    }
+  }
+  const quickProjects = draftId
+    ? menuEntries
+        .filter(({ group }) => group.projectKey !== activeProjectKey)
+        .map((entry, index) => {
+          let latestMs = Date.parse(entry.targetProject.updatedAt) || 0;
+          for (const ref of entry.group.memberProjectRefs) {
+            const activityMs = latestActivityByProjectKey.get(scopedProjectKey(ref)) ?? 0;
+            if (activityMs > latestMs) {
+              latestMs = activityMs;
+            }
+          }
+          return { entry, index, latestMs };
+        })
+        .toSorted((left, right) => right.latestMs - left.latestMs || left.index - right.index)
+        .slice(0, 4)
+        .map(({ entry }) => entry)
+    : [];
   if (isScratchDraft && isTriageDraftPrompt) {
     const environment = environments.find(
       (entry) => entry.environmentId === activeProject.environmentId,
@@ -350,7 +454,11 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
-        <DraftHeroProjectHeading projectName={activeProjectTitle ?? gt("Choose a project")}>
+        <DraftHeroProjectHeading
+          projectName={
+            activeProjectTitle ? projectNameOnly(activeProjectTitle) : gt("Choose a project")
+          }
+        >
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
@@ -368,9 +476,31 @@ export function DraftHeroHeadline({
       )}
       {scratchWorkspaceRoot === null ? null : (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
-          {isScratchDraft ? projectSelector : orStartWithoutProject}
+          {isScratchDraft
+            ? showsDraftHeroNoProjectPicker()
+              ? projectSelector
+              : projectLine
+            : orStartWithoutProject}
         </p>
       )}
+      {quickProjects.length > 0 ? (
+        <div
+          data-draft-quick-projects=""
+          className="pointer-events-auto mt-4 flex w-full max-w-3xl flex-nowrap items-center justify-center gap-2 overflow-hidden"
+        >
+          {quickProjects.map(({ group, targetProject }) => (
+            <button
+              key={group.projectKey}
+              type="button"
+              onClick={() => selectProject(targetProject)}
+              className="flex h-8 min-w-0 max-w-48 shrink cursor-pointer items-center gap-2 rounded-full border border-border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <ProjectFavicon project={group} className="size-4 shrink-0" />
+              <span className="truncate">{projectNameOnly(group.displayName)}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

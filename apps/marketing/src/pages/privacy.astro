@@ -1,0 +1,36 @@
+---
+import LegalPage from "../components/LegalPage.astro";
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="Privacy Policy · Cue" description="What Cue collects, and what it doesn't.">
+  <LegalPage
+    title="Privacy Policy"
+    description="What Cue collects, and what it doesn't."
+    effectiveDate="December 1, 2026"
+  >
+    <h2>Your work stays on your computer</h2>
+    <p>
+      Cue stores your projects, chats and settings on your computer. When an agent works, it sends
+      what it needs to the AI provider you picked, under that provider's terms.
+    </p>
+    <h2>No usage tracking</h2>
+    <p>Cue doesn't send usage analytics.</p>
+    <h2>Cue Connect</h2>
+    <p>
+      Cue Connect lets your phone reach your computer. Signing in stores your email and account ID.
+      Your chats go straight to your computer, not through our servers. We keep connection logs
+      (times and errors, never your content) to fix problems, and use your device's push token only
+      to send notifications you turn on.
+    </p>
+    <h2>This website</h2>
+    <p>No cookies or tracking. Our host may log IP addresses and requests for security.</p>
+    <h2>Your choices</h2>
+    <p>
+      You can delete Cue's data from your computer at any time. To see or delete your Cue Connect
+      account data, email <a href="mailto:support@heyparley.app">support@heyparley.app</a>.
+    </p>
+    <h2>Changes</h2>
+    <p>We'll post updates here with a new date.</p>
+  </LegalPage>
+</Layout>

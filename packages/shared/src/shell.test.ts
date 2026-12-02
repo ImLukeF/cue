@@ -27,7 +27,9 @@ import {
   type CommandAvailabilityChecker,
   gitForWindowsBash,
   isCommandAvailable,
+  isMacDeveloperToolStub,
   listLoginShellCandidates,
+  MacDeveloperDirectoryProbe,
   mergePathEntries,
   mergePathValues,
   npmShimExecutable,
@@ -42,6 +44,7 @@ import {
   SpawnExecutableResolution,
   WindowsShellEnvironment,
   type WindowsShellEnvironmentReader,
+  resolveKnownPosixCliDirs,
   XcodeGitLocation,
 } from "./shell.ts";
 
@@ -554,6 +557,50 @@ describe("mergePathValues", () => {
   });
 });
 
+describe("resolveKnownPosixCliDirs", () => {
+  it("returns the native installers' directories", () => {
+    expect(resolveKnownPosixCliDirs({ HOME: "/Users/test" })).toEqual([
+      "/Users/test/.local/bin",
+      "/Users/test/.opencode/bin",
+      "/Users/test/.grok/bin",
+    ]);
+  });
+
+  it("returns nothing without a HOME", () => {
+    expect(resolveKnownPosixCliDirs({ HOME: " " })).toEqual([]);
+    expect(resolveKnownPosixCliDirs({})).toEqual([]);
+  });
+});
+
+describe("isMacDeveloperToolStub", () => {
+  const stubCheck = (
+    command: string,
+    input: { platform?: NodeJS.Platform; resolved?: string; developerTools?: boolean } = {},
+  ) =>
+    isMacDeveloperToolStub(command, { env: { PATH: "/usr/bin" } }).pipe(
+      Effect.provideService(HostProcess.Platform, input.platform ?? "darwin"),
+      Effect.provideService(SpawnExecutableResolution, () => input.resolved),
+      Effect.provideService(MacDeveloperDirectoryProbe, () => input.developerTools ?? false),
+    );
+
+  effectIt.effect("flags Apple's /usr/bin stubs while no developer directory exists", () =>
+    Effect.gen(function* () {
+      expect(yield* stubCheck("git", { resolved: "/usr/bin/git" })).toBe(true);
+      expect(yield* stubCheck("/usr/bin/python3")).toBe(true);
+    }),
+  );
+
+  effectIt.effect("leaves real tools alone", () =>
+    Effect.gen(function* () {
+      expect(yield* stubCheck("git", { resolved: "/usr/bin/git", developerTools: true })).toBe(
+        false,
+      );
+      expect(yield* stubCheck("git", { resolved: "/opt/homebrew/bin/git" })).toBe(false);
+      expect(yield* stubCheck("git", { platform: "linux", resolved: "/usr/bin/git" })).toBe(false);
+      expect(yield* stubCheck("git")).toBe(false);
+    }),
+  );
+});
 effectIt.layer(NodeServices.layer)("resolveCommandPath", (it) => {
   // Windows rejects `"` in file names.
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -1505,6 +1552,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
       readonly platform?: NodeJS.Platform;
       readonly gitOnPath: string;
       readonly xcrunGit: string | undefined;
+      readonly developerTools?: boolean;
     }) => {
       const files = new Set([options.gitOnPath, ...(options.xcrunGit ? [options.xcrunGit] : [])]);
       const host = { xcrunGit: options.xcrunGit, xcrunCalls: 0 };
@@ -1518,6 +1566,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
           host.xcrunCalls += 1;
           return host.xcrunGit;
         }),
+        Effect.provideService(MacDeveloperDirectoryProbe, () => options.developerTools ?? true),
       );
       return { files, host, resolve };
     };
@@ -1552,6 +1601,18 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         const missing = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
         missing.files.delete(XCODE_GIT);
         expect(yield* missing.resolve).toBe("git");
+      }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
+    );
+
+    it.effect("never asks xcrun without the developer tools, which would open Apple's dialog", () =>
+      Effect.gen(function* () {
+        const { host, resolve } = setup({
+          gitOnPath: "/usr/bin/git",
+          xcrunGit: XCODE_GIT,
+          developerTools: false,
+        });
+        expect(yield* resolve).toBe("git");
+        expect(host.xcrunCalls).toBe(0);
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 

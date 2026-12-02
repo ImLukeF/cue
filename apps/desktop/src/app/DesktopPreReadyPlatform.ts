@@ -18,6 +18,7 @@ import {
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
+import { resolveWindowsDisableFeaturesSwitch } from "./CueWindowsOcclusion.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 
 export interface DesktopPreReadyCommandLineReader {
@@ -69,12 +70,22 @@ export const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
+    if (!Electron.app.commandLine.hasSwitch("autoplay-policy")) {
+      Electron.app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+    }
     const linuxPasswordStoreCommandLine =
       platform === "linux"
         ? readCommandLineSwitchValue(Electron.app.commandLine, "password-store")
         : null;
     const linux =
       platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
+    const windowsDisableFeatures = resolveWindowsDisableFeaturesSwitch({
+      platform,
+      disableFeatures: readCommandLineSwitchValue(Electron.app.commandLine, "disable-features"),
+    });
+    if (windowsDisableFeatures !== null) {
+      Electron.app.commandLine.appendSwitch("disable-features", windowsDisableFeatures);
+    }
 
     if (linux !== null) {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({

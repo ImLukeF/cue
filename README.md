@@ -1,121 +1,126 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
+  <a href="https://heyparley.app/open-source/cue">
+    <img src="./assets/prod/cue-macos-1024.png" width="84" height="84" alt="Cue icon" />
   </a>
 </p>
 
-<h1 align="center">T3 Code</h1>
+<h1 align="center">Cue</h1>
 
-<p align="center">The open-source control plane for coding agents.</p>
+<p align="center">Mission control for coding agents, background bots, tasks, and local deploys.</p>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
+  <a href="https://heyparley.app/open-source/cue"><strong>Overview</strong></a> ·
+  <a href="https://github.com/ImLukeF/cue/releases">Releases</a> ·
   <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  <a href="https://github.com/ImLukeF/cue/issues">Issues</a>
 </p>
 
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
-</p>
+> **Unofficial open-source fork:** Cue is an independent, unofficial fork derived from the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code. Cue is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+Cue runs the coding agents already installed on your machine (and on your linked remote servers or VPSes) and gives them one fast interface — plus a persistent automation layer for tasks, scheduled bots, voice briefings, and local merge-and-deploy workflows.
 
-It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+It works with **Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx**, and any [ACP](./docs/user/providers-acp.md) agent. Bring your own subscriptions; Cue does not resell tokens.
 
-## What you get
+## What Cue does
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+- **Parallel threads across repos and machines.** Run multiple agents at once in isolated git worktrees on your laptop or on linked SSH / VPS machines, and switch models mid-thread.
+- **Background Bots & Automations.** Define recurring scheduled jobs and trigger-driven task agents that watch queues, triage bugs, maintain servers, and report back when they need a decision.
+- **Tasks & Plan built in.** Capture backlog ideas, group tasks by status, schedule work, and hand tasks straight to an agent without leaving the app.
+- **One-step Merge & Deploy.** Merge a thread's worktree branch into your base branch, build and install locally in a clean temp worktree, and track undeployed commits per project.
+- **Live Voice Briefings.** Hear concise spoken updates when long-running threads finish or need input, and reply, merge, deploy, or log to your plan hands-free (optional ElevenLabs / Fish / OpenAI / Gemini TTS).
+- **Desktop, web, and phone.** Run locally or connect remotely over LAN, Tailscale, SSH, or Cue Connect.
 
-## Install
+## How it works
 
-### Desktop app
+1. **Connect the agents you already pay for.** Sign in to Claude Code, Codex, Cursor, OpenCode, or any ACP agent on your machine — Cue drives them locally over a fast Node WebSocket server.
+2. **Isolate every job in its own git worktree.** Interactive threads and background bots work side-by-side without clobbering your checkout.
+3. **Review, merge, and ship from one place.** Inspect diffs, preview web apps and mobile simulators side-by-side, and merge or deploy when you're ready.
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+## Managing multiple threads
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+Running 5–10 agents in parallel usually means hunting through project trees to figure out what finished or got stuck. Cue's live activity panel organizes every thread across all your projects and linked machines (Mac, Linux, or VPS) by what needs your attention right now:
 
-### Command line
+- **Needs you** — Threads waiting on a permission approval, question, or finished run ready to review, with inline action buttons right on the card.
+- **Working** — Compact live strip of every active agent run, colour-coded by project with a machine badge so you can see what's running locally vs on a remote VPS at a glance.
+- **Recent** — Recently completed threads with timestamps and machine badges so you can jump back in, deploy, or settle them.
+- **Bots & Schedules** — Persistent background agents that wake on cron schedules or task triggers and report back to their own thread when they need a decision.
 
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+## How Deploy works
+
+Cue's deploy pipeline is built for solo builders shipping continuously from parallel agent threads — without clobbering worktrees or pushing broken builds to `main`:
+
+1. **Explicit deploy scripts only.** Looks for a project script named `deploy`/`install`/`release`, common repo scripts (`scripts/deploy.sh`, `scripts/install-app.sh`, `scripts/build-app.sh`, including nested app folders), or `package.json` `deploy`. Plain `npm run build` scripts are never silently treated as deploys.
+2. **One deploy at a time per project.** Parallel threads on the same repo serialize through a per-project lock so two deploys never race on `main` or overwrite `/Applications/<App>.app` at the same time. Refuses to run with uncommitted tracked changes.
+3. **Single temp worktree, build before push.** Fetches `origin`, merges your thread's commit onto `origin/<default-branch>` locally inside one isolated worktree under `~/.cue/tmp-releases`, copies gitignored `.env` / `.env.local` from your main checkout, links dependencies offline, and runs the build/deploy command first. Real merge conflicts abort immediately with the exact files; if the build fails, `origin/<default-branch>` is never touched.
+4. **Push & refresh (or clean PR handoff).** Only after the build succeeds does Cue push the merged commit to `origin/<default-branch>`, fast-forward your local base branch, and refresh your thread onto the merged tip. If `main` has branch protection enabled, Cue reports the rejection cleanly and points you to open a PR from the thread's branch instead (Cue's built-in Git/PR toolbar handles PR workflows natively).
+5. **App restart & undeployed tracking.** Detects macOS `.app` installs, optionally restarts other apps automatically (and never auto-restarts Cue itself — giving you a one-click **Restart** button instead), and tracks undeployed commits per project.
+6. **Ask any thread to deploy.** Say *"deploy this"* in any chat and the agent invokes Cue's built-in `thread_deploy` tool — running the exact same pipeline in the background and posting status back into the thread.
+
+## Mobile app
+
+A dedicated Cue mobile app is planned. In the meantime, Cue stays wire-compatible with the official **T3 Code** iOS and Android apps — pair your phone over local Wi-Fi or Tailscale from **Settings → Cue Connect**.
+
+## How Cue is different from T3 Code
+
+Cue stays close to upstream T3 Code's architecture and periodically merges upstream improvements, while adding an opinionated personal automation layer on top:
+
+| Area | Upstream T3 Code | Cue (this fork) |
+| --- | --- | --- |
+| **Core threads, diffs & providers** | Full multi-agent control plane | Kept in sync with upstream |
+| **Background bots & scheduled automations** | Single-run threads & workflows | Persistent **Bots**, **Tasks**, **Planner**, and trigger-driven background runs |
+| **Local merge & deploy** | Git commit / push / PR | Built-in local merge-to-base, temp-worktree **Deploy**, and undeployed commit tracking |
+| **Voice briefings & hands-free control** | Voice dictation | Optional live voice briefings and spoken thread control |
+| **Workspace & themes** | Standard T3 themes | Custom Cue themes, colour-coded multi-machine activity feed, and side-panel bot tabs |
+| **State directory & identity** | `~/.t3` | Isolated `~/.cue` and `app.cue.desktop` so Cue and T3 Code can live side by side |
+
+## Build and run from source
+
+Cue is currently built and distributed from source (and via [GitHub Releases](https://github.com/ImLukeF/cue/releases) when published).
+
+### Prerequisites
+
+- **Node.js 22+** and **pnpm** (or `vp` via `vite-plus`)
+- At least one coding agent CLI installed and signed in (for example `claude auth login` or `codex login`)
+
+### Development mode
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh
+git clone https://github.com/ImLukeF/cue.git
+cd cue
+pnpm install
+pnpm run dev
 ```
 
-On Windows, in PowerShell:
+This starts the local Cue server and web UI. To launch the Electron desktop shell in development:
 
-```powershell
-irm https://t3.codes/install.ps1 | iex
+```bash
+pnpm run dev:desktop
 ```
 
-To try it once without an install, run `npx t3@latest`.
+### Build the macOS desktop app (`/Applications/Cue.app`)
 
-### Phone
+```bash
+./scripts/update-cue.sh --no-sync
+```
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+Optional environment variables:
 
-### Sign in to an agent
-
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
-
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+- `CUE_HOME` — override the state directory (defaults to `~/.cue`)
+- `CUE_VPS_HOST` / `CUE_VPS_DIR` — optionally rebuild and push a matching Linux server binary to a remote SSH host during `./scripts/update-cue.sh`
 
 ## Documentation
 
 - [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
+- [Remote access and linked machines](./docs/user/remote-access.md)
 - [Permission modes](./docs/user/permission-modes.md)
 - [Source control](./docs/user/source-control.md)
 - [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
+- [Development runbook](./docs/operations/00_development.md)
 
-[All docs](./docs/README.md) has the full list.
+[All docs](./docs/README.md) has the full index.
 
-## Contributing
-
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
-
-## License
+## License and Attribution
 
 The source code in this repository is licensed under the [MIT License](./LICENSE).
 
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+Cue is an unofficial fork based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code by T3 Tools, Inc. T3 Code, T3 Connect, and T3 Tools trademarks and brand assets belong to T3 Tools, Inc. See [TRADEMARK.md](./TRADEMARK.md) for the upstream trademark policy.

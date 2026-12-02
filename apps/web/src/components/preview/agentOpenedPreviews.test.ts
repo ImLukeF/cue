@@ -127,6 +127,17 @@ describe("applyDeviceSnapshot", () => {
     expect(miniPlayerSource()).toBeUndefined();
   });
 
+  it("opens a panel tab instead of floating when the thread's right panel is open", () => {
+    setup();
+    useRightPanelStore.getState().open(ref, "diff");
+    applyDeviceSnapshot(ref.environmentId, deviceState({}), floating);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
+      "device:local:pixel",
+    );
+    expect(miniPlayerSource()).toBeUndefined();
+  });
+
   it("closes a floating device when its session ends, even before a baseline", () => {
     setup();
     usePreviewMiniPlayerStore.getState().open(ref, {
@@ -224,12 +235,10 @@ describe("revealServerTabs", () => {
     setup();
     useRightPanelStore.getState().openBrowser(ref, "tab_a");
     const browserSurfaceId = useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId;
-    useRightPanelStore.getState().open(ref, "diff");
+    useRightPanelStore.getState().close(ref);
 
     revealServerTabs(ref, [tab("tab_a", false)], { autoShowFloatingPreview: true });
-    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).not.toBe(
-      browserSurfaceId,
-    );
+    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.isOpen).toBe(false);
     const userActionRevision = useRightPanelStore.getState().getUserActionRevision(ref);
     revealServerTabs(ref, [tab("tab_a", true)], { autoShowFloatingPreview: true });
     expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
@@ -237,6 +246,19 @@ describe("revealServerTabs", () => {
     );
     expect(floatingTabId()).toBeNull();
     // A user action moves keyboard focus into the panel; an agent reveal must not.
+    expect(useRightPanelStore.getState().getUserActionRevision(ref)).toBe(userActionRevision);
+  });
+
+  it("opens revealed tabs in the right panel instead of floating when the panel is open", () => {
+    setup();
+    useRightPanelStore.getState().open(ref, "diff");
+    const userActionRevision = useRightPanelStore.getState().getUserActionRevision(ref);
+
+    revealServerTabs(ref, [tab("tab_new")], { autoShowFloatingPreview: true });
+    expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
+      "browser:tab_new",
+    );
+    expect(floatingTabId()).toBeNull();
     expect(useRightPanelStore.getState().getUserActionRevision(ref)).toBe(userActionRevision);
   });
 });

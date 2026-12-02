@@ -1,9 +1,9 @@
 import type { DpopFailureReason } from "@t3tools/contracts";
-import {
-  T3CHAT_PLAN_TUNNEL_LIMITS,
-  type RelayEnvironmentStatusResponse,
-  type RelayProtectedError,
-} from "@t3tools/contracts/relay";
+import type { RelayEnvironmentStatusResponse, RelayProtectedError } from "@t3tools/contracts/relay";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -34,6 +34,97 @@ export function dpopFailureText(
   return [message, dpopFailureHint(reason)];
 }
 
+const CLOCK_SYNC_HINT = msg("Sync the date and time in system settings, then try again.");
+
+const STALE_KEY_MESSAGE = msg(
+  "That computer needs to reconnect to Cue Connect. On that computer, turn Cue Connect off and on in Settings, Sharing & access.",
+);
+
+const LINK_PROOF_CLOCK_TEXT: MarkedText = [
+  msg("Cue Connect rejected that computer's link because its clock is probably wrong."),
+  CLOCK_SYNC_HINT,
+];
+
+const RELAY_PROBLEM_MESSAGE = msg(
+  "Cue Connect had a problem on our side. Try again in a few minutes, and if it keeps failing, copy the trace ID and contact us.",
+);
+
+// The relay tolerates a minute; past that, its checks fail.
+const RELAY_CLOCK_TOLERANCE_SECONDS = 60;
+
+const decodeJwtIssuedAt = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ iat: Schema.Finite })),
+);
+
+function jwtIssuedAt(token: string): Option.Option<number> {
+  const payload = token.split(".")[1];
+  if (payload === undefined) return Option.none();
+  return Option.flatMap(Result.getSuccess(Base64Url.decodeString(payload)), (json) =>
+    Option.map(decodeJwtIssuedAt(json), (claims) => claims.iat),
+  );
+}
+
+/**
+ * How far the environment's clock was off when it signed a link proof: the
+ * proof carries its time, the relay challenge inside it was issued moments
+ * earlier in relay time. Null when within the relay's tolerance or unknown.
+ */
+export function environmentLinkClockSkewSeconds(input: {
+  readonly challenge: string;
+  readonly proof: string;
+}): number | null {
+  const challengeIssuedAt = jwtIssuedAt(input.challenge);
+  const proofIssuedAt = jwtIssuedAt(input.proof);
+  if (Option.isNone(challengeIssuedAt) || Option.isNone(proofIssuedAt)) return null;
+  const skew = proofIssuedAt.value - challengeIssuedAt.value;
+  return Math.abs(skew) > RELAY_CLOCK_TOLERANCE_SECONDS ? skew : null;
+}
+
+function environmentClockSkewText(skewSeconds: number): MarkedText {
+  const minutes = Math.max(1, Math.round(Math.abs(skewSeconds) / 60));
+  return [
+    skewSeconds < 0
+      ? msg(
+          "Relay rejected the environment link proof because the computer's clock is about {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} behind.",
+          { minutes },
+        )
+      : msg(
+          "Relay rejected the environment link proof because the computer's clock is about {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} ahead.",
+          { minutes },
+        ),
+    CLOCK_SYNC_HINT,
+  ];
+}
+
+/**
+ * An older environment signs link proofs in its own time, so a wrong clock
+ * fails as expired (behind) or as an invalid signature (ahead).
+ */
+function environmentLinkFailureText(
+  error: Parameters<typeof relayRequestFailureText>[0],
+  link: { readonly challenge: string; readonly proof: string },
+): MarkedText | null {
+  const relayError = error.relayError;
+  if (
+    relayError?._tag === "RelayEnvironmentLinkProofExpiredError" ||
+    (relayError?._tag === "RelayEnvironmentLinkProofInvalidError" &&
+      relayError.reason === "invalid_signature_or_scope")
+  ) {
+    const skew = environmentLinkClockSkewSeconds(link);
+    if (skew !== null) return environmentClockSkewText(skew);
+  }
+  return relayRequestFailureText(error);
+}
+
+export function environmentLinkFailureDetail(
+  error: Parameters<typeof relayRequestFailureText>[0],
+  link: { readonly challenge: string; readonly proof: string },
+  resolve: MFunctionType = mFallback,
+): string | null {
+  const text = environmentLinkFailureText(error, link);
+  return text === null ? null : resolveMarkedText(text, resolve);
+}
+
 /** The relay's refusal as marked sentences, for errors that carry `i18nMessage`. */
 export function relayProtectedErrorText(error: RelayProtectedError): MarkedText {
   switch (error._tag) {
@@ -41,17 +132,28 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
       switch (error.reason) {
         case "missing_bearer":
         case "invalid_bearer":
-          return [msg("Relay rejected the cloud session token.")];
+          return [
+            msg(
+              "Your Cue Connect sign-in is no longer valid. Sign in again, then reconnect.",
+            ),
+          ];
         case "invalid_dpop":
-          return dpopFailureText(msg("Relay rejected the DPoP proof."), error.dpopFailureReason);
+          return dpopFailureText(
+            msg("Cue Connect didn't accept this device's sign-in."),
+            error.dpopFailureReason,
+          );
         case "not_authorized":
-          return [msg("Relay rejected the authenticated request.")];
+          return [
+            msg("Cue Connect didn't accept this request. Sign in again, then reconnect."),
+          ];
       }
     case "RelayEnvironmentLinkProofExpiredError":
-      return [msg("Relay rejected an expired environment link proof.")];
+      return LINK_PROOF_CLOCK_TEXT;
     case "RelayEnvironmentLinkProofInvalidError":
       return [
-        msg("Relay rejected the environment link proof ({reason}).", { reason: error.reason }),
+        msg(
+          "Cue Connect couldn't confirm that computer's link. Turn Cue Connect off and on again on that computer.",
+        ),
       ];
     case "RelayEnvironmentConnectNotAuthorizedError":
       // "Not authorized" covers non-auth causes too; surface the reason so a
@@ -59,76 +161,95 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
       if (error.reason === "environment_link_not_found") {
         return [
           msg(
-            "Relay has no active link for this environment. If it was deregistered from T3 Connect, link it again on that machine.",
+            "That computer isn't linked to Cue Connect anymore. On that computer, open Settings, Connections and turn Cue Connect on again.",
           ),
         ];
       }
       if (error.reason === "managed_endpoint_allocation_not_ready") {
-        return [msg("The environment's T3 Connect tunnel is still being set up.")];
+        return [
+          msg(
+            "That computer's Cue Connect access is still being set up. Try again in a minute.",
+          ),
+        ];
       }
       if (error.reason === "endpoint_provider_not_managed") {
         return [
           msg(
-            "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn T3 Connect on.",
+            "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Cue Connect on.",
           ),
         ];
       }
-      return error.reason
-        ? [
-            msg("Relay rejected the environment connection request ({reason}).", {
-              reason: error.reason,
-            }),
-          ]
-        : [msg("Relay rejected the environment connection request.")];
-    case "RelayEnvironmentEndpointUnavailableError":
       return [
-        msg("Relay could not reach the environment endpoint ({reason}).", { reason: error.reason }),
+        msg(
+          "Cue Connect didn't allow a connection to that computer. Check that you're signed in to the same account on both devices.",
+        ),
       ];
+    case "RelayEnvironmentEndpointUnavailableError":
+      if (error.proofFailure === "key_mismatch") return [STALE_KEY_MESSAGE];
+      if (error.proofFailure === "clock_skew") {
+        return [
+          msg(
+            "Cue Connect rejected that computer's answer because its clock is probably wrong.",
+          ),
+          CLOCK_SYNC_HINT,
+        ];
+      }
+      return [
+        msg(
+          "Cue Connect couldn't reach that computer. Make sure it's on, awake and running Cue, then try again.",
+        ),
+      ];
+    case "RelayEnvironmentKeyMismatchError":
+      return [STALE_KEY_MESSAGE];
     case "RelayEnvironmentEndpointTimedOutError":
-      return [msg("Relay timed out while contacting the environment endpoint.")];
+      return [
+        msg(
+          "That computer didn't answer in time. Make sure it's on, awake and running Cue, then try again.",
+        ),
+      ];
     case "RelayEnvironmentLinkFailedError":
-      return [msg("Relay could not link the environment ({reason}).", { reason: error.reason })];
+      return [msg("Cue Connect couldn't link this computer. Try again in a few minutes.")];
     case "RelayEnvironmentLinkUnavailableError":
       return error.provisioningStage
         ? [
-            msg("Relay cannot provision the managed endpoint ({reason}). Failed stage: {stage}.", {
-              reason: error.reason,
-              stage: error.provisioningStage,
-            }),
+            msg(
+              "Cue Connect couldn't set up access for this computer right now (failed at {stage}). Try again in a few minutes.",
+              { stage: error.provisioningStage },
+            ),
           ]
         : [
-            msg("Relay cannot provision the managed endpoint ({reason}).", {
-              reason: error.reason,
-            }),
+            msg(
+              "Cue Connect couldn't set up access for this computer right now. Try again in a few minutes.",
+            ),
           ];
     case "RelayEnvironmentLinkLimitExceededError":
-      return error.maxTunnels < T3CHAT_PLAN_TUNNEL_LIMITS.premier
-        ? [
-            msg(
-              "Relay refused the link: this account already has its maximum of {maxTunnels} managed tunnels. Unlink an environment, or link a paid T3 Chat account in your T3 Connect account settings on web or desktop. Pro raises the default limit to {pro} and Premier to {premier}.",
-              {
-                maxTunnels: error.maxTunnels,
-                pro: T3CHAT_PLAN_TUNNEL_LIMITS.pro,
-                premier: T3CHAT_PLAN_TUNNEL_LIMITS.premier,
-              },
-            ),
-          ]
-        : [
-            msg(
-              "Relay refused the link: this account already has its maximum of {maxTunnels} managed tunnels. Unlink an environment to free one up.",
-              { maxTunnels: error.maxTunnels },
-            ),
-          ];
+      return [
+        msg(
+          "Your account already has its maximum of {maxTunnels} computers on Cue Connect. Remove one you don't use, then try again.",
+          { maxTunnels: error.maxTunnels },
+        ),
+      ];
     case "RelayAgentActivityPublishProofExpiredError":
-      return [msg("Relay rejected an expired agent activity publish proof.")];
+      return [
+        msg(
+          "Cue Connect rejected this computer's activity updates because its clock is probably wrong.",
+        ),
+        CLOCK_SYNC_HINT,
+      ];
     case "RelayAgentActivityPublishProofInvalidError":
       return [
-        msg("Relay rejected the agent activity publish proof ({reason}).", {
-          reason: error.reason,
-        }),
+        msg(
+          "Cue Connect rejected this computer's activity updates. Turn Cue Connect off and on again.",
+        ),
+      ];
+    case "RelayWebPushSubscriptionConflictError":
+      return [
+        msg(
+          "Notifications for this device are registered to another Cue Connect account. Sign in with that account, or remove this device there.",
+        ),
       ];
     case "RelayInternalError":
-      return [msg("Relay encountered an internal error ({reason}).", { reason: error.reason })];
+      return [RELAY_PROBLEM_MESSAGE];
   }
 }
 
@@ -142,7 +263,7 @@ export function relayProtectedErrorMessage(
 // The relay cuts off a request it cannot finish in time with a 504 that no
 // endpoint declares, so the client sees only the status.
 export const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
-  "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
+  "Cue Connect took too long to answer. Try again in a few minutes, and if it keeps failing, copy the trace ID and contact us.",
 );
 
 export function relayRequestFailureText(error: {
@@ -151,8 +272,7 @@ export function relayRequestFailureText(error: {
 }): MarkedText | null {
   if (error.relayError) return relayProtectedErrorText(error.relayError);
   if (error.status === 504) return [RELAY_GATEWAY_TIMEOUT_MESSAGE];
-  if (error.status !== undefined)
-    return [msg("Relay returned an unexpected HTTP {status}.", { status: error.status })];
+  if (error.status !== undefined) return [RELAY_PROBLEM_MESSAGE];
   return null;
 }
 
@@ -175,7 +295,7 @@ export function relayOfflineReasonMessage(
     case "tunnel_released":
       return resolve(
         msg(
-          "Offline for a while, so its T3 Connect tunnel was removed. Start T3 Code on that computer and update it to the latest version to reconnect.",
+          "Offline for a while, so its Cue Connect tunnel was removed. Start Cue on that computer and update it to the latest version to reconnect.",
         ),
       );
     case undefined:

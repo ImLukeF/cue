@@ -20,6 +20,7 @@ import {
   ShieldQuestionIcon,
 } from "lucide-react";
 
+import { listenForWebPushNavigation } from "../cloud/webPush";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
@@ -251,7 +252,8 @@ export function startThreadNotifications(
           { environmentId, threadId: rawThread.id },
           rawThread.lineage,
           delegatedUnderParent,
-        )
+        ) ||
+        rawThread.sidebarHidden === true
       ) {
         continue;
       }
@@ -441,8 +443,13 @@ export function startThreadNotifications(
   ];
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadToasts);
   onSettings();
+  // A clicked web push notification routes the already open app to its thread.
+  const stopWebPushNavigation = listenForWebPushNavigation(({ environmentId, threadId }) => {
+    void router.navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+  });
 
   return () => {
+    stopWebPushNavigation();
     unsubscribeSettings();
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
