@@ -47,8 +47,6 @@ import {
   updateProjectDeployStatus,
 } from "../../../../apps/web/src/product/releaseActions.ts";
 import { usePrimaryEnvironmentId } from "../../../../apps/web/src/state/environments.ts";
-import { projectIconColorClassName } from "../../../../apps/web/src/projectIconColors.ts";
-import { deriveProjectIdentity } from "../../../../apps/web/src/projectIdentity.ts";
 import {
   useActiveSubagentParentProjections,
   useProjects,
@@ -162,11 +160,6 @@ function dotClassForTone(tone: ThreadPlainState["tone"]): string {
 }
 
 /** Quiet, icon-only voice controls so voice stays out of the way when muted. */
-/** A project's name in its sidebar badge color, so each project reads at a glance. */
-function projectLabelColorClassName(projectTitle: string): string {
-  return projectIconColorClassName(deriveProjectIdentity(projectTitle).color);
-}
-
 export function VoiceToggleButton(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -464,23 +457,15 @@ export function CueBrainView(props: CueBrainViewProps) {
   }, [projects]);
 
   const localEnvironmentId = usePrimaryEnvironmentId() ?? props.environmentId;
-  const machineLabel = (environmentId: EnvironmentId) =>
-    environmentId === localEnvironmentId
-      ? gt("Local")
-      : (serverConfigs.get(environmentId)?.environment.label ?? gt("Remote"));
-
-  const machineTag = (environmentId: EnvironmentId) => (
-    <span
-      className={cn(
-        "shrink-0 rounded px-1 text-[11px] font-medium",
-        environmentId === localEnvironmentId
-          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-          : "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-      )}
-    >
-      {machineLabel(environmentId)}
-    </span>
-  );
+  const remoteMachineTag = (environmentId: EnvironmentId) => {
+    if (environmentId === localEnvironmentId) return null;
+    const label = serverConfigs.get(environmentId)?.environment.label ?? gt("Remote");
+    return (
+      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+        {label}
+      </span>
+    );
+  };
 
   const shellByKey = useMemo(() => {
     const map = new Map<string, EnvironmentThreadShell>();
@@ -1066,51 +1051,56 @@ export function CueBrainView(props: CueBrainViewProps) {
       ) : null}
 
       {/* 2. Top 50%: Live Activity (Needs you, Working, Recent) */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3">
         {proactiveCards.length === 0 && workingTotal === 0 && quietRecent.length === 0 ? (
           <div className="px-1 py-4 text-xs text-muted-foreground">
             {gt("All quiet. Threads needing you and active work show here.")}
           </div>
         ) : null}
 
-        {/* Urgent Needs You vertical list (auto-hides when 0; max 2 lines per item) */}
+        {/* Needs You vertical list (auto-hides when 0) */}
         {proactiveCards.length > 0 ? (
-          <section aria-label={gt("Needs you")} className="flex shrink-0 flex-col gap-1">
-            <div className="flex items-center justify-between px-0.5">
-              <span className="text-[10px] font-semibold tracking-wider text-amber-500 uppercase">
-                {gt("Needs you")}
-              </span>
-              <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] font-medium text-amber-500">
+          <section aria-label={gt("Needs you")} className="flex shrink-0 flex-col gap-1.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-1.5">
+                <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
+                <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                  {gt("Needs you")}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                 {proactiveCards.length}
               </span>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
               {proactiveCards.map((card) => {
                 if (card.kind === "approval") {
                   const busy = respondingKey === card.key;
                   return (
                     <div
                       key={card.key}
-                      className="flex flex-col gap-0.5 rounded-md border border-amber-500/40 bg-amber-500/[0.08] px-2 py-1.5 text-xs"
+                      className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                         >
-                          <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
-                          <span className="truncate font-medium text-foreground">
-                            {card.shell.title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
+                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                              {card.shell.title}
+                            </span>
+                          </div>
                           {card.projectTitle ? (
-                            <span className="hidden shrink-0 rounded bg-accent/70 px-1 text-[10px] text-muted-foreground sm:inline">
+                            <span className="truncate pl-3.5 text-xs text-muted-foreground">
                               {card.projectTitle}
                             </span>
                           ) : null}
                         </button>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {card.requestId ? (
                             <>
                               <button
@@ -1124,7 +1114,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                     "accept",
                                   )
                                 }
-                                className="rounded border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 transition-colors hover:bg-amber-500/25 disabled:opacity-50 dark:text-amber-400"
+                                className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                               >
                                 {gt("Approve")}
                               </button>
@@ -1139,7 +1129,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                     "decline",
                                   )
                                 }
-                                className="rounded border border-border bg-card/80 px-1.5 py-0.5 text-[10px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                                className="rounded-md border border-border bg-muted/60 px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
                               >
                                 {gt("Deny")}
                               </button>
@@ -1148,7 +1138,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                             <button
                               type="button"
                               onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                              className="rounded border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 hover:bg-amber-500/25 dark:text-amber-400"
+                              className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                             >
                               {gt("Open")}
                             </button>
@@ -1156,7 +1146,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                         </div>
                       </div>
                       {card.snippet ? (
-                        <p className="truncate pl-3 text-[10.5px] text-muted-foreground">
+                        <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
                           {card.snippet}
                         </p>
                       ) : null}
@@ -1168,20 +1158,22 @@ export function CueBrainView(props: CueBrainViewProps) {
                   return (
                     <div
                       key={card.key}
-                      className="flex flex-col gap-0.5 rounded-md border border-amber-500/35 bg-amber-500/[0.07] px-2 py-1.5 text-xs"
+                      className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                         >
-                          <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
-                          <span className="truncate font-medium text-foreground">
-                            {card.shell.title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
+                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                              {card.shell.title}
+                            </span>
+                          </div>
                           {card.projectTitle ? (
-                            <span className="hidden shrink-0 rounded bg-accent/70 px-1 text-[10px] text-muted-foreground sm:inline">
+                            <span className="truncate pl-3.5 text-xs text-muted-foreground">
                               {card.projectTitle}
                             </span>
                           ) : null}
@@ -1189,13 +1181,13 @@ export function CueBrainView(props: CueBrainViewProps) {
                         <button
                           type="button"
                           onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="shrink-0 rounded border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 transition-colors hover:bg-amber-500/25 dark:text-amber-400"
+                          className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                         >
                           {card.label === "Plan ready" ? gt("Review") : gt("Reply")}
                         </button>
                       </div>
                       {card.snippet ? (
-                        <p className="truncate pl-3 text-[10.5px] text-muted-foreground">
+                        <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
                           {card.snippet}
                         </p>
                       ) : null}
@@ -1207,24 +1199,31 @@ export function CueBrainView(props: CueBrainViewProps) {
                   return (
                     <div
                       key={card.key}
-                      className="flex flex-col gap-0.5 rounded-md border border-error/45 bg-error/10 px-2 py-1.5 text-xs"
+                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                         >
-                          <AlertCircleIcon className="size-3 shrink-0 text-error-foreground" />
-                          <span className="truncate font-medium text-error-foreground">
-                            {card.shell.title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+                            <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
+                              {card.shell.title}
+                            </span>
+                          </div>
+                          {card.projectTitle ? (
+                            <span className="truncate pl-5.5 text-xs text-error-foreground/75">
+                              {card.projectTitle}
+                            </span>
+                          ) : null}
                         </button>
                         <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
                             onClick={() => openThread(card.shell.environmentId, card.shell.id)}
-                            className="rounded border border-error/40 bg-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-error-foreground hover:bg-error/25"
+                            className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
                           >
                             {gt("Inspect")}
                           </button>
@@ -1237,14 +1236,14 @@ export function CueBrainView(props: CueBrainViewProps) {
                               })
                             }
                             aria-label={gt("Settle {title}", { title: card.shell.title })}
-                            className="rounded p-0.5 text-error-foreground/75 hover:bg-error/15 hover:text-error-foreground"
+                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
                           >
-                            <CheckIcon className="size-3" />
+                            <CheckIcon className="size-3.5" />
                           </button>
                         </div>
                       </div>
                       {card.snippet ? (
-                        <p className="truncate pl-4 text-[10.5px] text-error-foreground/85">
+                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
                           {card.snippet}
                         </p>
                       ) : null}
@@ -1256,16 +1255,16 @@ export function CueBrainView(props: CueBrainViewProps) {
                   return (
                     <div
                       key={card.key}
-                      className="flex flex-col gap-0.5 rounded-md border border-error/45 bg-error/10 px-2 py-1.5 text-xs"
+                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => openThread(props.environmentId, card.threadId)}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
                         >
-                          <AlertCircleIcon className="size-3 shrink-0 text-error-foreground" />
-                          <span className="truncate font-medium text-error-foreground">
+                          <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+                          <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
                             {gt("Deploy failed")} · {card.projectTitle}
                           </span>
                         </button>
@@ -1273,7 +1272,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                           <button
                             type="button"
                             onClick={() => openThread(props.environmentId, card.threadId)}
-                            className="rounded border border-error/40 bg-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-error-foreground hover:bg-error/25"
+                            className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
                           >
                             {gt("Open")}
                           </button>
@@ -1281,13 +1280,13 @@ export function CueBrainView(props: CueBrainViewProps) {
                             type="button"
                             onClick={() => void dismissRelease(card.jobId)}
                             aria-label={gt("Dismiss release")}
-                            className="rounded p-0.5 text-error-foreground/75 hover:text-error-foreground"
+                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
                           >
-                            <XIcon className="size-3" />
+                            <XIcon className="size-3.5" />
                           </button>
                         </div>
                       </div>
-                      <p className="truncate pl-4 text-[10.5px] text-error-foreground/85">
+                      <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
                         {card.error}
                       </p>
                     </div>
@@ -1299,12 +1298,12 @@ export function CueBrainView(props: CueBrainViewProps) {
                   return (
                     <div
                       key={card.key}
-                      className="flex flex-col gap-0.5 rounded-md border border-success/40 bg-success/[0.08] px-2 py-1.5 text-xs"
+                      className="flex flex-col gap-1 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span className="size-1.5 shrink-0 rounded-full bg-success" />
-                          <span className="truncate font-medium text-foreground">
+                          <span className="truncate text-[13px] leading-snug font-medium text-foreground">
                             {gt("Restart {project}", { project: card.projectTitle })}
                           </span>
                         </div>
@@ -1345,22 +1344,22 @@ export function CueBrainView(props: CueBrainViewProps) {
                                   setRestartingJobId((cur) => (cur === card.jobId ? null : cur));
                                 });
                             }}
-                            className="inline-flex items-center gap-1 rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                           >
-                            <RotateCwIcon className="size-2.5" />
+                            <RotateCwIcon className="size-3" />
                             <span>{isRestarting ? gt("Restarting…") : gt("Restart")}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => void dismissRelease(card.jobId)}
                             aria-label={gt("Dismiss release")}
-                            className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                            className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                           >
-                            <XIcon className="size-3" />
+                            <XIcon className="size-3.5" />
                           </button>
                         </div>
                       </div>
-                      <p className="truncate pl-3 text-[10.5px] text-muted-foreground">
+                      <p className="truncate pl-3.5 text-[11px] text-muted-foreground">
                         {card.summary}
                       </p>
                     </div>
@@ -1371,21 +1370,28 @@ export function CueBrainView(props: CueBrainViewProps) {
                   return (
                     <div
                       key={card.key}
-                      className="flex flex-col gap-0.5 rounded-md border border-error/45 bg-error/10 px-2 py-1.5 text-xs"
+                      className="flex flex-col gap-1 rounded-lg border border-error/30 bg-error-surface/65 px-2.5 py-2 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => {
                             if (card.task.threadId)
                               openThread(props.environmentId, card.task.threadId);
                           }}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                         >
-                          <AlertCircleIcon className="size-3 shrink-0 text-error-foreground" />
-                          <span className="truncate font-medium text-error-foreground">
-                            {card.task.title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+                            <span className="truncate text-[13px] leading-snug font-medium text-error-foreground">
+                              {card.task.title}
+                            </span>
+                          </div>
+                          {card.projectTitle ? (
+                            <span className="truncate pl-5.5 text-xs text-error-foreground/75">
+                              {card.projectTitle}
+                            </span>
+                          ) : null}
                         </button>
                         <div className="flex shrink-0 items-center gap-1">
                           <button
@@ -1402,7 +1408,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                 }
                               })
                             }
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-error/40 bg-error/15 px-1.5 py-0.5 text-[10px] font-semibold text-error-foreground hover:bg-error/25"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
                           >
                             <PlayIcon className="size-2.5" />
                             <span>{gt("Retry")}</span>
@@ -1418,14 +1424,14 @@ export function CueBrainView(props: CueBrainViewProps) {
                               });
                             }}
                             aria-label={gt("Dismiss failed schedule")}
-                            className="rounded p-0.5 text-error-foreground/75 hover:text-error-foreground"
+                            className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
                           >
-                            <XIcon className="size-3" />
+                            <XIcon className="size-3.5" />
                           </button>
                         </div>
                       </div>
                       {card.task.lastRunError ? (
-                        <p className="truncate pl-4 text-[10.5px] text-error-foreground/85">
+                        <p className="truncate pl-5.5 text-[11px] text-error-foreground/80">
                           {card.task.lastRunError}
                         </p>
                       ) : null}
@@ -1433,18 +1439,25 @@ export function CueBrainView(props: CueBrainViewProps) {
                   );
                 }
 
-                // Undeployed commits nudge (single compact line)
+                // Undeployed commits nudge
                 return (
                   <div
                     key={card.key}
-                    className="flex items-center justify-between gap-1.5 rounded-md border border-info/40 bg-info/[0.08] px-2 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-xs"
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <RocketIcon className="size-3 shrink-0 text-info-foreground" />
-                      <span className="truncate font-medium text-foreground">
-                        {card.projectTitle} ·{" "}
-                        {gt("{count} undeployed", { count: card.undeployedCommits })}
-                      </span>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <RocketIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                      <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-snug">
+                        <span className="truncate font-medium text-foreground">
+                          {card.projectTitle}
+                        </span>
+                        <span aria-hidden="true" className="shrink-0 text-muted-foreground/60">
+                          ·
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {gt("{count} undeployed", { count: card.undeployedCommits })}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
@@ -1452,7 +1465,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                         onClick={() =>
                           void runRelease(props.environmentId, props.threadId, "deploy")
                         }
-                        className="rounded border border-info/45 bg-info/15 px-1.5 py-0.5 text-[10px] font-semibold text-info-foreground hover:bg-info/25"
+                        className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                       >
                         {gt("Deploy")}
                       </button>
@@ -1460,9 +1473,9 @@ export function CueBrainView(props: CueBrainViewProps) {
                         type="button"
                         onClick={() => setDismissedDeployKey(deployNudgeKey)}
                         aria-label={gt("Dismiss deploy notice")}
-                        className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                        className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       >
-                        <XIcon className="size-3" />
+                        <XIcon className="size-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1472,11 +1485,11 @@ export function CueBrainView(props: CueBrainViewProps) {
           </section>
         ) : null}
 
-        {/* Ultra-compact Working Strip (auto-hides when 0) */}
+        {/* Working section (auto-hides when 0) */}
         {workingTotal > 0 ? (
-          <section aria-label={gt("Working")} className="flex shrink-0 flex-col gap-1">
-            <div className="flex items-center justify-between px-0.5">
-              <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <section aria-label={gt("Working")} className="flex shrink-0 flex-col gap-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
                 {gt("Working")}
               </span>
               <div className="flex items-center gap-2">
@@ -1484,7 +1497,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                   <button
                     type="button"
                     onClick={() => setSubagentsExpanded((current) => !current)}
-                    className="inline-flex items-center gap-0.5 rounded-full bg-info/12 px-1.5 py-0 font-mono text-[10px] font-medium text-info-foreground hover:bg-info/20"
+                    className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     <span>{gt("{count} subagents", { count: activeSubagentCount })}</span>
                     {subagentsExpanded ? (
@@ -1494,50 +1507,68 @@ export function CueBrainView(props: CueBrainViewProps) {
                     )}
                   </button>
                 ) : null}
-                <span className="font-mono text-[10px] text-info-foreground">{workingTotal}</span>
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {workingTotal}
+                </span>
               </div>
             </div>
 
-            <div className="flex flex-col gap-0.5">
-              {runningSchedules.map((task) => (
-                <button
-                  key={`run-sched:${task.id}`}
-                  type="button"
-                  onClick={() => {
-                    if (task.threadId) openThread(props.environmentId, task.threadId);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <CalendarClockIcon className="size-3 shrink-0 text-info-foreground" />
-                    <span className="truncate font-medium text-foreground">{task.title}</span>
-                  </div>
-                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                    {formatElapsedShort(task.lastRunAt, nowMs)}
-                  </span>
-                </button>
-              ))}
+            <div className="flex flex-col gap-1">
+              {runningSchedules.map((task) => {
+                const projectTitle = projectNameByKey.get(
+                  `${props.environmentId}:${task.projectId}`,
+                );
+                return (
+                  <button
+                    key={`run-sched:${task.id}`}
+                    type="button"
+                    onClick={() => {
+                      if (task.threadId) openThread(props.environmentId, task.threadId);
+                    }}
+                    className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
+                  >
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <CalendarClockIcon className="size-3.5 shrink-0 text-info-foreground" />
+                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                          {task.title}
+                        </span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {formatElapsedShort(task.lastRunAt, nowMs)}
+                      </span>
+                    </div>
+                    {projectTitle ? (
+                      <span className="truncate pl-5.5 text-xs text-muted-foreground">
+                        {projectTitle}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
 
               {runningReleases.map((job) => (
                 <button
                   key={`run-rel:${job.id}`}
                   type="button"
                   onClick={() => openThread(props.environmentId, job.threadId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
+                  className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-foreground/90 transition-colors hover:bg-accent/55"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    {job.kind === "merge" ? (
-                      <PullRequestGlyph.merged className="size-3 shrink-0 text-info-foreground" />
-                    ) : (
-                      <RocketIcon className="size-3 shrink-0 text-info-foreground" />
-                    )}
-                    <span className="truncate font-medium text-foreground">
-                      {job.kind === "merge" ? gt("Merging") : gt("Deploying")} {job.projectTitle}
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      {job.kind === "merge" ? (
+                        <PullRequestGlyph.merged className="size-3.5 shrink-0 text-info-foreground" />
+                      ) : (
+                        <RocketIcon className="size-3.5 shrink-0 text-info-foreground" />
+                      )}
+                      <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                        {job.kind === "merge" ? gt("Merging") : gt("Deploying")} {job.projectTitle}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {formatElapsedShort(job.startedAt, nowMs)}
                     </span>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                    {formatElapsedShort(job.startedAt, nowMs)}
-                  </span>
                 </button>
               ))}
 
@@ -1546,6 +1577,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                 const projectTitle = projectNameByKey.get(
                   `${shell.environmentId}:${shell.projectId}`,
                 );
+                const remoteTag = remoteMachineTag(shell.environmentId);
                 const isCurrent =
                   shell.environmentId === props.environmentId && shell.id === props.threadId;
                 const activeChildren = activeSubagentsByParent.get(threadKey) ?? [];
@@ -1568,54 +1600,49 @@ export function CueBrainView(props: CueBrainViewProps) {
                     type="button"
                     onClick={() => openThread(shell.environmentId, shell.id)}
                     className={cn(
-                      "flex w-full items-start justify-between gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors",
+                      "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left transition-colors",
                       isCurrent
-                        ? "bg-card/85 text-foreground"
-                        : "hover:bg-accent/55 text-foreground/90",
+                        ? "bg-card text-foreground ring-1 ring-border/70"
+                        : "text-foreground/90 hover:bg-accent/55",
                     )}
                   >
-                    <div className="flex min-w-0 flex-1 items-start gap-1.5">
-                      <span
-                        className={cn(
-                          "mt-1.5 size-1.5 shrink-0 rounded-full",
-                          dotClassForTone(state.tone),
-                        )}
-                      />
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <div className="flex min-w-0 items-baseline gap-1.5">
-                          <span className="truncate font-medium">{shell.title}</span>
-                          {machineTag(shell.environmentId)}
-                          {projectTitle ? (
-                            <span
-                              className={cn(
-                                "hidden shrink-0 truncate text-xs font-medium sm:inline",
-                                projectLabelColorClassName(projectTitle),
-                              )}
-                            >
-                              {projectTitle}
-                            </span>
-                          ) : null}
-                        </div>
-                        {childSummary ? (
-                          <span className="truncate text-xs text-info-foreground/90">
-                            {childSummary}
-                          </span>
-                        ) : null}
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <span
+                          className={cn(
+                            "size-1.5 shrink-0 rounded-full",
+                            dotClassForTone(state.tone),
+                          )}
+                        />
+                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                          {shell.title}
+                        </span>
                       </div>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {formatElapsedShort(
+                          shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt,
+                          nowMs,
+                        )}
+                      </span>
                     </div>
-                    <span className="shrink-0 pt-0.5 font-mono text-[11px] text-muted-foreground">
-                      {formatElapsedShort(
-                        shell.runtime?.activityStartedAt ?? shell.latestRun?.startedAt,
-                        nowMs,
-                      )}
-                    </span>
+                    {projectTitle || remoteTag ? (
+                      <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
+                        {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
+                        {remoteTag}
+                      </div>
+                    ) : null}
+                    {childSummary ? (
+                      <span className="truncate pl-3.5 text-[11px] text-muted-foreground/85">
+                        {childSummary}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
 
               {/* Optional expandable subagent list only when clicked */}
               {subagentsExpanded && subagentThreads.length > 0 ? (
-                <div className="mt-1 flex flex-col gap-0.5 rounded-md border border-border/60 bg-card/45 p-1">
+                <div className="mt-1 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-card/60 p-1.5">
                   {subagentThreads.map(({ shell, state }) => {
                     const displayTitle = formatSubagentDisplayTitle(shell.title);
                     return (
@@ -1623,9 +1650,9 @@ export function CueBrainView(props: CueBrainViewProps) {
                         key={`sub:${shell.environmentId}:${shell.id}`}
                         type="button"
                         onClick={() => openThread(shell.environmentId, shell.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[11px] transition-colors hover:bg-accent/60"
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span
                             className={cn(
                               "size-1.5 shrink-0 rounded-full",
@@ -1636,7 +1663,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                             {displayTitle}
                           </span>
                           {state.activityDetail ? (
-                            <span className="truncate text-[10.5px] text-muted-foreground">
+                            <span className="truncate text-[11px] text-muted-foreground">
                               · {state.activityDetail}
                             </span>
                           ) : null}
@@ -1651,100 +1678,105 @@ export function CueBrainView(props: CueBrainViewProps) {
           </section>
         ) : null}
 
-        {/* Compact Recent threads list with subtle hover Merge / Deploy / Settle */}
+        {/* Recent threads list with subtle hover Deploy / Settle */}
         {quietRecent.length > 0 ? (
-          <section aria-label={gt("Recent")} className="flex shrink-0 flex-col gap-0.5">
-            <div className="flex items-center justify-between px-0.5 pb-0.5">
-              <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <section aria-label={gt("Recent")} className="flex shrink-0 flex-col gap-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
                 {gt("Recent")}
               </span>
-              <span className="font-mono text-[10px] text-muted-foreground/75">
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                 {quietRecent.length}
               </span>
             </div>
-            {quietRecent.map((entry) => {
-              const { shell, state } = entry;
-              const projectTitle = projectNameByKey.get(
-                `${shell.environmentId}:${shell.projectId}`,
-              );
-              const isCurrent =
-                shell.environmentId === props.environmentId && shell.id === props.threadId;
-              const canShip = isReadyToShipThread(entry);
-              return (
-                <div
-                  key={`rec:${shell.environmentId}:${shell.id}`}
-                  className={cn(
-                    "group flex items-center justify-between gap-1.5 rounded-md px-2 py-1 text-sm transition-colors",
-                    isCurrent
-                      ? "bg-card/85 text-foreground"
-                      : "hover:bg-accent/50 text-foreground/90",
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => openThread(shell.environmentId, shell.id)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            <div className="flex flex-col gap-1">
+              {quietRecent.map((entry) => {
+                const { shell, state } = entry;
+                const projectTitle = projectNameByKey.get(
+                  `${shell.environmentId}:${shell.projectId}`,
+                );
+                const remoteTag = remoteMachineTag(shell.environmentId);
+                const isCurrent =
+                  shell.environmentId === props.environmentId && shell.id === props.threadId;
+                const canShip = isReadyToShipThread(entry);
+                return (
+                  <div
+                    key={`rec:${shell.environmentId}:${shell.id}`}
+                    className={cn(
+                      "group flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors",
+                      isCurrent
+                        ? "bg-card text-foreground ring-1 ring-border/70"
+                        : "text-foreground/90 hover:bg-accent/55",
+                    )}
                   >
-                    <span
-                      className={cn("size-1.5 shrink-0 rounded-full", dotClassForTone(state.tone))}
-                    />
-                    <span className="truncate font-medium">{shell.title}</span>
-                    {machineTag(shell.environmentId)}
-                    {projectTitle ? (
-                      <span
-                        className={cn(
-                          "hidden shrink-0 truncate text-xs font-medium sm:inline",
-                          projectLabelColorClassName(projectTitle),
-                        )}
-                      >
-                        {projectTitle}
-                      </span>
-                    ) : null}
-                  </button>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {canShip ? (
+                    <button
+                      type="button"
+                      onClick={() => openThread(shell.environmentId, shell.id)}
+                      className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={cn(
+                            "size-1.5 shrink-0 rounded-full",
+                            dotClassForTone(state.tone),
+                          )}
+                        />
+                        <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                          {shell.title}
+                        </span>
+                      </div>
+                      {projectTitle || remoteTag ? (
+                        <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
+                          {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
+                          {remoteTag}
+                        </div>
+                      ) : null}
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {canShip ? (
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runRelease(shell.environmentId, shell.id, "deploy")
+                                }
+                                aria-label={gt("Deploy {title}", { title: shell.title })}
+                                className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
+                              />
+                            }
+                          >
+                            <RocketIcon className="size-3" />
+                          </TooltipTrigger>
+                          <TooltipPopup side="top">{gt("Merge & deploy")}</TooltipPopup>
+                        </Tooltip>
+                      ) : null}
                       <Tooltip>
                         <TooltipTrigger
                           render={
                             <button
                               type="button"
                               onClick={() =>
-                                void runRelease(shell.environmentId, shell.id, "deploy")
+                                void settleThread({
+                                  environmentId: shell.environmentId,
+                                  input: { threadId: shell.id },
+                                })
                               }
-                              aria-label={gt("Deploy {title}", { title: shell.title })}
-                              className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-info-foreground"
+                              aria-label={gt("Settle {title}", { title: shell.title })}
+                              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
                             />
                           }
                         >
-                          <RocketIcon className="size-3" />
+                          <CheckIcon className="size-3" />
                         </TooltipTrigger>
-                        <TooltipPopup side="top">{gt("Merge & deploy")}</TooltipPopup>
+                        <TooltipPopup side="top">{gt("Settle")}</TooltipPopup>
                       </Tooltip>
-                    ) : null}
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void settleThread({
-                                environmentId: shell.environmentId,
-                                input: { threadId: shell.id },
-                              })
-                            }
-                            aria-label={gt("Settle {title}", { title: shell.title })}
-                            className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-success-foreground"
-                          />
-                        }
-                      >
-                        <CheckIcon className="size-3" />
-                      </TooltipTrigger>
-                      <TooltipPopup side="top">{gt("Settle")}</TooltipPopup>
-                    </Tooltip>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </section>
         ) : null}
       </div>

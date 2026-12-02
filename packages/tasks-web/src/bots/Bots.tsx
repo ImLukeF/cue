@@ -20,7 +20,7 @@ import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifi
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { PlusIcon, SettingsIcon } from "lucide-react";
+import { CalendarClockIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -97,12 +97,14 @@ import {
 import { useSidebarComputerScope } from "../../../../apps/web/src/sidebarComputers/sidebarComputerSelection.ts";
 import { filterIdsToComputerScope } from "../../../../apps/web/src/sidebarComputers/sidebarComputers.logic.ts";
 import { useComputerName } from "../../../../apps/web/src/sidebarComputers/useSidebarComputers.ts";
+import { automationStoreFor, useAutomations } from "../planner/data/hooks.ts";
 import {
   TaskThreadRunCounts,
   TaskThreadRunPill,
   TaskThreadTasksButton,
   TaskThreadTasksSubmenu,
 } from "../ui/TaskThreadRunCounts.tsx";
+import { botAutomationCounts } from "./botAutomations.ts";
 import { botRowMenuEntries } from "./botMenu.ts";
 import { BOTS_ORDER_STORAGE_KEY, botOrderKey, moveBotInOrder, orderBots } from "./botOrder.ts";
 import { botsInProjectScope } from "./botProjectScope.ts";
@@ -483,6 +485,17 @@ export function BotRow({
   });
   const [renaming, setRenaming] = useState<string | null>(null);
   const [tasksMenuOpen, setTasksMenuOpen] = useState(false);
+  const tasksAccess = useTasksWebAccess(environmentId);
+  const automationStore = automationStoreFor(environmentId);
+  const automationsSnapshot = useAutomations(automationStore, tasksAccess.canReadAutomations);
+  const scheduleCounts = botAutomationCounts(automationsSnapshot.automations, bot.agent);
+  const draftSummary =
+    scheduleCounts.draft > 0
+      ? gt("{count, plural, one {# draft schedule} other {# draft schedules}}", {
+          count: scheduleCounts.draft,
+        })
+      : null;
+  const compactDetail = detail ?? draftSummary;
   useTasksWebAccessRevision();
   const menuEntries = botRowMenuEntries(readTasksWebAccess(environmentId).canReadTasks);
   const renameDone = useRef(false);
@@ -524,7 +537,7 @@ export function BotRow({
     <>
       <SidebarRowContextMenu disabled={renaming !== null}>
         <SidebarCompactTooltip
-          label={detail ? `${bot.agent.name}: ${detail}` : bot.agent.name}
+          label={compactDetail ? `${bot.agent.name}: ${compactDetail}` : bot.agent.name}
           disabled={dragging}
         >
           <SidebarRowContextMenuTrigger
@@ -613,6 +626,62 @@ export function BotRow({
                     </button>
                   }
                 >
+                  {scheduleCounts.draft > 0 ? (
+                    <Tooltip disabled={dragging}>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt(
+                              "{count, plural, one {# draft schedule for {name}} other {# draft schedules for {name}}}",
+                              { count: scheduleCounts.draft, name: bot.agent.name },
+                            )}
+                            className="inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-[11px] font-medium leading-none text-warning-foreground transition-colors hover:bg-warning/25 [[data-sidebar-compact=true]_&]:hidden"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onSettings();
+                            }}
+                          >
+                            <CalendarClockIcon className="size-3" aria-hidden="true" />
+                            <span>{scheduleCounts.draft}</span>
+                          </button>
+                        }
+                      />
+                      <TooltipPopup side="top">
+                        {gt(
+                          "{count, plural, one {# draft schedule waiting to be enabled} other {# draft schedules waiting to be enabled}}",
+                          { count: scheduleCounts.draft },
+                        )}
+                      </TooltipPopup>
+                    </Tooltip>
+                  ) : scheduleCounts.enabled > 0 ? (
+                    <Tooltip disabled={dragging}>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt(
+                              "{count, plural, one {# active schedule for {name}} other {# active schedules for {name}}}",
+                              { count: scheduleCounts.enabled, name: bot.agent.name },
+                            )}
+                            className="inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm px-1 text-[11px] leading-none text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground [[data-sidebar-compact=true]_&]:hidden"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onSettings();
+                            }}
+                          >
+                            <CalendarClockIcon className="size-3" aria-hidden="true" />
+                            <span>{scheduleCounts.enabled}</span>
+                          </button>
+                        }
+                      />
+                      <TooltipPopup side="top">
+                        {gt("{count, plural, one {# active schedule} other {# active schedules}}", {
+                          count: scheduleCounts.enabled,
+                        })}
+                      </TooltipPopup>
+                    </Tooltip>
+                  ) : null}
                   <TaskThreadRunCounts
                     environmentId={environmentId}
                     threadId={bot.threadId}
