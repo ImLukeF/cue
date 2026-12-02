@@ -84,16 +84,16 @@ html[data-theme-id="cue"]:not(.dark) {
 }
 
 html[data-theme-id="cue"].dark {
-  --bg-right-panel: #0f1113;
-  --status-active: #7aa2f7;
-  --status-done: #4ade80;
-  --link: #8da6ff;
+  --bg-right-panel: #16181a;
+  --status-active: #7fa2d8;
+  --status-done: #6dbb8e;
+  --link: #8faee0;
   --alert-border: #5a3a37;
-  --scrollbar-thumb: #2e3038;
-  --scrollbar-thumb-hover: #454854;
+  --scrollbar-thumb: #34373f;
+  --scrollbar-thumb-hover: #4b4f5a;
 
-  /* In dark, white is ink and black is shade. */
-  --color-white: #f4f5f8;
+  /* In dark, white is soft off-white ink to prevent halation over long sessions. */
+  --color-white: #d6d8de;
   --color-black: var(--bg-sidebar);
 }
 
