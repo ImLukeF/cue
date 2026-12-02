@@ -1,6 +1,7 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
+@import "./fonts/openmono.css";
 @import "./theme.cue.css";
 /* Tailwind scans only apps/web by default; these feature packages render here too. */
 @source "../../../packages/tasks-web/src";
@@ -179,7 +180,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    "OpenMono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
+    monospace;
 }
 
 @theme inline {

@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
-import { applyAppearanceFontVariables } from "./appearanceFonts";
+import {
+  applyAppearanceFontVariables,
+  DEFAULT_CODE_FONT_STACK,
+  isFontFamilyAvailable,
+  isMonospaceFamily,
+  resolveDefaultFamilyLabel,
+} from "./appearanceFonts";
 
 function renderedFontSize(style: (probe: HTMLElement) => void): string {
   const probe = document.createElement("div");
@@ -87,5 +93,11 @@ describe("applyAppearanceFontVariables", () => {
       if (style === null) root.removeAttribute("style");
       else root.setAttribute("style", style);
     }
+  });
+
+  it("bundles OpenMono as the default monospace family", () => {
+    expect(resolveDefaultFamilyLabel(DEFAULT_CODE_FONT_STACK)).toBe("OpenMono");
+    expect(isFontFamilyAvailable("OpenMono")).toBe(true);
+    expect(isMonospaceFamily("OpenMono")).toBe(true);
   });
 });

@@ -13,9 +13,25 @@ import {
 export const DEFAULT_SANS_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
 
-// Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
-export const DEFAULT_CODE_FONT_STACK =
+const SYSTEM_CODE_FONT_STACK =
   '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
+
+// Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
+export const DEFAULT_CODE_FONT_STACK = `"OpenMono", ${SYSTEM_CODE_FONT_STACK}`;
+
+export const BUNDLED_FONT_FAMILIES = ["OpenMono"] as const;
+const BUNDLED_MONOSPACE_FAMILY_SET = new Set(
+  BUNDLED_FONT_FAMILIES.map((family) => family.toLowerCase()),
+);
+
+function isBundledFontFamily(family: string): boolean {
+  const normalized = family
+    .trim()
+    .replace(/^(['"])(.*)\1$/, "$2")
+    .trim()
+    .toLowerCase();
+  return BUNDLED_MONOSPACE_FAMILY_SET.has(normalized);
+}
 
 export const TYPOGRAPHY_ADVANCED_STORAGE_KEY = "t3code:typography-advanced";
 
@@ -156,6 +172,7 @@ export function isFontFamilyAvailable(family: string): boolean {
   const families = cssFontFamilies(family);
   if (families === null) return false;
   if (/^(system-ui|sans-serif|serif|monospace|ui-monospace)$/i.test(families)) return true;
+  if (family.split(",").some(isBundledFontFamily)) return true;
   try {
     for (const generic of ["monospace", "serif", "sans-serif"]) {
       const baseline = probeWidth(generic);
@@ -188,6 +205,11 @@ function areFontAdvancesMonospace(advances: readonly number[]): boolean {
 export function isMonospaceFamily(family: string): boolean {
   const families = cssFontFamilies(family);
   if (families === null) return true;
+  const parts = family
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length > 0 && parts.every(isBundledFontFamily)) return true;
   try {
     if (fontProbeContext === undefined) {
       fontProbeContext = document.createElement("canvas").getContext("2d");
@@ -284,7 +306,7 @@ export function displayFontFamily(family: string): string {
     .trim()
     .toLowerCase();
   if (label === "sf pro") return appearanceFontStack(family, DEFAULT_SANS_FONT_STACK);
-  if (label === "sf mono") return DEFAULT_CODE_FONT_STACK;
+  if (label === "sf mono") return SYSTEM_CODE_FONT_STACK;
   return cssFontFamilies(family) ?? "";
 }
 

@@ -4,6 +4,7 @@ import { T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  BUNDLED_FONT_FAMILIES,
   displayFontFamily,
   isMonospaceFamily,
   queryInstalledFontFamilies,
@@ -124,7 +125,15 @@ export function FontFamilyPicker({
     if (nextOpen) setQuery("");
   };
 
-  const families = enumeration.status === "granted" ? enumeration.families : [];
+  const families = (() => {
+    const installed = enumeration.status === "granted" ? enumeration.families : [];
+    const seen = new Set(installed.map((family) => family.toLowerCase()));
+    const missingBundled = BUNDLED_FONT_FAMILIES.filter(
+      (family) => !seen.has(family.toLowerCase()),
+    );
+    if (missingBundled.length === 0) return installed;
+    return [...installed, ...missingBundled].sort((left, right) => left.localeCompare(right));
+  })();
 
   const items = (() => {
     const trimmedQuery = query.trim().toLowerCase();
