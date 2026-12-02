@@ -7,7 +7,16 @@ import {
   type ReactNode,
 } from "react";
 import { useCanGoBack, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, BanIcon, DicesIcon, InfoIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  BanIcon,
+  DicesIcon,
+  FileSearchIcon,
+  InfoIcon,
+  RadarIcon,
+  WrenchIcon,
+  XIcon,
+} from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describeError } from "@t3tools/client-runtime/errors";
@@ -455,6 +464,81 @@ function BotForm({
                 </div>
               </SettingsRow>
             ))}
+          </SettingsSection>
+        ) : null}
+        {!bot && !threadId ? (
+          <SettingsSection title={gt("Starter presets")}>
+            <div className="grid gap-2 px-3 py-3 sm:grid-cols-3 sm:px-4">
+              {(
+                [
+                  {
+                    id: "release-watcher",
+                    icon: RadarIcon,
+                    label: gt("Release Watcher"),
+                    summary: gt(
+                      "Checks upstream releases daily and stays quiet until a new version drops.",
+                    ),
+                    name: gt("Release Watcher"),
+                    instructions: gt(
+                      "Check the target upstream repository or package for new stable releases on each run. Store the last-seen version in state.json inside your private workspace folder. If nothing changed, stay quiet and finish without pinging the user. When a new release appears, save a concise diff and conflict summary report in your private workspace folder and report the highlights clearly.",
+                    ),
+                  },
+                  {
+                    id: "pr-reviewer",
+                    icon: FileSearchIcon,
+                    label: gt("PR & Diff Reviewer"),
+                    summary: gt(
+                      "Reviews open PRs and branch diffs for bugs, edge cases, and regressions.",
+                    ),
+                    name: gt("PR Reviewer"),
+                    instructions: gt(
+                      "Review open pull requests or recent commits in the working project for concrete bugs, regressions, security issues, and missing tests. Keep your review checklists and notes in your private workspace folder instead of leaving files in the repo. Flag only real issues with exact file paths and concise fixes.",
+                    ),
+                  },
+                  {
+                    id: "repo-triage",
+                    icon: WrenchIcon,
+                    label: gt("Repo Triage"),
+                    summary: gt(
+                      "Tracks recurring bugs, flaky tests, and backlog tasks on a schedule.",
+                    ),
+                    name: gt("Repo Triage"),
+                    instructions: gt(
+                      "Check open issues, backlog tasks, and test health in the working project. Track recurring patterns and run logs in your private workspace folder. Group duplicates, propose concrete next steps, and ask before making large refactors.",
+                    ),
+                  },
+                ] as const
+              ).map((preset) => {
+                const Icon = preset.icon;
+                const active =
+                  name.trim() === preset.name && instructions.trim() === preset.instructions;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={!editable}
+                    onClick={() => {
+                      setName(preset.name);
+                      setInstructions(preset.instructions);
+                    }}
+                    className={
+                      active
+                        ? "flex flex-col items-start gap-1 rounded-xl border border-foreground/40 bg-muted/50 p-3 text-left transition-colors"
+                        : "flex flex-col items-start gap-1 rounded-xl border border-border/70 bg-background/70 p-3 text-left transition-colors hover:bg-muted/35"
+                    }
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Icon
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span>{preset.label}</span>
+                    </div>
+                    <p className="text-xs leading-snug text-muted-foreground">{preset.summary}</p>
+                  </button>
+                );
+              })}
+            </div>
           </SettingsSection>
         ) : null}
         <SettingsSection title={gt("Appearance")}>
@@ -920,9 +1004,7 @@ function MemorySections({
     },
     agent: {
       label: gt("Managed by the agent"),
-      description: gt(
-        "For agents with a memory of their own. Cue doesn't save or send facts.",
-      ),
+      description: gt("For agents with a memory of their own. Cue doesn't save or send facts."),
     },
   };
   const managed = memoryMode === "agent";

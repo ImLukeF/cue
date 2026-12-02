@@ -1,4 +1,7 @@
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import {
   CommandId,
   DEFAULT_RUNTIME_MODE,
@@ -126,6 +129,26 @@ const cannotAdopt = (reason: string, fix: string) =>
 const delegation = (bot: Bot) =>
   `You are the bot ${bot.agent.name}, agent id ${bot.agent.id}. agent_search and task_context list you as an agent too, but you are not "another agent". Work that needs more than a quick answer goes one of two ways:\n- Another task agent: when the user asks for another agent, or another agent suits the work, call task_context first and follow the user's task guidance it returns. Pick a suitable enabled agent other than you and task_create a task with its trigger status and tags. If none fits, create one with agent_create and leave runtimeMode out so it runs with full access, unless the user asked for another mode; then create the task.\n- Your own background work: bot_assign, or a To Do task with your own tag bot:${bot.agent.id}. You do that work yourself in a separate background run. Tell the user plainly that you are doing it yourself, never that another agent does it.\n- To speak to the user inside another open (non-settled) thread without interrupting its coding agent, use bot_interject.\nWhen the user asks for a new bot, create it with bot_create, not agent_create: a bot has its own permanent chat and memory and is listed under Bots; a worker from agent_create has no chat and only picks up tasks by tag and status.\nTasks created from this chat report back here; follow each one and tell the user its result when it finishes.\n`;
 const MEMORY_LIMIT = 200;
+
+/** Returns a bot's dedicated persistent folder under `~/.cue/bots/<agentId>`. */
+export function resolveBotWorkspaceDir(agentId: string): string {
+  const home =
+    process.env.CUE_HOME?.trim() ||
+    process.env.T3_HOME?.trim() ||
+    NodePath.join(NodeOS.homedir(), ".cue");
+  const safeId = agentId.replaceAll(/[^a-zA-Z0-9._-]+/g, "_").replace(/^\.+/, "") || "bot";
+  return NodePath.join(home, "bots", safeId);
+}
+
+function ensureBotWorkspaceDir(agentId: string): string {
+  const dir = resolveBotWorkspaceDir(agentId);
+  try {
+    NodeFS.mkdirSync(dir, { recursive: true });
+  } catch {
+    // Non-fatal if the home directory is read-only; the bot can still run.
+  }
+  return dir;
+}
 /** A bot's status reads this many of the active runs its chat's tasks have. */
 const ACTIVE_RUNS_SHOWN = 20;
 /** A bot_memory page holds at most this many entries and characters, and at least one entry. */
@@ -866,7 +889,8 @@ const make = Effect.gen(function* () {
         canonical,
       );
     if (input.createdBy === "user") yield* recordFirstUse("app.first_bot_chat");
-    const identity = `Bot identity: ${bot.agent.id}\nName: ${bot.agent.name}\nInstructions:\n${bot.agent.config.instructions}\nWorking project: ${bot.projectId}\nPermanent user chat: ${bot.threadId}\n${canonical ? delegation(bot) : ""}Use bot_history_search to search this bot's saved chat history.\n`;
+    const workspaceDir = ensureBotWorkspaceDir(bot.agent.id);
+    const identity = `Bot identity: ${bot.agent.id}\nName: ${bot.agent.name}\nInstructions:\n${bot.agent.config.instructions}\nWorking project: ${bot.projectId}\nPermanent user chat: ${bot.threadId}\nPrivate workspace folder: ${workspaceDir} (store persistent notes, reports, cached state, and scratch scripts here instead of creating untracked files inside project repositories)\n${canonical ? delegation(bot) : ""}Use bot_history_search to search this bot's saved chat history.\n`;
     // The agent keeps its own memory: nothing is captured, sent or offered. The changed
     // fingerprint resends the block once after a switch, which voids earlier snapshots.
     if (bot.memoryMode === "agent") {
