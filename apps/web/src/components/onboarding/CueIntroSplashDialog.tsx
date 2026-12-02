@@ -15,6 +15,7 @@ import { T, useGT, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
+import { openUseInAnotherApp } from "../mcp/UseInAnotherAppDialog";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -189,13 +190,13 @@ export function CueIntroSplashDialog({
                 />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground">
-                    <T>Background Bots, Tasks, and Schedules</T>
+                    <T>Built-in Bots, Tasks, and Schedules</T>
                   </p>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     <T>
-                      Create persistent bots with durable memory that wake on cron schedules or task
-                      triggers, run work in background threads, and ping you when they need a
-                      decision.
+                      Create persistent bots with durable memory and their own private folder
+                      (including the Cue Companion preset) that can orchestrate threads, PRs, and
+                      tasks across your projects without interrupting active work.
                     </T>
                   </p>
                 </div>
@@ -206,10 +207,22 @@ export function CueIntroSplashDialog({
                   className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-foreground">
-                    <T>Connect Grok Bot over MCP (optional)</T>
-                  </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-foreground">
+                      <T>Connect Grok Bot over MCP (optional)</T>
+                    </p>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        onDismiss();
+                        openUseInAnotherApp(null, { appId: "grok-bot" });
+                      }}
+                    >
+                      <T>Connect via MCP</T>
+                    </Button>
+                  </div>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     <T>
                       Open Grok Bot from the right panel + menu and connect it to Cue over MCP so it

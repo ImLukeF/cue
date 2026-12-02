@@ -1871,6 +1871,39 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  if (paletteRouteTarget?.kind === "server") {
+    const targetThreadRef = paletteRouteTarget.threadRef;
+    actionItems.push({
+      kind: "action",
+      value: "action:open-grok-bot",
+      searchTerms: ["grok", "grok bot", "bot", "mcp", "panel"],
+      title: gt("Open Grok Bot"),
+      description: gt("Open the optional Grok Bot tab in the right panel"),
+      icon: <PlugIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().openFeature(targetThreadRef, "grok-bot");
+      },
+    });
+  }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:connect-grok-bot-mcp",
+    searchTerms: ["grok", "grok bot", "mcp", "connect", "integration"],
+    title: gt("Connect Grok Bot via MCP"),
+    description: gt("Open the MCP setup wizard pre-selected for Grok Bot"),
+    icon: <PlugIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openUseInAnotherApp(
+        currentProjectEnvironmentId ??
+          (paletteRouteTarget?.kind === "server"
+            ? paletteRouteTarget.threadRef.environmentId
+            : null),
+        { appId: "grok-bot" },
+      );
+    },
+  });
+
   actionItems.push({
     kind: "action",
     value: "action:settings",

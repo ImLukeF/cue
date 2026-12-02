@@ -83,31 +83,31 @@ export const CUE_THEME: ThemeDefinition = {
   },
   variants: {
     dark: {
-      canvas: "oklch(0.233173 0.004054 128.656)", // #1d1e1c
-      chrome: "oklch(0.233173 0.004054 128.656)", // #1d1e1c
-      toolbar: "oklch(0.233173 0.004054 128.656)", // #1d1e1c
-      toolbarForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      toolbarBorder: "oklch(0.322278 0.008763 116.077)", // #33342f
-      toolbarControl: "oklch(0.266452 0.005646 121.835)", // #252623
-      toolbarControlForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      toolbarControlHover: "oklch(0.286949 0.005545 121.805)", // #2a2b28
-      surface: "oklch(0.266452 0.005646 121.835)", // #252623
-      surfaceRaised: "oklch(0.266452 0.005646 121.835)", // #252623
-      surfaceOverlay: "oklch(0.266452 0.005646 121.835)", // #252623
-      text: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      textMuted: "oklch(0.708032 0.013043 96.493)", // #a3a198
-      border: "oklch(0.322278 0.008763 116.077)", // #33342f
-      input: "oklch(0.322278 0.008763 116.077)", // #33342f
-      focus: "oklch(0.507533 0.070147 162.015)", // #3d7259
-      accent: "oklch(0.507533 0.070147 162.015)", // #3d7259
-      accentForeground: "oklch(0.943205 0.011142 89.725)", // #efece4
-      secondary: "oklch(0.286949 0.005545 121.805)", // #2a2b28
-      secondaryForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      muted: "oklch(0.286949 0.005545 121.805)", // #2a2b28
-      mutedForeground: "oklch(0.708032 0.013043 96.493)", // #a3a198
-      placeholder: "oklch(0.646038 0.011914 95.243)", // #908e86
-      secondaryLabel: "oklch(0.708032 0.013043 96.493)", // #a3a198
-      iconMuted: "oklch(0.646038 0.011914 95.243)", // #908e86
+      canvas: "oklch(0.1972 0.0055 264.5)", // #141518
+      chrome: "oklch(0.1972 0.0055 264.5)", // #141518
+      toolbar: "oklch(0.1972 0.0055 264.5)", // #141518
+      toolbarForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      toolbarBorder: "oklch(0.3118 0.0116 264.5)", // #2e3038
+      toolbarControl: "oklch(0.2314 0.0074 264.5)", // #1c1d21
+      toolbarControlForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      toolbarControlHover: "oklch(0.2683 0.0085 264.5)", // #24262b
+      surface: "oklch(0.2314 0.0074 264.5)", // #1c1d21
+      surfaceRaised: "oklch(0.2314 0.0074 264.5)", // #1c1d21
+      surfaceOverlay: "oklch(0.2314 0.0074 264.5)", // #1c1d21
+      text: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      textMuted: "oklch(0.7176 0.0168 264.5)", // #9ea3b0
+      border: "oklch(0.3118 0.0116 264.5)", // #2e3038
+      input: "oklch(0.3118 0.0116 264.5)", // #2e3038
+      focus: "oklch(0.5112 0.1932 265.2)", // #3b5bdb
+      accent: "oklch(0.5112 0.1932 265.2)", // #3b5bdb
+      accentForeground: "oklch(0.9688 0.0038 264.5)", // #f4f5f8
+      secondary: "oklch(0.2683 0.0085 264.5)", // #24262b
+      secondaryForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      muted: "oklch(0.2683 0.0085 264.5)", // #24262b
+      mutedForeground: "oklch(0.7176 0.0168 264.5)", // #9ea3b0
+      placeholder: "oklch(0.6298 0.0168 264.5)", // #848996
+      secondaryLabel: "oklch(0.7176 0.0168 264.5)", // #9ea3b0
+      iconMuted: "oklch(0.6298 0.0168 264.5)", // #848996
       error: "oklch(0.75827 0.0876 25.477)", // #e39b94
       errorForeground: "oklch(0.790373 0.076586 24.972)", // #e8a8a2
       errorSurface: "oklch(0.295057 0.029158 25.729)", // #3a2725
@@ -115,35 +115,35 @@ export const CUE_THEME: ThemeDefinition = {
       warningForeground: "oklch(0.792781 0.091429 81.853)", // #d9b676
       warningSurface: "oklch(0.310503 0.029525 90.867)", // #36301f
       searchMatchBackground: "oklch(0.441816 0.052629 90.674)", // #5e5230
-      searchMatchForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
+      searchMatchForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
       searchMatchActiveBackground: "oklch(0.733336 0.097936 80.201)", // #c9a25e
-      searchMatchActiveForeground: "oklch(0.233173 0.004054 128.656)", // #1d1e1c
-      update: "oklch(0.507533 0.070147 162.015)", // #3d7259
-      updateForeground: "oklch(0.761628 0.068342 155.276)", // #8fbf9f
-      updateSurface: "oklch(0.302834 0.009948 151.503)", // #2b302c
-      accentSurface: "oklch(0.286949 0.005545 121.805)", // #2a2b28
-      accentSurfaceForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      messageSurface: "oklch(0.307718 0.014133 158.042)", // #2a322d
-      messageForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      messageAction: "oklch(0.507533 0.070147 162.015)", // #3d7259
-      messageActionForeground: "oklch(0.943205 0.011142 89.725)", // #efece4
-      messageActionHover: "oklch(0.468803 0.064952 163.1)", // #356650
-      codeBackground: "oklch(0.302834 0.009948 151.503)", // #2b302c
-      codeForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      sidebar: "oklch(0.211523 0.004153 128.681)", // #181917
-      sidebarForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      sidebarMutedForeground: "oklch(0.708032 0.013043 96.493)", // #a3a198
-      sidebarControlSurface: "oklch(0.302834 0.009948 151.503)", // #2b302c
-      sidebarRowHover: "oklch(0.302834 0.009948 151.503)", // #2b302c
-      sidebarRowActive: "oklch(0.302834 0.009948 151.503)", // #2b302c
-      sidebarRowSelected: "oklch(0.302834 0.009948 151.503)", // #2b302c
-      sidebarBorder: "oklch(0.322278 0.008763 116.077)", // #33342f
-      terminalBackground: "oklch(0.233173 0.004054 128.656)", // #1d1e1c
-      terminalForeground: "oklch(0.919239 0.014083 88.688)", // #e8e4da
-      terminalCursor: "oklch(0.721363 0.071183 157.876)", // #7fb394
-      terminalSelection: "oklch(0.335928 0.019079 157.298)", // #2f3a33
-      terminalScrollbar: "oklch(0.322278 0.008763 116.077)", // #33342f
-      terminalScrollbarHover: "oklch(0.409893 0.009871 114.513)", // #4a4b45
+      searchMatchActiveForeground: "oklch(0.1972 0.0055 264.5)", // #141518
+      update: "oklch(0.5112 0.1932 265.2)", // #3b5bdb
+      updateForeground: "oklch(0.742 0.128 264.5)", // #8da6ff
+      updateSurface: "oklch(0.2736 0.0112 264.5)", // #25272e
+      accentSurface: "oklch(0.2683 0.0085 264.5)", // #24262b
+      accentSurfaceForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      messageSurface: "oklch(0.2654 0.0168 264.5)", // #222530
+      messageForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      messageAction: "oklch(0.5112 0.1932 265.2)", // #3b5bdb
+      messageActionForeground: "oklch(0.9688 0.0038 264.5)", // #f4f5f8
+      messageActionHover: "oklch(0.4648 0.1782 265.2)", // #324fc4
+      codeBackground: "oklch(0.2736 0.0112 264.5)", // #25272e
+      codeForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      sidebar: "oklch(0.1753 0.0055 264.5)", // #101114
+      sidebarForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      sidebarMutedForeground: "oklch(0.7176 0.0168 264.5)", // #9ea3b0
+      sidebarControlSurface: "oklch(0.2736 0.0112 264.5)", // #25272e
+      sidebarRowHover: "oklch(0.2736 0.0112 264.5)", // #25272e
+      sidebarRowActive: "oklch(0.2736 0.0112 264.5)", // #25272e
+      sidebarRowSelected: "oklch(0.2736 0.0112 264.5)", // #25272e
+      sidebarBorder: "oklch(0.3118 0.0116 264.5)", // #2e3038
+      terminalBackground: "oklch(0.1972 0.0055 264.5)", // #141518
+      terminalForeground: "oklch(0.9498 0.0048 264.5)", // #eceef2
+      terminalCursor: "oklch(0.742 0.128 264.5)", // #8da6ff
+      terminalSelection: "oklch(0.318 0.058 264.5)", // #273252
+      terminalScrollbar: "oklch(0.3118 0.0116 264.5)", // #2e3038
+      terminalScrollbarHover: "oklch(0.4021 0.0148 264.5)", // #454854
     },
   },
 };

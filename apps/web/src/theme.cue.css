@@ -84,16 +84,16 @@ html[data-theme-id="cue"]:not(.dark) {
 }
 
 html[data-theme-id="cue"].dark {
-  --bg-right-panel: #181917;
-  --status-active: #82adb8;
-  --status-done: #7fb394;
-  --link: #82adb8;
+  --bg-right-panel: #0f1113;
+  --status-active: #7aa2f7;
+  --status-done: #4ade80;
+  --link: #8da6ff;
   --alert-border: #5a3a37;
-  --scrollbar-thumb: #33342f;
-  --scrollbar-thumb-hover: #4a4b45;
+  --scrollbar-thumb: #2e3038;
+  --scrollbar-thumb-hover: #454854;
 
   /* In dark, white is ink and black is shade. */
-  --color-white: #f2efe7;
+  --color-white: #f4f5f8;
   --color-black: var(--bg-sidebar);
 }
 
@@ -223,9 +223,9 @@ html[data-theme-id="cue"] {
   --sidebar-icon-color: var(--sidebar-text-muted);
 
   @variant dark {
-    --sidebar-foreground: rgb(232 228 218 / 95%);
-    --sidebar-muted-foreground: rgb(232 228 218 / 72%);
-    --sidebar-icon-color: rgb(232 228 218 / 66%);
+    --sidebar-foreground: rgb(236 238 242 / 95%);
+    --sidebar-muted-foreground: rgb(236 238 242 / 70%);
+    --sidebar-icon-color: rgb(236 238 242 / 64%);
   }
 }
 
@@ -256,12 +256,12 @@ html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"] [data-app-sidebar]
   border-color: var(--sidebar-divider);
 
   @variant dark {
-    --sidebar-border: rgb(232 228 218 / 8%);
-    --sidebar-row-hover: rgb(232 228 218 / 7%);
+    --sidebar-border: rgb(236 238 242 / 8%);
+    --sidebar-row-hover: rgb(236 238 242 / 7%);
     --sidebar-row-active: var(--sidebar-row-hover);
     --sidebar-row-selected: var(--sidebar-row-hover);
     --sidebar-control-surface: var(--sidebar-row-hover);
-    border-color: rgb(232 228 218 / 3%);
+    border-color: rgb(236 238 242 / 4%);
   }
 }
 
