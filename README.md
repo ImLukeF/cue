@@ -54,7 +54,7 @@ Cue's deploy pipeline is built for solo builders shipping continuously from para
 3. **Single temp worktree, build before push.** Fetches `origin`, merges your thread's commit onto `origin/<default-branch>` locally inside one isolated worktree under `~/.cue/tmp-releases`, copies gitignored `.env` / `.env.local` from your main checkout, links dependencies offline, and runs the build/deploy command first. Real merge conflicts abort immediately with the exact files; if the build fails, `origin/<default-branch>` is never touched.
 4. **Push & refresh (or clean PR handoff).** Only after the build succeeds does Cue push the merged commit to `origin/<default-branch>`, fast-forward your local base branch, and refresh your thread onto the merged tip. If `main` has branch protection enabled, Cue reports the rejection cleanly and points you to open a PR from the thread's branch instead (Cue's built-in Git/PR toolbar handles PR workflows natively).
 5. **App restart & undeployed tracking.** Detects macOS `.app` installs, optionally restarts other apps automatically (and never auto-restarts Cue itself — giving you a one-click **Restart** button instead), and tracks undeployed commits per project.
-6. **Ask any thread to deploy.** Say *"deploy this"* in any chat and the agent invokes Cue's built-in `thread_deploy` tool — running the exact same pipeline in the background and posting status back into the thread.
+6. **Ask any thread to deploy.** Say _"deploy this"_ in any chat and the agent invokes Cue's built-in `thread_deploy` tool — running the exact same pipeline in the background and posting status back into the thread.
 
 ## Mobile app
 
@@ -64,14 +64,14 @@ A dedicated Cue mobile app is planned. In the meantime, Cue stays wire-compatibl
 
 Cue stays close to upstream T3 Code's architecture and periodically merges upstream improvements, while adding an opinionated personal automation layer on top:
 
-| Area | Upstream T3 Code | Cue (this fork) |
-| --- | --- | --- |
-| **Core threads, diffs & providers** | Full multi-agent control plane | Kept in sync with upstream |
-| **Background bots & scheduled automations** | Single-run threads & workflows | Persistent **Bots**, **Tasks**, **Planner**, and trigger-driven background runs |
-| **Local merge & deploy** | Git commit / push / PR | Built-in local merge-to-base, temp-worktree **Deploy**, and undeployed commit tracking |
-| **Voice briefings & hands-free control** | Voice dictation | Optional live voice briefings and spoken thread control |
-| **Workspace & themes** | Standard T3 themes | Custom Cue themes, colour-coded multi-machine activity feed, and side-panel bot tabs |
-| **State directory & identity** | `~/.t3` | Isolated `~/.cue` and `app.cue.desktop` so Cue and T3 Code can live side by side |
+| Area                                        | Upstream T3 Code               | Cue (this fork)                                                                        |
+| ------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
+| **Core threads, diffs & providers**         | Full multi-agent control plane | Kept in sync with upstream                                                             |
+| **Background bots & scheduled automations** | Single-run threads & workflows | Persistent **Bots**, **Tasks**, **Planner**, and trigger-driven background runs        |
+| **Local merge & deploy**                    | Git commit / push / PR         | Built-in local merge-to-base, temp-worktree **Deploy**, and undeployed commit tracking |
+| **Voice briefings & hands-free control**    | Voice dictation                | Optional live voice briefings and spoken thread control                                |
+| **Workspace & themes**                      | Standard T3 themes             | Custom Cue themes, colour-coded multi-machine activity feed, and side-panel bot tabs   |
+| **State directory & identity**              | `~/.t3`                        | Isolated `~/.cue` and `app.cue.desktop` so Cue and T3 Code can live side by side       |
 
 ## Build and run from source
 
@@ -106,7 +106,7 @@ pnpm run dev:desktop
 Optional environment variables:
 
 - `CUE_HOME` — override the state directory (defaults to `~/.cue`)
-- `CUE_VPS_HOST` / `CUE_VPS_DIR` — optionally rebuild and push a matching Linux server binary to a remote SSH host during `./scripts/update-cue.sh`
+- `CUE_VPS_HOSTS` / `CUE_VPS_HOST` / `CUE_VPS_DIR` (or `~/.cue/vps-hosts`, one SSH host per line) — optionally rebuild and install a matching Linux server binary on remote SSH hosts during `./scripts/update-cue.sh`
 
 ## Documentation
 

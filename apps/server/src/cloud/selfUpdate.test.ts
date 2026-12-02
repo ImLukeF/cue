@@ -430,6 +430,90 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       );
     }),
   );
+
+  it.effect(
+    "reports actual local Cue build status instead of assuming a 404 is still building",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const targetVersion = "0.1.13-cue.202612021256";
+        let statusCode = 404;
+        const { selfUpdate, baseDir } = yield* makeHarness({
+          httpClient: HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(null, { status: statusCode })),
+            ),
+          ),
+        });
+        const statusPath = path.join(
+          baseDir,
+          "runtime",
+          ServerSelfUpdate.CUE_SERVER_BUILD_STATUS_FILE,
+        );
+
+        expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
+          `Cue ${targetVersion} is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.`,
+        );
+
+        yield* fs.makeDirectory(path.dirname(statusPath), { recursive: true });
+        yield* fs.writeFileString(
+          statusPath,
+          JSON.stringify({
+            version: targetVersion,
+            status: "building",
+            pid: process.pid,
+            logPath: "/root/.cue/server-build/logs/cue-vps-server.log",
+          }),
+        );
+        expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
+          `Cue ${targetVersion} is still building on this machine. Try again in a few minutes.`,
+        );
+
+        expect(
+          yield* ServerSelfUpdate.cueLocalBuildUnavailableReason({
+            fs,
+            path,
+            baseDir,
+            targetVersion,
+            isProcessAlive: () => false,
+          }),
+        ).toBe(
+          `Cue ${targetVersion} build stopped unexpectedly on this machine (log: /root/.cue/server-build/logs/cue-vps-server.log).`,
+        );
+
+        yield* fs.writeFileString(
+          statusPath,
+          JSON.stringify({
+            version: targetVersion,
+            status: "failed",
+            pid: process.pid,
+            exitCode: 1,
+            logPath: "/root/.cue/server-build/logs/cue-vps-server.log",
+          }),
+        );
+        expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
+          `Cue ${targetVersion} failed to build on this machine (log: /root/.cue/server-build/logs/cue-vps-server.log).`,
+        );
+
+        yield* fs.writeFileString(
+          statusPath,
+          JSON.stringify({
+            version: "0.1.13-cue.202612021305",
+            status: "building",
+            pid: process.pid,
+          }),
+        );
+        expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
+          `Cue ${targetVersion} is not installed on this machine (currently building 0.1.13-cue.202612021305).`,
+        );
+
+        statusCode = 403;
+        expect((yield* selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
+          `Could not prepare t3@${targetVersion} while downloading the t3 release checksums (HTTP 403 from github.com).`,
+        );
+      }),
+  );
 });
 
 it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {

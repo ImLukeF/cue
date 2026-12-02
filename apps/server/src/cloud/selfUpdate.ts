@@ -17,6 +17,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 
@@ -44,6 +45,64 @@ import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { decodeServiceUnit, isExactServiceVersion } from "./serviceProtocol.ts";
+
+export const CUE_SERVER_BUILD_STATUS_FILE = "cue-server-build.json";
+
+const CueServerBuildStatus = Schema.Struct({
+  version: Schema.String,
+  status: Schema.Literals(["building", "failed"]),
+  pid: Schema.optionalKey(Schema.Number),
+  logPath: Schema.optionalKey(Schema.String),
+  exitCode: Schema.optionalKey(Schema.Number),
+});
+
+const decodeCueServerBuildStatus = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CueServerBuildStatus),
+);
+
+function isLocalProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
+  }
+}
+
+export const cueLocalBuildUnavailableReason = Effect.fn(
+  "cloud.server_self_update.cue_local_build_unavailable_reason",
+)(function* (input: {
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly baseDir: string;
+  readonly targetVersion: string;
+  readonly isProcessAlive?: (pid: number) => boolean;
+}) {
+  const statusPath = input.path.join(input.baseDir, "runtime", CUE_SERVER_BUILD_STATUS_FILE);
+  const raw = yield* input.fs.readFileString(statusPath).pipe(Effect.option);
+  const record = Option.flatMap(raw, decodeCueServerBuildStatus);
+  const isAlive = input.isProcessAlive ?? isLocalProcessAlive;
+
+  if (Option.isSome(record)) {
+    const status = record.value;
+    const logSuffix = status.logPath?.trim() ? ` (log: ${status.logPath.trim()})` : "";
+    if (status.version === input.targetVersion) {
+      if (status.status === "building") {
+        if (status.pid !== undefined && isAlive(status.pid)) {
+          return `Cue ${input.targetVersion} is still building on this machine. Try again in a few minutes.`;
+        }
+        return `Cue ${input.targetVersion} build stopped unexpectedly on this machine${logSuffix}.`;
+      }
+      return `Cue ${input.targetVersion} failed to build on this machine${logSuffix}.`;
+    }
+    if (status.status === "building" && status.pid !== undefined && isAlive(status.pid)) {
+      return `Cue ${input.targetVersion} is not installed on this machine (currently building ${status.version}).`;
+    }
+  }
+
+  return `Cue ${input.targetVersion} is a local build that is not installed or building on this machine. Build it here with scripts/cue-vps-server.sh or switch to a published release.`;
+});
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -234,34 +293,43 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
             launcherProtocol,
           }),
       }).pipe(
-        Effect.mapError((error) => {
-          if (error._tag === "PinnedRuntimePreflightBlockedError") {
-            return failWith(error.reason, error);
-          }
-          // Cue builds are not published; this machine builds each one after a deploy.
-          if (/-cue\.\d+$/.test(targetVersion) && error.httpStatus !== undefined) {
-            return failWith(
-              `Cue ${targetVersion} is still building on this machine. Try again in a few minutes.`,
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            if (error._tag === "PinnedRuntimePreflightBlockedError") {
+              return yield* failWith(error.reason, error);
+            }
+            if (mirror !== undefined && isUnpublishedRelease(error)) {
+              return yield* failWith(
+                `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
+                error,
+              );
+            }
+            // Local Cue builds (-cue.<timestamp>) are not published; check whether this host is
+            // actually building targetVersion rather than assuming a 404 means a build is running.
+            if (
+              /-cue\.\d+$/.test(targetVersion) &&
+              (error.httpStatus === 404 || isUnpublishedRelease(error))
+            ) {
+              const reason = yield* cueLocalBuildUnavailableReason({
+                fs,
+                path,
+                baseDir: serverConfig.baseDir,
+                targetVersion,
+              });
+              return yield* failWith(reason, error);
+            }
+            const downloadFailure = [
+              error.httpStatus === undefined ? undefined : `HTTP ${error.httpStatus}`,
+              error.downloadHost === undefined ? undefined : `from ${error.downloadHost}`,
+            ]
+              .filter((part) => part !== undefined)
+              .join(" ");
+            return yield* failWith(
+              `Could not prepare t3@${targetVersion} while ${error.step}${downloadFailure ? ` (${downloadFailure})` : ""}.`,
               error,
             );
-          }
-          if (mirror !== undefined && isUnpublishedRelease(error)) {
-            return failWith(
-              `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
-              error,
-            );
-          }
-          const downloadFailure = [
-            error.httpStatus === undefined ? undefined : `HTTP ${error.httpStatus}`,
-            error.downloadHost === undefined ? undefined : `from ${error.downloadHost}`,
-          ]
-            .filter((part) => part !== undefined)
-            .join(" ");
-          return failWith(
-            `Could not prepare t3@${targetVersion} while ${error.step}${downloadFailure ? ` (${downloadFailure})` : ""}.`,
-            error,
-          );
-        }),
+          }),
+        ),
       );
 
       if (input.stageOnly === true) {

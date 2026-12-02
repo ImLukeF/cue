@@ -125,18 +125,44 @@ fi
 echo "==> Verifying signature..."
 codesign -dv -r- /Applications/Cue.app 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|designated =>" || true
 
-# Optional remote Linux server rebuild: set CUE_VPS_HOST (and optionally CUE_VPS_DIR) to mirror
-# this build onto a linked remote server.
-if [[ -n "${CUE_VPS_HOST:-}" ]]; then
-  VPS_DIR="${CUE_VPS_DIR:-/srv/cue}"
+# Optional remote Linux server rebuilds: configure SSH host aliases via CUE_VPS_HOSTS
+# (space- or comma-separated), CUE_VPS_HOST, or one host per line in ~/.cue/vps-hosts.
+VPS_HOSTS=()
+if [[ -n "${CUE_VPS_HOSTS:-}" ]]; then
+  IFS=', ' read -r -a VPS_HOSTS <<< "$CUE_VPS_HOSTS"
+elif [[ -n "${CUE_VPS_HOST:-}" ]]; then
+  VPS_HOSTS=("$CUE_VPS_HOST")
+else
+  VPS_HOSTS_FILE="${CUE_HOME:-$HOME/.cue}/vps-hosts"
+  if [[ -f "$VPS_HOSTS_FILE" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%%#*}"
+      line="${line#"${line%%[![:space:]]*}"}"
+      line="${line%"${line##*[![:space:]]}"}"
+      [[ -n "$line" ]] && VPS_HOSTS+=("$line")
+    done < "$VPS_HOSTS_FILE"
+  fi
+fi
+
+if [[ "${#VPS_HOSTS[@]}" -gt 0 ]]; then
   COMMIT="$(git rev-parse HEAD)"
-  if git branch -r --contains "$COMMIT" 2>/dev/null | grep -q 'origin/' &&
-    scp -q -o ConnectTimeout=10 scripts/cue-vps-server.sh "${CUE_VPS_HOST}:${VPS_DIR}/cue-vps-server.sh" 2>/dev/null; then
-    ssh -o ConnectTimeout=10 "$CUE_VPS_HOST" "mkdir -p '${VPS_DIR}/logs' && nohup env CUE_VPS_DIR='${VPS_DIR}' bash '${VPS_DIR}/cue-vps-server.sh' '$VERSION' '$COMMIT' \
-      > '${VPS_DIR}/logs/cue-vps-server.log' 2>&1 < /dev/null &" &&
-      echo "==> Building the matching remote server (log: ${CUE_VPS_HOST}:${VPS_DIR}/logs/cue-vps-server.log)."
+  if ! git branch -r --contains "$COMMIT" 2>/dev/null | grep -q 'origin/'; then
+    echo "==> Skipped remote server builds: commit $COMMIT is not pushed to origin."
   else
-    echo "==> Skipped remote server build: commit not pushed or ${CUE_VPS_HOST} unreachable."
+    REMOTE_VPS_DIR="${CUE_VPS_DIR:-}"
+    QUOTED_DIR="$(printf '%q' "$REMOTE_VPS_DIR")"
+    QUOTED_VERSION="$(printf '%q' "$VERSION")"
+    QUOTED_COMMIT="$(printf '%q' "$COMMIT")"
+    for HOST in "${VPS_HOSTS[@]}"; do
+      [[ -z "$HOST" ]] && continue
+      if ssh -o ConnectTimeout=10 -o BatchMode=yes "$HOST" \
+        "bash -c 'set -euo pipefail; VPS_DIR=\"\${1:-\$HOME/.cue/server-build}\"; LOG_PATH=\"\$VPS_DIR/logs/cue-vps-server.log\"; mkdir -p \"\$VPS_DIR/logs\"; cat > \"\$VPS_DIR/cue-vps-server.sh\"; chmod +x \"\$VPS_DIR/cue-vps-server.sh\"; nohup env CUE_VPS_DIR=\"\$VPS_DIR\" CUE_VPS_LOG=\"\$LOG_PATH\" bash \"\$VPS_DIR/cue-vps-server.sh\" \"\$2\" \"\$3\" > \"\$LOG_PATH\" 2>&1 < /dev/null &' _ $QUOTED_DIR $QUOTED_VERSION $QUOTED_COMMIT" \
+        < scripts/cue-vps-server.sh; then
+        echo "==> Building the matching remote server on ${HOST} (log: ${HOST}:${REMOTE_VPS_DIR:-~/.cue/server-build}/logs/cue-vps-server.log)."
+      else
+        echo "==> Skipped remote server build on ${HOST}: SSH failed or host unreachable."
+      fi
+    done
   fi
 fi
 
