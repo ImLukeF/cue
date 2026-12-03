@@ -232,21 +232,26 @@ fi
 echo "==> Verifying signature..."
 codesign -dv -r- /Applications/Cue.app 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|designated =>" || true
 
-# Push the matching beta tag so GitHub Actions builds and publishes Linux server
-# archives (SHA256SUMS + t3-<version>-linux-{x64,arm64}.tar.gz) for remote servers.
+# Stamp (and push when already on origin) the matching beta tag so GitHub Actions builds and
+# publishes Linux server archives (SHA256SUMS + t3-<version>-linux-{x64,arm64}.tar.gz) for remote
+# servers. When run inside ReleaseService before pushing main, ReleaseService pushes this tag
+# immediately after `git push origin main` succeeds.
 if [[ "$DO_RELEASE" -eq 0 && "${CUE_SKIP_RELEASE_TAG:-0}" != "1" && "$VERSION" == *-beta.* ]]; then
   COMMIT="$(git rev-parse HEAD)"
   SERVER_TAG="v$VERSION"
-  if git branch -r --contains "$COMMIT" 2>/dev/null | grep -q 'origin/'; then
-    if git ls-remote --exit-code --tags origin "refs/tags/$SERVER_TAG" >/dev/null 2>&1; then
-      echo "==> Server release tag $SERVER_TAG already exists on origin."
-    elif git tag -f "$SERVER_TAG" "$COMMIT" && git push origin "refs/tags/$SERVER_TAG" >/dev/null 2>&1; then
-      echo "==> Pushed $SERVER_TAG — GitHub Actions is building Linux server archives."
-    else
-      echo "==> Skipped pushing server release tag $SERVER_TAG (offline or push rejected)."
-    fi
+  if git ls-remote --exit-code --tags origin "refs/tags/$SERVER_TAG" >/dev/null 2>&1; then
+    echo "==> Server release tag $SERVER_TAG already exists on origin."
   else
-    echo "==> Skipped server release tag $SERVER_TAG: commit $COMMIT is not pushed to origin."
+    git tag -f "$SERVER_TAG" "$COMMIT" >/dev/null 2>&1 || true
+    if git branch -r --contains "$COMMIT" 2>/dev/null | grep -q 'origin/'; then
+      if git push origin "refs/tags/$SERVER_TAG" >/dev/null 2>&1; then
+        echo "==> Pushed $SERVER_TAG — GitHub Actions is building Linux server archives."
+      else
+        echo "==> Skipped pushing server release tag $SERVER_TAG (offline or push rejected)."
+      fi
+    else
+      echo "==> Stamped local tag $SERVER_TAG on $COMMIT (will push after main lands on origin)."
+    fi
   fi
 fi
 

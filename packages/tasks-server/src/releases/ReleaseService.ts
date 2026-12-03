@@ -1436,6 +1436,33 @@ export const ReleaseServiceLive = Layer.effect(
             yield* Effect.promise(() => fastForwardLocalBranch(cwd, baseBranch!, mergedSha!));
           }
 
+          // Push any local beta server-release tags stamped on HEAD during the build (e.g.
+          // v0.2.0-beta.N from update-cue.sh) now that HEAD is safely on origin/<baseBranch>,
+          // triggering remote Linux server archive builds on GitHub Actions.
+          const headBetaTags = yield* Effect.promise(() =>
+            runCommand("git", ["tag", "--points-at", "HEAD", "v*-beta.*"], tmpDir, 15_000),
+          );
+          if (headBetaTags.ok && headBetaTags.stdout) {
+            for (const tag of headBetaTags.stdout
+              .split("\n")
+              .map((line) => line.trim())
+              .filter((line) => /^v\d+\.\d+\.\d+-beta\.\d+$/.test(line))) {
+              const existsOnOrigin = yield* Effect.promise(() =>
+                runCommand(
+                  "git",
+                  ["ls-remote", "--exit-code", "--tags", "origin", `refs/tags/${tag}`],
+                  tmpDir,
+                  15_000,
+                ),
+              );
+              if (!existsOnOrigin.ok) {
+                yield* Effect.promise(() =>
+                  runCommand("git", ["push", "origin", `refs/tags/${tag}`], tmpDir, 30_000),
+                );
+              }
+            }
+          }
+
           const refreshed = yield* Effect.promise(() =>
             refreshThreadBranch({
               cwd,
