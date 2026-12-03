@@ -16,7 +16,9 @@ import {
   buildSubagentStatusHints,
   CUE_USER_DISPLAY_NAME_STORAGE_KEY,
   describeThreadPlainly,
+  extractActiveProjectionSubagents,
   extractLatestSnippet,
+  extractWorkingActivityDetail,
   formatSidebarGreeting,
   groupLiveThreads,
   inferUserFirstName,
@@ -686,5 +688,128 @@ describe("user display name persistence", () => {
       expect(readSavedUserDisplayName()).toBe("Taylor");
       expect(notifications).toBe(6);
     });
+  });
+});
+
+describe("extractWorkingActivityDetail & extractActiveProjectionSubagents", () => {
+  it("extracts live step detail for top-level working threads from turn items and fallbacks", () => {
+    const runId = RunId.make("run-live");
+    const workingShell = makeShell("thread-working", {
+      latestRunId: runId,
+      activeRunId: runId,
+      activityRunStatus: "running",
+      status: "running",
+      goal: {
+        objective: "Verify sidebar rendering",
+        status: "active",
+      },
+    });
+
+    const withCommand = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("thread-working") },
+        subagents: [],
+        turnItems: [
+          {
+            type: "command_execution",
+            runId,
+            input: "vp test run apps/web/src/components/Sidebar.logic.test.ts\n",
+          },
+        ],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(describeThreadPlainly(workingShell, { projection: withCommand }).activityDetail).toBe(
+      "$ vp test run apps/web/src/components/Sidebar.logic.test.ts",
+    );
+
+    const withFileEdit = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("thread-working") },
+        subagents: [],
+        turnItems: [
+          {
+            type: "file_change",
+            runId,
+            fileName: "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+          },
+        ],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(extractWorkingActivityDetail(workingShell, withFileEdit)).toBe(
+      "Editing SidebarThreadRow.tsx",
+    );
+
+    const withDynamicTool = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("thread-working") },
+        subagents: [],
+        turnItems: [
+          {
+            type: "dynamic_tool",
+            runId,
+            toolName: "mcp_t3-code_preview_snapshot",
+            input: { toolSummary: "Inspect rendered sidebar layout" },
+          },
+        ],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(extractWorkingActivityDetail(workingShell, withDynamicTool)).toBe(
+      "Inspect rendered sidebar layout",
+    );
+
+    // Without a loaded projection, falls back to the shell's active goal objective.
+    expect(extractWorkingActivityDetail(workingShell, null)).toBe("Verify sidebar rendering");
+  });
+
+  it("extracts active projection subagents directly even without a child shell", () => {
+    const now = DateTime.makeUnsafe("2026-12-03T00:05:00.000Z");
+    const parentStructure = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("parent-live") },
+        subagents: [
+          {
+            id: NodeId.make("sub-node-1"),
+            childThreadId: null,
+            title: "Subagent: Codebase Researcher",
+            prompt: "Audit SidebarThreadRow layout",
+            progress: "Reading SidebarThreadRow.tsx",
+            status: "running",
+            startedAt: now,
+            updatedAt: now,
+            result: null,
+          },
+          {
+            id: NodeId.make("sub-node-2"),
+            childThreadId: ThreadId.make("child-done"),
+            title: "Subagent: Linter",
+            prompt: "Run lint",
+            progress: null,
+            status: "completed",
+            startedAt: now,
+            updatedAt: now,
+            result: "Clean",
+          },
+        ],
+        turnItems: [],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(extractActiveProjectionSubagents(parentStructure)).toEqual([
+      {
+        key: `${ENV}:sub:sub-node-1`,
+        id: null,
+        environmentId: ENV,
+        title: "Codebase Researcher",
+        detail: "Reading SidebarThreadRow.tsx",
+        tone: "working",
+      },
+    ]);
   });
 });

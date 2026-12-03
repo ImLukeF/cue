@@ -54,6 +54,7 @@ import {
 import { usePrimaryEnvironmentId } from "../../../../apps/web/src/state/environments.ts";
 import {
   useActiveSubagentParentProjections,
+  useActiveWorkingThreadProjections,
   useProjects,
   useQuietThreadProjection,
   useQuietThreadShells,
@@ -73,6 +74,7 @@ import type { TableSection } from "../planner/data/preferences.ts";
 import {
   buildSubagentStatusHints,
   describeThreadPlainly,
+  extractActiveProjectionSubagents,
   extractLatestSnippet,
   groupLiveThreads,
   inferUserFirstName,
@@ -82,6 +84,7 @@ import {
   readSavedUserDisplayName,
   resolveSidebarGreetingPeriod,
   subscribeUserDisplayName,
+  type InlineSubagentEntry,
   type ThreadPlainState,
   writeSavedUserDisplayName,
 } from "./cueThreadStatus.ts";
@@ -320,6 +323,7 @@ export function CueBrainView(props: CueBrainViewProps) {
     environmentId: props.environmentId,
     threadId: props.threadId,
   });
+  const activeWorkingProjections = useActiveWorkingThreadProjections();
   const activeParentProjections = useActiveSubagentParentProjections();
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
@@ -543,9 +547,22 @@ export function CueBrainView(props: CueBrainViewProps) {
     return map;
   }, [allShells]);
 
+  const projectionByKey = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof currentProjection>>();
+    for (const entry of [
+      currentProjection,
+      ...activeWorkingProjections,
+      ...activeParentProjections,
+    ]) {
+      if (!entry) continue;
+      map.set(`${entry.environmentId}:${entry.projection.thread.id}`, entry);
+    }
+    return map;
+  }, [activeParentProjections, activeWorkingProjections, currentProjection]);
+
   const subagentHints = useMemo(
-    () => buildSubagentStatusHints([currentProjection, ...activeParentProjections]),
-    [activeParentProjections, currentProjection],
+    () => buildSubagentStatusHints(Array.from(projectionByKey.values())),
+    [projectionByKey],
   );
 
   const { liveThreads, subagentThreads } = useMemo(() => {
@@ -568,6 +585,7 @@ export function CueBrainView(props: CueBrainViewProps) {
       const state = describeThreadPlainly(shell, {
         subagentHint: subagentHints.get(key) ?? null,
         parentShell,
+        projection: projectionByKey.get(key) ?? null,
       });
       const updatedMs = Date.parse(shell.updatedAt);
       const recentlyTouched =
@@ -598,26 +616,21 @@ export function CueBrainView(props: CueBrainViewProps) {
       liveThreads: topLevel.slice(0, 20),
       subagentThreads: subagents.slice(0, 24),
     };
-  }, [allShells, nowMs, shellByKey, subagentHints]);
+  }, [allShells, nowMs, projectionByKey, shellByKey, subagentHints]);
 
   const groupedThreads = useMemo(() => groupLiveThreads(liveThreads), [liveThreads]);
 
   const activeSubagentsByParent = useMemo(() => {
-    const map = new Map<
-      string,
-      Array<{
-        readonly id: ThreadId;
-        readonly environmentId: EnvironmentId;
-        readonly title: string;
-        readonly detail: string | null;
-        readonly tone: ThreadPlainState["tone"];
-      }>
-    >();
+    const map = new Map<string, Array<InlineSubagentEntry>>();
+    const seenKeys = new Set<string>();
     for (const item of subagentThreads) {
       if (!item.state.active || !item.shell.lineage.parentThreadId) continue;
       const parentKey = `${item.shell.environmentId}:${item.shell.lineage.parentThreadId}`;
+      const childKey = `${item.shell.environmentId}:${item.shell.id}`;
+      seenKeys.add(childKey);
       const list = map.get(parentKey) ?? [];
       list.push({
+        key: childKey,
         id: item.shell.id,
         environmentId: item.shell.environmentId,
         title: formatSubagentDisplayTitle(item.shell.title),
@@ -626,8 +639,17 @@ export function CueBrainView(props: CueBrainViewProps) {
       });
       map.set(parentKey, list);
     }
+    for (const [parentKey, projection] of projectionByKey) {
+      for (const entry of extractActiveProjectionSubagents(projection)) {
+        if (seenKeys.has(entry.key)) continue;
+        seenKeys.add(entry.key);
+        const list = map.get(parentKey) ?? [];
+        list.push(entry);
+        map.set(parentKey, list);
+      }
+    }
     return map;
-  }, [subagentThreads]);
+  }, [projectionByKey, subagentThreads]);
 
   const workingThreadKeys = useMemo(
     () => new Set(groupedThreads.working.map(({ shell }) => `${shell.environmentId}:${shell.id}`)),
@@ -1632,9 +1654,9 @@ export function CueBrainView(props: CueBrainViewProps) {
                         <div className="mt-1.5 flex flex-col gap-1 border-t border-border/50 pt-1.5 pl-3.5">
                           {activeChildren.map((child) => (
                             <button
-                              key={`inline-sub:${child.environmentId}:${child.id}`}
+                              key={`inline-sub:${child.key}`}
                               type="button"
-                              onClick={() => openThread(child.environmentId, child.id)}
+                              onClick={() => openThread(child.environmentId, child.id ?? shell.id)}
                               className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-accent/55"
                             >
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">

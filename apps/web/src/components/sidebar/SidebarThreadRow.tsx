@@ -648,6 +648,7 @@ type SidebarThreadRowProps = {
   readOpensPullRequestsInRightPanel: () => boolean;
   jumpLabel: string | null;
   environmentLabel: string | null;
+  isLocalEnvironment?: boolean | undefined;
   environmentMachine: EnvironmentMachineKind;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
@@ -1382,6 +1383,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </span>
   ) : null;
 
+  const showRemoteEnvironmentBadge =
+    props.environmentLabel !== null && props.isLocalEnvironment !== true;
+  const cardTitleTrailing = (
+    <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-secondary-label text-xs">
+      {terminalStatusIcon}
+      {releaseBadge}
+      {prBadge}
+      {issueBadge}
+      {diff ? (
+        <span className="shrink-0 font-mono">
+          <span className="text-diff-addition-foreground">+{formatDiffCount(diff.insertions)}</span>{" "}
+          <span className="text-diff-deletion-foreground">−{formatDiffCount(diff.deletions)}</span>
+        </span>
+      ) : null}
+      <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
+        <SidebarProviderStack
+          thread={thread}
+          providerEntryByInstanceId={props.providerEntryByInstanceId}
+        />
+      </span>
+    </span>
+  );
+
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
@@ -1609,8 +1633,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto] [contain-intrinsic-size:auto_78px]",
-        metaLineEmpty && "[contain-intrinsic-size:auto_60px]",
+        "list-none py-0.5 [content-visibility:auto] [contain-intrinsic-size:auto_56px]",
         sortable?.isDragging && "relative z-20",
       )}
     >
@@ -1639,12 +1662,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           />
         }
       >
-        <div
-          className={cn(
-            "relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            metaLineEmpty && "h-auto",
-          )}
-        >
+        <div className="relative z-10 h-auto px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             {draftIndicator}
             {props.project ? (
@@ -1655,13 +1673,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {pinIndicator}
             {props.projectDisplayName ? (
               <span
-                className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
+                className={cn(
+                  "min-w-0 truncate font-normal text-secondary-label text-xs",
+                  !showRemoteEnvironmentBadge && "flex-1",
+                )}
               >
                 {props.projectDisplayName}
               </span>
-            ) : (
+            ) : !showRemoteEnvironmentBadge ? (
               <span className="flex-1" />
-            )}
+            ) : null}
+            {showRemoteEnvironmentBadge ? (
+              <span className="inline-flex min-w-0 max-w-36 shrink items-center gap-1 rounded bg-muted/75 px-1.5 py-0.5 text-3xs leading-none text-secondary-label">
+                <EnvironmentMachineIcon
+                  aria-hidden
+                  kind={props.environmentMachine}
+                  className="size-2.5 shrink-0 text-icon-muted"
+                />
+                <span className="truncate">{props.environmentLabel}</span>
+              </span>
+            ) : null}
+            {showRemoteEnvironmentBadge ? <span className="flex-1" /> : null}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -1815,16 +1847,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          <div className="mt-1 flex min-w-0 items-center gap-1.5">
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
               </span>
             ) : null}
-            {titleLineIcons}
+            {cardTitleTrailing}
           </div>
-          {metaLine}
         </div>
       </ThreadHoverCardTrigger>
     </li>

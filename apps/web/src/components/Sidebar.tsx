@@ -87,6 +87,12 @@ import {
   type ReactNode,
 } from "react";
 import { type AnyRouter, Link, useRouter } from "@tanstack/react-router";
+import {
+  DEFAULT_SIDEBAR_WIDGETS,
+  readSidebarWidgets,
+  subscribeSidebarWidgets,
+} from "@t3tools/tasks-web/sidebarWidgets";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 
 import {
   isAtomCommandInterrupted,
@@ -486,6 +492,8 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  // Suppresses the left Working shelf when the right Cue Monitor HUD is already displaying it.
+  readonly hideWorkingShelf: boolean;
 }) {
   const {
     projectScopeKey,
@@ -500,6 +508,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    hideWorkingShelf,
   } = input;
   const settledEnvironmentIds = useSettledEnvironmentIds();
   const claimedThreadKeys = useClaimedSidebarThreadKeys();
@@ -588,9 +597,11 @@ function useSidebarThreads(input: {
   const visibleSnoozedThreads = snoozedShelfExpanded
     ? snoozedThreads
     : routeThreadOnly(snoozedThreads, shelfRouteThreadKey);
-  const visibleWorkingThreads = workingShelfExpanded
-    ? workingThreads
-    : routeThreadOnly(workingThreads, routeRowThreadKey);
+  const visibleWorkingThreads = hideWorkingShelf
+    ? EMPTY_THREADS
+    : workingShelfExpanded
+      ? workingThreads
+      : routeThreadOnly(workingThreads, routeRowThreadKey);
   const projectFolders =
     folderGroups === null
       ? null
@@ -1425,6 +1436,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const rightMonitorWidgets = useSyncExternalStore(
+    subscribeSidebarWidgets,
+    readSidebarWidgets,
+    () => DEFAULT_SIDEBAR_WIDGETS,
+  );
+  const rightMonitorShowingWorking = useRightPanelStore((state) => {
+    if (!rightMonitorWidgets.working) return false;
+    const activeSurface = selectActiveRightPanelSurface(state.byThreadKey, routeThreadRef);
+    return activeSurface?.kind === "feature" && activeSurface.featureSurfaceId === "tasks";
+  });
+
   const {
     workingShelfEnabled,
     pinnedThreads,
@@ -1480,6 +1502,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    hideWorkingShelf: rightMonitorShowingWorking,
   });
 
   const threadListShown = useSidebarThreadListShown();
@@ -2162,7 +2185,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
-    if (workingThreads.length > 0) {
+    if (workingThreads.length > 0 && !rightMonitorShowingWorking) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
@@ -3687,6 +3710,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
                           environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+                          isLocalEnvironment={thread.environmentId === primaryEnvironmentId}
                           environmentMachine={
                             environmentMachineById.get(thread.environmentId) ?? "server"
                           }
@@ -3864,7 +3888,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              className={cn(
+                                (workingThreads.length === 0 || rightMonitorShowingWorking) &&
+                                  "mt-auto",
+                              )}
                               label={gt("Snoozed", { $context: "sidebar section" })}
                               count={snoozedThreads.length}
                               toggle={{
@@ -3880,7 +3907,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                (workingThreads.length === 0 || rightMonitorShowingWorking) &&
+                                  snoozedThreads.length === 0 &&
+                                  "mt-auto",
                               )}
                               label={gt("Settled", { $context: "sidebar section" })}
                               count={settledCount}
