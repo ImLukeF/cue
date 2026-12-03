@@ -86,7 +86,6 @@ import {
 } from "../../../../apps/web/src/state/use-orchestration-command.ts";
 import { stackedThreadToast, toastManager } from "../../../../apps/web/src/components/ui/toast.tsx";
 import { readTasksWebClient, useTasksWebAccess } from "../environmentApi.ts";
-import { useStoredTableSection } from "../planner/data/preferences.ts";
 import {
   dataUrlToImageFile,
   findMatchingModel,
@@ -512,7 +511,6 @@ function AutoVoiceSession(props: {
   const searchProjectEntries = useAtomQueryRunner(projectEnvironment.searchEntries, {
     reportFailure: false,
   });
-  const [, setTableSection] = useStoredTableSection();
 
   const speechDraftRef = useRef("");
   const waitingReplyModeRef = useRef<"none" | "briefing" | "command">("none");
@@ -2381,16 +2379,18 @@ function AutoVoiceSession(props: {
 
         case "switch_sidebar_tab": {
           const rawTab = readStringParam(call.parameters, "tab", "section")?.toLowerCase();
-          if (rawTab !== "live" && rawTab !== "plan") {
-            return "Specify live or plan.";
+          const isMonitor = rawTab === "live" || rawTab === "monitor" || rawTab === "cue";
+          const isPlan = rawTab === "plan" || rawTab === "tasks" || rawTab === "mine";
+          if (!isMonitor && !isPlan) {
+            return "Specify live/monitor or plan/tasks.";
           }
-          setTableSection(rawTab);
-          if (effectiveTarget) {
-            const ref = scopeThreadRef(effectiveTarget.environmentId, effectiveTarget.threadId);
-            setPanelTaskKey(rightPanelHostRef(ref), undefined);
-            useRightPanelStore.getState().openFeature(ref, "tasks");
+          if (!effectiveTarget) {
+            return "Open a thread first to switch the right panel.";
           }
-          return `Switched sidebar to ${rawTab === "live" ? "Live" : "Plan"}.`;
+          const ref = scopeThreadRef(effectiveTarget.environmentId, effectiveTarget.threadId);
+          setPanelTaskKey(rightPanelHostRef(ref), undefined);
+          useRightPanelStore.getState().openFeature(ref, isMonitor ? "tasks" : "tasks.mine");
+          return isMonitor ? "Opened Cue Monitor." : "Opened My tasks.";
         }
 
         case "change_appearance": {
@@ -2621,7 +2621,6 @@ function AutoVoiceSession(props: {
       routeEnvironmentId,
       routeThreadId,
       searchProjectEntries,
-      setTableSection,
       setThreadInteractionMode,
       setThreadModelSelection,
       setThreadRuntimeMode,

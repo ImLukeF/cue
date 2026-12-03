@@ -92,7 +92,10 @@ export function BotSchedulesSection({
   };
   const openNewAutomation = () => {
     storeAutomationsView(environmentId);
-    windowStoreFor(environmentId, "automations-page").openCreateAutomation();
+    windowStoreFor(environmentId, "automations-page").openCreateAutomation({
+      projectId: bot.projectId,
+      tags: [`bot:${bot.agent.id}`],
+    });
     void navigate({ to: "/tasks", search: { view: "table" } } as never);
   };
   const toggleAutomation = async (automation: TaskAutomationListItem) => {

@@ -223,11 +223,7 @@ export function ServerUpdatesAction({
   const serverConfigs = useServerConfigs();
   const releaseAvailability = useBootServiceReleaseAvailability(
     targets
-      .filter(
-        (target) =>
-          target.selfUpdate === "boot-service" &&
-          serverConfigs.get(target.environmentId)?.managedPolicy?.updates?.mirror === undefined,
-      )
+      .filter((target) => target.selfUpdate === "boot-service")
       .map((target) => target.targetVersion),
   );
   const pending = useRef(false);
@@ -237,7 +233,6 @@ export function ServerUpdatesAction({
       target.selfUpdate !== null &&
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
       (target.selfUpdate !== "boot-service" ||
-        serverConfigs.get(target.environmentId)?.managedPolicy?.updates?.mirror !== undefined ||
         releaseAvailability(target.targetVersion) !== "pending") &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
@@ -337,14 +332,12 @@ export function ServerUpdateAction({
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
-  const hasManagedMirror = useManagedPolicy(environmentId)?.updates?.mirror !== undefined;
   const upToDate = useIsServerStillUpToDate()({ environmentId, targetVersion });
   const bootServiceAvailability = useBootServiceReleaseAvailability(
-    selfUpdate === "boot-service" && !hasManagedMirror && !upToDate ? [targetVersion] : [],
+    selfUpdate === "boot-service" && !upToDate ? [targetVersion] : [],
   );
   const releaseStillBuilding =
     selfUpdate === "boot-service" &&
-    !hasManagedMirror &&
     !upToDate &&
     bootServiceAvailability(targetVersion) === "pending";
   const update = useServerUpdate();

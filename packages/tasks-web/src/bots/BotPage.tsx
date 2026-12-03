@@ -26,6 +26,7 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
+  TrimmedNonEmptyString,
   type ModelSelection,
   type RuntimeMode,
   type ServerProvider,
@@ -597,6 +598,11 @@ function BotForm({
                 onChange={(event) => setName(event.target.value)}
                 onBlur={saveNow}
               />
+              {bot && name.trim() === "" ? (
+                <p className="mt-1 text-center text-xs font-normal text-destructive">
+                  {gt("Name is required to save changes.")}
+                </p>
+              ) : null}
             </div>
           </div>
           <AppearancePicker
@@ -619,6 +625,11 @@ function BotForm({
                 onChange={(event) => setInstructions(event.target.value)}
                 onBlur={saveNow}
               />
+              {bot && instructions.trim() === "" ? (
+                <p className="mt-1 text-xs text-destructive">
+                  {gt("Instructions are required to save changes.")}
+                </p>
+              ) : null}
             </div>
           </SettingsRow>
         </SettingsSection>
@@ -1035,6 +1046,8 @@ function MemorySections({
   const thread = useThreadShell(scopeThreadRef(environmentId, bot.threadId));
   // Null until the first read returns, so the empty line does not flash before it.
   const [entries, setEntries] = useState<ReadonlyArray<BotMemory> | null>(null);
+  const [newFact, setNewFact] = useState("");
+  const [addingFact, setAddingFact] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     let disposed = false;
@@ -1151,8 +1164,49 @@ function MemorySections({
       ))}
       {entries?.length === 0 && !managed ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
-          {gt("No memories yet. Say “Remember: …” in the chat.")}
+          {gt("No memories yet. Add a fact below or say “Remember: …” in the chat.")}
         </p>
+      ) : null}
+      {!managed && canWrite ? (
+        <form
+          className="flex items-start gap-2 border-t border-border/50 px-3 py-2.5 sm:px-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = newFact.trim();
+            if (!trimmed || addingFact) return;
+            setAddingFact(true);
+            void mutate(() =>
+              client.remember({
+                agentId: bot.agent.id,
+                id: TrimmedNonEmptyString.make(`user:${crypto.randomUUID()}`),
+                projectId: bot.projectId,
+                text: TrimmedNonEmptyString.make(trimmed),
+                source: TrimmedNonEmptyString.make("settings"),
+              }),
+            ).then(() => {
+              setNewFact("");
+              setAddingFact(false);
+            });
+          }}
+        >
+          <Input
+            aria-label={gt("Add memory")}
+            placeholder={gt("Add a fact for this bot to remember…")}
+            value={newFact}
+            disabled={addingFact}
+            onChange={(event) => setNewFact(event.target.value)}
+            className="min-w-0 flex-1"
+            size="sm"
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={addingFact || newFact.trim() === ""}
+          >
+            {addingFact ? gt("Saving…") : gt("Add")}
+          </Button>
+        </form>
       ) : null}
       <BotError error={error} className="px-3 py-3 sm:px-4" />
     </SettingsSection>

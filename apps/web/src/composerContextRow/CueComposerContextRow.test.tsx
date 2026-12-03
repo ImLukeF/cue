@@ -125,9 +125,11 @@ vi.mock("../components/BranchToolbarBranchSelector", () => ({
   },
 }));
 
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import type { BranchToolbarHandle } from "../components/BranchToolbar";
+import { allSidebarThreadsClaimKey, claimSidebarThreads } from "../product/sidebarThreadClaims";
 import type { CueComposerContextRowProps } from "./CueComposerContextRow";
 
 const { CueComposerContextRow } = await import("./CueComposerContextRow");
@@ -323,6 +325,42 @@ describe("the row under the composer", () => {
       <CueComposerContextRow {...rowProps({ threadId: botThreadId, envLocked: true })} />,
     );
     expect(container.querySelector("[data-composer-context-row]")).toBeNull();
+  });
+
+  it("treats adopted bot threads claimed in the sidebar as bot chats, without matching wildcard loading claims", async () => {
+    const adoptedThreadId = ThreadId.make("thread-adopted-bot");
+    state.serverThread = {
+      environmentId: ENV,
+      id: adoptedThreadId,
+      projectId: CUE.id,
+      worktreePath: null,
+    };
+
+    const releaseWildcard = claimSidebarThreads("test:loading", [allSidebarThreadsClaimKey(ENV)]);
+    try {
+      await render(
+        <CueComposerContextRow {...rowProps({ threadId: adoptedThreadId, envLocked: true })} />,
+      );
+      expect(container.querySelector("[data-bot-folder]")).toBeNull();
+      expect(visibleText(container.querySelector("[data-context-row-workspace]"))).toBe(
+        "Local checkoutmain",
+      );
+    } finally {
+      releaseWildcard();
+    }
+
+    const releaseClaim = claimSidebarThreads("test:bots", [
+      scopedThreadKey(scopeThreadRef(ENV, adoptedThreadId)),
+    ]);
+    try {
+      await render(
+        <CueComposerContextRow {...rowProps({ threadId: adoptedThreadId, envLocked: true })} />,
+      );
+      expect(container.querySelector("[data-bot-folder]")?.textContent).toBe(CUE.workspaceRoot);
+      expect(container.querySelector('[data-testid="branch-selector"]')).toBeNull();
+    } finally {
+      releaseClaim();
+    }
   });
 });
 

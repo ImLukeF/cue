@@ -102,21 +102,13 @@ export function useUpdateEverything(
   const bootServiceReleaseAvailability = useBootServiceReleaseAvailability(
     channelSwitch === undefined
       ? candidateServers
-          .filter(
-            (server) =>
-              server.selfUpdate === "boot-service" &&
-              !stillUpToDate(server) &&
-              machines.find((machine) => machine.environmentId === server.environmentId)
-                ?.serverConfig?.managedPolicy?.updates?.mirror === undefined,
-          )
+          .filter((server) => server.selfUpdate === "boot-service" && !stillUpToDate(server))
           .map((server) => server.targetVersion)
       : [],
   );
   const releaseStillBuilding = (server: ServerUpdateTarget) =>
     channelSwitch === undefined &&
     server.selfUpdate === "boot-service" &&
-    machines.find((machine) => machine.environmentId === server.environmentId)?.serverConfig
-      ?.managedPolicy?.updates?.mirror === undefined &&
     bootServiceReleaseAvailability(server.targetVersion) === "pending";
   const servers = candidateServers.filter(
     (server) =>

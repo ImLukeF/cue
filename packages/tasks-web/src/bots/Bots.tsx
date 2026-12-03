@@ -497,14 +497,15 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
           open={open}
           onToggle={() => setOpen(!open)}
           action={
-            <SidebarSectionHeaderAction
-              label={gt("New bot")}
-              track="bots.create"
-              disabled={!canWrite}
-              onClick={create}
-            >
-              <PlusIcon />
-            </SidebarSectionHeaderAction>
+            canWrite ? (
+              <SidebarSectionHeaderAction
+                label={gt("New bot")}
+                track="bots.create"
+                onClick={create}
+              >
+                <PlusIcon />
+              </SidebarSectionHeaderAction>
+            ) : undefined
           }
         />
       </div>
