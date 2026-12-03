@@ -71,6 +71,7 @@ vi.mock("../components/ui/tooltip", () => ({
   TooltipPopup: ({ children }: { children: ReactNode }) => (
     <span data-testid="tooltip">{children}</span>
   ),
+  useTooltipScrollTracker: () => null,
 }));
 vi.mock("../components/ProjectFavicon", () => ({
   ProjectFavicon: ({ project }: { project: { title: string } }) => (
@@ -148,9 +149,7 @@ const KV = project("p-kv", "Kv store");
 const RELAY = project("p-relay", "Relay");
 const SCRATCH = project("p-scratch", "No project", "/scratch");
 
-function rowProps(
-  overrides: Partial<CueComposerContextRowProps> = {},
-): CueComposerContextRowProps {
+function rowProps(overrides: Partial<CueComposerContextRowProps> = {}): CueComposerContextRowProps {
   return {
     environmentId: ENV,
     threadId: THREAD,
@@ -299,6 +298,31 @@ describe("the row under the composer", () => {
     expect(container.querySelector('[data-testid="favicon"]')).toBeNull();
     expect(byLabel("Toggle right panel")).toBeNull();
     expect(byLabel("Toggle thread details panel")).toBeNull();
+  });
+
+  it("shows the bot's own folder instead of Local checkout and branch in bot chats", async () => {
+    const botThreadId = ThreadId.make("bot-chat:grok");
+    state.serverThread = {
+      environmentId: ENV,
+      id: botThreadId,
+      projectId: CUE.id,
+      worktreePath: null,
+    };
+    await render(
+      <CueComposerContextRow {...rowProps({ threadId: botThreadId, envLocked: true })} />,
+    );
+    expect(container.querySelector("[data-bot-folder]")?.textContent).toBe(CUE.workspaceRoot);
+    expect(visibleText(container.querySelector("[data-context-row-workspace]"))).not.toContain(
+      "Local checkout",
+    );
+    expect(container.querySelector('[data-testid="branch-selector"]')).toBeNull();
+
+    // Scratch bot chats show nothing under the composer instead of confusing checkout chrome.
+    state.serverThread = { ...state.serverThread, projectId: SCRATCH.id };
+    await render(
+      <CueComposerContextRow {...rowProps({ threadId: botThreadId, envLocked: true })} />,
+    );
+    expect(container.querySelector("[data-composer-context-row]")).toBeNull();
   });
 });
 

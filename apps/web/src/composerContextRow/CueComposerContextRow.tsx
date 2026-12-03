@@ -1,6 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { FolderIcon } from "lucide-react";
 import { type Ref, memo, useImperativeHandle, useRef } from "react";
 
 import type { BranchToolbarHandle } from "../components/BranchToolbar";
@@ -18,10 +19,21 @@ import {
 import { BranchToolbarEnvironmentSelector } from "../components/BranchToolbarEnvironmentSelector";
 import { BranchToolbarEnvModeSelector } from "../components/BranchToolbarEnvModeSelector";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { useIsCompactComposerChat } from "../composerFooter/compactComposer";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useProject, useThreadShell, useThreadShellsForProjectRefs } from "../state/entities";
 import { hasContextRowControls, resolveContextRowControls } from "./contextRowControls";
 import { CONTEXT_ROW_QUIET_CONTROLS_CLASS, CONTEXT_ROW_SEPARATOR_CLASS } from "./contextRowStyles";
+
+function formatBotFolderLabel(workspaceRoot: string): string {
+  const trimmed = workspaceRoot.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return "";
+  const homeMatch = /^\/(?:Users|home)\/[^/]+(\/.*)?$/u.exec(trimmed);
+  if (homeMatch) {
+    return `~${homeMatch[1] ?? ""}`;
+  }
+  return trimmed;
+}
 
 export interface CueComposerContextRowProps {
   ref?: Ref<BranchToolbarHandle>;
@@ -123,14 +135,21 @@ export const CueComposerContextRow = memo(function CueComposerContextRow({
     });
   };
 
+  const isBotChatFromHeader = useIsCompactComposerChat(environmentId, threadId);
+  const isBotChat =
+    isBotChatFromHeader || threadId.startsWith("bot-chat:") || threadId.startsWith("bot-chat-");
   const isScratch =
     activeProject !== null &&
     isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId));
+  const botFolderLabel =
+    isBotChat && !isScratch && activeProject?.workspaceRoot
+      ? formatBotFolderLabel(activeProject.workspaceRoot)
+      : "";
   const showEnvironmentPicker = Boolean(
     availableEnvironments && availableEnvironments.length > 1 && onEnvironmentChange,
   );
   const controls = resolveContextRowControls({
-    isGitRepo,
+    isGitRepo: isBotChat ? false : isGitRepo,
     isScratch,
     showEnvironmentIndicator: shouldShowEnvironmentIndicator({
       activeEnvironment:
@@ -140,6 +159,7 @@ export const CueComposerContextRow = memo(function CueComposerContextRow({
   });
   const showEnvironmentIndicator = controls.environment;
   const showGitControls = controls.git;
+  const showBotFolder = isBotChat && botFolderLabel.length > 0;
 
   useImperativeHandle(
     ref,
@@ -163,7 +183,7 @@ export const CueComposerContextRow = memo(function CueComposerContextRow({
   if (
     (serverThread === null && draftThread === null) ||
     !activeProject ||
-    !hasContextRowControls(controls)
+    (!hasContextRowControls(controls) && !showBotFolder)
   ) {
     return null;
   }
@@ -186,8 +206,17 @@ export const CueComposerContextRow = memo(function CueComposerContextRow({
                 availableEnvironments={availableEnvironments}
                 {...(showEnvironmentPicker && onEnvironmentChange ? { onEnvironmentChange } : {})}
               />
-              {showGitControls ? <ContextRowSeparator /> : null}
+              {showGitControls || showBotFolder ? <ContextRowSeparator /> : null}
             </>
+          ) : null}
+          {showBotFolder ? (
+            <span
+              className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground/85 text-xs"
+              data-bot-folder=""
+            >
+              <FolderIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-75" />
+              <span className="truncate font-mono">{botFolderLabel}</span>
+            </span>
           ) : null}
           {showGitControls ? (
             <>
