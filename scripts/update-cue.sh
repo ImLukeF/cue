@@ -7,8 +7,9 @@ set -euo pipefail
 # Usage:
 #   ./scripts/update-cue.sh                           # sync latest T3 stable + rebuild /Applications/Cue.app
 #   ./scripts/update-cue.sh --no-sync                 # rebuild /Applications/Cue.app as <base>-beta.<N>
-#   ./scripts/update-cue.sh --no-sync --release       # build DMG/ZIP + latest-mac.yml and publish stable GitHub Release
-#   ./scripts/update-cue.sh --no-sync --release --version 0.2.0  # publish explicit SemVer release
+#   ./scripts/update-cue.sh --no-sync --release       # build signed + notarized DMG/ZIP + latest-mac.yml and publish GitHub Release
+#   ./scripts/update-cue.sh --no-sync --release --version 0.2.0  # publish explicit clean SemVer release
+#   ./scripts/update-cue.sh --no-sync --release --version 0.2.0 --no-publish  # build + notarize locally without creating a GitHub Release
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
@@ -16,11 +17,15 @@ export PATH="$REPO_DIR/node_modules/.bin:/opt/homebrew/bin:$HOME/.cargo/bin:$PAT
 
 DO_SYNC=1
 DO_RELEASE=0
+DO_PUBLISH=1
+ALLOW_UNSIGNED=0
 EXPLICIT_VERSION=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-sync) DO_SYNC=0; shift ;;
     --release) DO_RELEASE=1; shift ;;
+    --no-publish) DO_PUBLISH=0; shift ;;
+    --unsigned) ALLOW_UNSIGNED=1; shift ;;
     --version)
       if [[ $# -lt 2 || -z "$2" ]]; then
         echo "--version requires a SemVer argument (e.g. 0.1.14 or 0.1.14-beta.1)." >&2
@@ -75,28 +80,132 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
   fi
   echo "==> Building Cue release v$VERSION (tag: $RELEASE_TAG)..."
   rm -rf release
+  RELEASE_BUILD_FLAGS=()
+  if [[ "$ALLOW_UNSIGNED" -eq 0 ]]; then
+    if [[ -z "${APPLE_API_KEY:-}" || -z "${APPLE_API_KEY_ID:-}" || -z "${APPLE_API_ISSUER:-}" ]]; then
+      ASC_ENV="${CUE_ASC_ENV:-$HOME/.appstoreconnect/asc.env}"
+      if [[ -f "$ASC_ENV" ]]; then
+        # shellcheck disable=SC1090
+        source "$ASC_ENV"
+        export APPLE_API_KEY_ID="${APPLE_API_KEY_ID:-${ASC_KEY_ID:-}}"
+        export APPLE_API_ISSUER="${APPLE_API_ISSUER:-${ASC_ISSUER_ID:-}}"
+        export APPLE_API_KEY="${APPLE_API_KEY:-$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8}"
+      fi
+    fi
+    if [[ -z "${APPLE_API_KEY:-}" || ! -f "${APPLE_API_KEY:-}" || -z "${APPLE_API_KEY_ID:-}" || -z "${APPLE_API_ISSUER:-}" ]]; then
+      echo "Missing Apple notarization credentials (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER or ~/.appstoreconnect/asc.env). Pass --unsigned to build an unnotarized release." >&2
+      exit 1
+    fi
+    if [[ -z "${CSC_NAME:-}" ]]; then
+      CSC_NAME="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application: /{sub(/^Developer ID Application: /, "", $2); print $2; exit}')"
+    fi
+    CSC_NAME="${CSC_NAME#Developer ID Application: }"
+    export CSC_NAME
+    if [[ -z "${CSC_NAME:-}" ]]; then
+      echo "No 'Developer ID Application' signing identity found in the login keychain. Set CSC_NAME or pass --unsigned." >&2
+      exit 1
+    fi
+    echo "==> Signing & notarizing with Developer ID: $CSC_NAME"
+    RELEASE_BUILD_FLAGS+=(--signed)
+  else
+    echo "==> Warning: building --unsigned release (not notarized)."
+  fi
+
   T3CODE_DESKTOP_UPDATE_REPOSITORY="$UPDATE_REPO" \
-    node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --build-version "$VERSION" --verbose
+    node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --build-version "$VERSION" "${RELEASE_BUILD_FLAGS[@]}" --verbose
   if [[ -d release/mac-arm64/Cue.app ]]; then
     rm -rf /Applications/Cue.app
     ditto release/mac-arm64/Cue.app /Applications/Cue.app
     xattr -cr /Applications/Cue.app
     rm -rf release/mac-arm64/Cue.app
+  else
+    for dmg in release/*.dmg; do
+      [[ -f "$dmg" ]] || continue
+      MOUNT_DIR="$(mktemp -d /tmp/cue-release-install.XXXXXX)"
+      hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT_DIR" "$dmg" >/dev/null
+      if [[ -d "$MOUNT_DIR/Cue.app" ]]; then
+        rm -rf /Applications/Cue.app
+        ditto "$MOUNT_DIR/Cue.app" /Applications/Cue.app
+        xattr -cr /Applications/Cue.app
+      fi
+      hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || true
+      rmdir "$MOUNT_DIR" 2>/dev/null || true
+      break
+    done
   fi
   if [[ ! -f release/latest-mac.yml ]]; then
     echo "Expected release/latest-mac.yml for auto-updater metadata, but it was not generated." >&2
     exit 1
   fi
-  echo "==> Publishing GitHub Release $RELEASE_TAG to $UPDATE_REPO..."
-  ASSETS=()
-  for f in release/*.dmg release/*.zip release/latest-mac.yml release/*.blockmap; do
-    [[ -f "$f" ]] && ASSETS+=("$f")
-  done
-  gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
-    --repo "$UPDATE_REPO" \
-    --title "Cue v$VERSION" \
-    --notes "Cue v$VERSION." \
-    "${RELEASE_FLAGS[@]}"
+  if [[ "$ALLOW_UNSIGNED" -eq 0 ]]; then
+    for dmg in release/*.dmg; do
+      [[ -f "$dmg" ]] || continue
+      echo "==> Signing, notarizing, and stapling $dmg..."
+      codesign --force --sign "Developer ID Application: $CSC_NAME" --timestamp "$dmg"
+      notary_result="$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json)"
+      if [[ ! "$notary_result" =~ \"status\"[[:space:]]*:[[:space:]]*\"Accepted\" ]]; then
+        echo "Apple notarization failed for $dmg: $notary_result" >&2
+        exit 1
+      fi
+      xcrun stapler staple "$dmg"
+      spctl -a -t open --context context:primary-signature -vv "$dmg"
+      # Remove stale blockmap and refresh sha512/size in latest-mac.yml after stapling mutates DMG bytes.
+      rm -f "${dmg}.blockmap"
+      node -e '
+        const crypto = require("node:crypto");
+        const fs = require("node:fs");
+        const path = require("node:path");
+        const dmgPath = process.argv[1];
+        const ymlPath = "release/latest-mac.yml";
+        const name = path.basename(dmgPath);
+        const buf = fs.readFileSync(dmgPath);
+        const sha512 = crypto.createHash("sha512").update(buf).digest("base64");
+        const size = buf.length;
+        const lines = fs.readFileSync(ymlPath, "utf8").split("\n");
+        let inEntry = false;
+        const updated = [];
+        for (const line of lines) {
+          if (line.trim() === `- url: ${name}`) {
+            inEntry = true;
+            updated.push(line);
+            continue;
+          }
+          if (
+            inEntry &&
+            (line.startsWith("  - url:") || (!line.startsWith(" ") && line.trim().length > 0))
+          ) {
+            inEntry = false;
+          }
+          if (inEntry && line.startsWith("    blockMapSize:")) continue;
+          if (inEntry && line.startsWith("    sha512:")) {
+            updated.push(`    sha512: ${sha512}`);
+            continue;
+          }
+          if (inEntry && line.startsWith("    size:")) {
+            updated.push(`    size: ${size}`);
+            continue;
+          }
+          updated.push(line);
+        }
+        fs.writeFileSync(ymlPath, updated.join("\n"));
+      ' "$dmg"
+    done
+  fi
+  if [[ "$DO_PUBLISH" -eq 1 ]]; then
+    echo "==> Publishing GitHub Release $RELEASE_TAG to $UPDATE_REPO..."
+    ASSETS=()
+    for f in release/*.dmg release/*.zip release/latest-mac.yml release/*.blockmap; do
+      [[ -f "$f" ]] && ASSETS+=("$f")
+    done
+    gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+      --repo "$UPDATE_REPO" \
+      --target "$(git rev-parse HEAD)" \
+      --title "Cue v$VERSION" \
+      --notes "Cue v$VERSION." \
+      "${RELEASE_FLAGS[@]}"
+  else
+    echo "==> Skipping GitHub Release (--no-publish). Signed artifacts are in $REPO_DIR/release/."
+  fi
 else
   # Beta builds count first-parent commits since the last Cue release tag (or fork base),
   # staying monotonic across upstream merges and graduating cleanly to <base> on --release.

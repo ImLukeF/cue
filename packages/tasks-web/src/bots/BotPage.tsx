@@ -112,6 +112,7 @@ import type { TasksWebProject } from "../ui/shared.ts";
 import { pickerProjectFor, pickerProjects, taskProjectsOf } from "../ui/taskProjects.ts";
 import { useSidebarProjectSnapshots } from "../ui/useWorkspaceData.ts";
 import { WorkspaceViewLayout } from "../ui/WorkspaceViewLayout.tsx";
+import { BotSchedulesSection } from "./BotSchedulesSection.tsx";
 import { useAutosave } from "./botAutosave.ts";
 import {
   botsChanged,
@@ -740,6 +741,7 @@ function BotForm({
 
         {bot ? (
           <>
+            <BotSchedulesSection bot={bot} environmentId={environmentId} />
             <MemorySections
               bot={bot}
               environmentId={environmentId}

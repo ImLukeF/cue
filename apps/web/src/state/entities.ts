@@ -285,6 +285,45 @@ export function useActiveSubagentParentProjections(): ReadonlyArray<EnvironmentT
   return useAtomValue(activeSubagentParentProjectionsAtom);
 }
 
+let previousActiveWorkingThreadProjections: ReadonlyArray<EnvironmentThreadStructure> =
+  EMPTY_THREAD_STRUCTURES;
+// Active running threads are already kept alive by runningThreadKeepAliveAtom; reading their
+// quiet projections gives the live monitor current tool/step labels and native subagents without
+// subscribing to streamed text deltas.
+const activeWorkingThreadProjectionsAtom = Atom.make((get) => {
+  const shells = get(environmentThreadShells.quietThreadShellsAtom);
+  const next: EnvironmentThreadStructure[] = [];
+  for (const shell of shells) {
+    if (shell.archivedAt !== null) continue;
+    const isSubagent =
+      shell.lineage.relationshipToParent === "subagent" || shell.delegatedFrom !== null;
+    if (isSubagent) continue;
+    const status = shell.source.activityRunStatus ?? shell.runtime?.status ?? shell.source.status;
+    if (
+      !isActiveThreadStatus(status) &&
+      !backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks)
+    ) {
+      continue;
+    }
+    const detail = get(
+      environmentThreadDetails.quietThreadAtom({
+        environmentId: shell.environmentId,
+        threadId: shell.id,
+      }),
+    );
+    if (detail !== null) next.push(detail);
+  }
+  if (arrayElementsEqual(previousActiveWorkingThreadProjections, next)) {
+    return previousActiveWorkingThreadProjections;
+  }
+  previousActiveWorkingThreadProjections = next;
+  return next;
+}).pipe(Atom.withLabel("web-active-working-thread-projections"));
+
+export function useActiveWorkingThreadProjections(): ReadonlyArray<EnvironmentThreadStructure> {
+  return useAtomValue(activeWorkingThreadProjectionsAtom);
+}
+
 /** The detail's live visit mark, which the thread structure leaves out. */
 export function useThreadLastVisitedAt(ref: ScopedThreadRef | null): DateTime.Utc | null {
   return useAtomValue(

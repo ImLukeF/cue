@@ -14,14 +14,22 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildSubagentStatusHints,
+  CUE_USER_DISPLAY_NAME_STORAGE_KEY,
   describeThreadPlainly,
+  extractActiveProjectionSubagents,
   extractLatestSnippet,
+  extractWorkingActivityDetail,
   formatSidebarGreeting,
   groupLiveThreads,
   inferUserFirstName,
   isReadyToShipThread,
   isSubagentThread,
+  readSavedUserDisplayName,
+  resolveSidebarGreetingPeriod,
+  sanitizeUserDisplayName,
+  subscribeUserDisplayName,
   summarizeLiveThreadsStatus,
+  writeSavedUserDisplayName,
 } from "./cueThreadStatus.ts";
 
 const ENV = EnvironmentId.make("env-1");
@@ -536,6 +544,10 @@ describe("buildSubagentStatusHints & summarizeLiveThreadsStatus", () => {
   it("formats compact greetings, infers user first name, and detects ready-to-ship & plan-ready threads", () => {
     expect(inferUserFirstName(["/Users/luke/Development/cue"])).toBe("Luke");
     expect(inferUserFirstName(["/home/ubuntu/app", "/Users/root/test"])).toBeNull();
+    expect(resolveSidebarGreetingPeriod(9, false)).toBe("morning");
+    expect(resolveSidebarGreetingPeriod(14, false)).toBe("afternoon");
+    expect(resolveSidebarGreetingPeriod(20, false)).toBe("evening");
+    expect(resolveSidebarGreetingPeriod(14, true)).toBe("welcome_back");
     expect(formatSidebarGreeting(9, "Luke", false)).toBe("Morning, Luke.");
     expect(formatSidebarGreeting(14, "Luke", false)).toBe("Afternoon, Luke.");
     expect(formatSidebarGreeting(20, "Luke", false)).toBe("Evening, Luke.");
@@ -572,5 +584,232 @@ describe("buildSubagentStatusHints & summarizeLiveThreadsStatus", () => {
       false,
     );
     expect(extractLatestSnippet(branchDone)).toBe("Finished updating the sidebar layout.");
+  });
+});
+
+function withMockBrowserWindow(
+  run: (ctx: { readonly storage: Map<string, string>; readonly target: EventTarget }) => void,
+): void {
+  const storage = new Map<string, string>();
+  const target = new EventTarget();
+  const mockWindow = {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+    },
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+  };
+
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    value: mockWindow,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    run({ storage, target });
+  } finally {
+    if (previous) {
+      Object.defineProperty(globalThis, "window", previous);
+    } else {
+      Reflect.deleteProperty(globalThis, "window");
+    }
+  }
+}
+
+describe("user display name persistence", () => {
+  it("sanitizes display names by trimming, collapsing whitespace, and capping length at 32 chars", () => {
+    expect(sanitizeUserDisplayName("")).toBeNull();
+    expect(sanitizeUserDisplayName("   \t\n  ")).toBeNull();
+    expect(sanitizeUserDisplayName("  Alex  ")).toBe("Alex");
+    expect(sanitizeUserDisplayName("  Mary\t\n  Jane   Watson ")).toBe("Mary Jane Watson");
+    expect(sanitizeUserDisplayName("a".repeat(40))).toBe("a".repeat(32));
+    expect(sanitizeUserDisplayName(`${"a".repeat(31)} bcdef`)).toBe("a".repeat(31));
+  });
+
+  it("reads, writes, clears, and notifies subscribers for saved display names", () => {
+    expect(readSavedUserDisplayName()).toBeNull();
+
+    withMockBrowserWindow(({ storage, target }) => {
+      let notifications = 0;
+      const unsubscribe = subscribeUserDisplayName(() => {
+        notifications += 1;
+      });
+
+      expect(readSavedUserDisplayName()).toBeNull();
+
+      writeSavedUserDisplayName("  Alex   Rivera ");
+      expect(storage.get(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe("Alex Rivera");
+      expect(readSavedUserDisplayName()).toBe("Alex Rivera");
+      expect(notifications).toBe(1);
+
+      // Clearing to blank persists "" so callers can opt out of an OS-inferred fallback.
+      writeSavedUserDisplayName("   ");
+      expect(storage.get(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe("");
+      expect(readSavedUserDisplayName()).toBe("");
+      expect(notifications).toBe(2);
+
+      writeSavedUserDisplayName("");
+      expect(storage.get(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe("");
+      expect(readSavedUserDisplayName()).toBe("");
+      expect(notifications).toBe(3);
+
+      writeSavedUserDisplayName("Sam");
+      expect(readSavedUserDisplayName()).toBe("Sam");
+      expect(notifications).toBe(4);
+
+      // Passing null removes the key and restores the unset (fallback) state.
+      writeSavedUserDisplayName(null);
+      expect(storage.has(CUE_USER_DISPLAY_NAME_STORAGE_KEY)).toBe(false);
+      expect(readSavedUserDisplayName()).toBeNull();
+      expect(notifications).toBe(5);
+
+      const relevantStorageEvent = Object.assign(new Event("storage"), {
+        key: CUE_USER_DISPLAY_NAME_STORAGE_KEY,
+      });
+      target.dispatchEvent(relevantStorageEvent);
+      expect(notifications).toBe(6);
+
+      const unrelatedStorageEvent = Object.assign(new Event("storage"), {
+        key: "other:key",
+      });
+      target.dispatchEvent(unrelatedStorageEvent);
+      expect(notifications).toBe(6);
+
+      unsubscribe();
+      writeSavedUserDisplayName("Taylor");
+      expect(readSavedUserDisplayName()).toBe("Taylor");
+      expect(notifications).toBe(6);
+    });
+  });
+});
+
+describe("extractWorkingActivityDetail & extractActiveProjectionSubagents", () => {
+  it("extracts live step detail for top-level working threads from turn items and fallbacks", () => {
+    const runId = RunId.make("run-live");
+    const workingShell = makeShell("thread-working", {
+      latestRunId: runId,
+      activeRunId: runId,
+      activityRunStatus: "running",
+      status: "running",
+      goal: {
+        objective: "Verify sidebar rendering",
+        status: "active",
+      },
+    });
+
+    const withCommand = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("thread-working") },
+        subagents: [],
+        turnItems: [
+          {
+            type: "command_execution",
+            runId,
+            input: "vp test run apps/web/src/components/Sidebar.logic.test.ts\n",
+          },
+        ],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(describeThreadPlainly(workingShell, { projection: withCommand }).activityDetail).toBe(
+      "$ vp test run apps/web/src/components/Sidebar.logic.test.ts",
+    );
+
+    const withFileEdit = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("thread-working") },
+        subagents: [],
+        turnItems: [
+          {
+            type: "file_change",
+            runId,
+            fileName: "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+          },
+        ],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(extractWorkingActivityDetail(workingShell, withFileEdit)).toBe(
+      "Editing SidebarThreadRow.tsx",
+    );
+
+    const withDynamicTool = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("thread-working") },
+        subagents: [],
+        turnItems: [
+          {
+            type: "dynamic_tool",
+            runId,
+            toolName: "mcp_t3-code_preview_snapshot",
+            input: { toolSummary: "Inspect rendered sidebar layout" },
+          },
+        ],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(extractWorkingActivityDetail(workingShell, withDynamicTool)).toBe(
+      "Inspect rendered sidebar layout",
+    );
+
+    // Without a loaded projection, falls back to the shell's active goal objective.
+    expect(extractWorkingActivityDetail(workingShell, null)).toBe("Verify sidebar rendering");
+  });
+
+  it("extracts active projection subagents directly even without a child shell", () => {
+    const now = DateTime.makeUnsafe("2026-12-03T00:05:00.000Z");
+    const parentStructure = {
+      environmentId: ENV,
+      projection: {
+        thread: { id: ThreadId.make("parent-live") },
+        subagents: [
+          {
+            id: NodeId.make("sub-node-1"),
+            childThreadId: null,
+            title: "Subagent: Codebase Researcher",
+            prompt: "Audit SidebarThreadRow layout",
+            progress: "Reading SidebarThreadRow.tsx",
+            status: "running",
+            startedAt: now,
+            updatedAt: now,
+            result: null,
+          },
+          {
+            id: NodeId.make("sub-node-2"),
+            childThreadId: ThreadId.make("child-done"),
+            title: "Subagent: Linter",
+            prompt: "Run lint",
+            progress: null,
+            status: "completed",
+            startedAt: now,
+            updatedAt: now,
+            result: "Clean",
+          },
+        ],
+        turnItems: [],
+      },
+    } as unknown as EnvironmentThreadStructure;
+
+    expect(extractActiveProjectionSubagents(parentStructure)).toEqual([
+      {
+        key: `${ENV}:sub:sub-node-1`,
+        id: null,
+        environmentId: ENV,
+        title: "Codebase Researcher",
+        detail: "Reading SidebarThreadRow.tsx",
+        tone: "working",
+      },
+    ]);
   });
 });

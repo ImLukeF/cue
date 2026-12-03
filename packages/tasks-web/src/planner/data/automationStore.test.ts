@@ -244,4 +244,46 @@ describe("automation store", () => {
     again();
     await until(() => !h.live);
   });
+
+  test("a refresh returning unchanged automations does not emit a new snapshot or notify subscribers", async () => {
+    const h = harness([automation("a", "0000000100000000"), automation("b", "0000000200000000")]);
+    const release = h.store.retain();
+    await until(() => h.store.getSnapshot().status === "ready");
+
+    const before = h.store.getSnapshot();
+    let notifications = 0;
+    const unsubscribe = h.store.subscribe(() => {
+      notifications += 1;
+    });
+
+    const refresh = deferred<{ automations: TaskAutomationListItem[] }>();
+    h.handlers.search = () => refresh.promise;
+    h.emit({ listChanged: true });
+    await until(() => h.count("search") === 2);
+
+    // Return fresh objects with identical fields, as the wire does when nothing changed.
+    refresh.resolve({
+      automations: [automation("a", "0000000100000000"), automation("b", "0000000200000000")],
+    });
+    await refresh.promise;
+    await Promise.resolve();
+
+    NodeAssert.equal(notifications, 0);
+    NodeAssert.equal(h.store.getSnapshot(), before);
+
+    // A refresh with a real change still notifies subscribers and replaces the snapshot.
+    h.handlers.search = async () => ({
+      automations: [
+        automation("a", "0000000100000000"),
+        automation("b", "0000000200000000", { taskCount: 1 }),
+      ],
+    });
+    h.emit({ listChanged: true });
+    await until(() => notifications === 1);
+    NodeAssert.notEqual(h.store.getSnapshot(), before);
+    NodeAssert.equal(h.store.getSnapshot().automations[1]?.taskCount, 1);
+
+    unsubscribe();
+    release();
+  });
 });

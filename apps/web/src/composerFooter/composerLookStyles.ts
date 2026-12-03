@@ -73,14 +73,12 @@ export const COMPOSER_EDITOR_CLASS = "min-h-[calc(2lh+--spacing(2))]";
 export const COMPOSER_PLACEHOLDER_CLASS = "truncate text-muted-foreground/35";
 
 /**
- * V1's composer card: opaque, a border in light and an inset highlight in
- * dark. Its corners (25px at the default interface size) are the footer's
- * inset, the light border and the 32px button's radius, and half the compact
- * row's height, so that row is a pill and the footer's buttons sit in the same
- * spot in both forms. Rem-based, so it follows the interface font size.
+ * Cue's composer card: frosted by `--glass-opacity` / `--glass-blur` (solid at
+ * 100% where blur is 0px), bordered in light and inset-highlighted in dark.
+ * Its `1.5rem+1px` radius aligns with the footer's concentric button inset.
  */
 export const COMPOSER_CARD_CLASS =
-  "rounded-[calc(1.5rem+1px)] bg-(--composer-surface) shadow-(--composer-shadow) not-dark:border not-dark:border-border";
+  "rounded-[calc(1.5rem+1px)] bg-[color-mix(in_srgb,var(--composer-surface)_var(--glass-opacity,100%),transparent)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) in-data-[glass-solid=true]:backdrop-filter-none not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:bg-(--composer-surface) shadow-(--composer-shadow) not-dark:border not-dark:border-border";
 
 /**
  * On upstream's composer shell: its translucent glass backdrop and the host's
@@ -89,7 +87,7 @@ export const COMPOSER_CARD_CLASS =
  * main surface, a pixel outside the card; the card's own edge stays the only one.
  */
 export const COMPOSER_SHELL_CLASS =
-  "before:hidden [&_[data-slot=composer-host]]:shadow-none [&_[data-slot=composer-host]]:after:hidden [&_[data-chat-composer-main-surface]]:rounded-[calc(1.5rem+1px)] [&_[data-chat-composer-main-surface]]:bg-transparent! [&_[data-chat-composer-main-surface]]:shadow-none! [&_[data-chat-composer-main-surface]]:backdrop-filter-none! [&_[data-chat-composer-main-surface]]:after:hidden!";
+  "before:hidden [&_[data-slot=composer-host]]:shadow-none [&_[data-slot=composer-host]]:before:hidden [&_[data-slot=composer-host]]:after:hidden [&_[data-chat-composer-main-surface]]:rounded-[calc(1.5rem+1px)] [&_[data-chat-composer-main-surface]]:bg-transparent! [&_[data-chat-composer-main-surface]]:shadow-none! [&_[data-chat-composer-main-surface]]:backdrop-filter-none! [&_[data-chat-composer-main-surface]]:after:hidden!";
 
 /** V1's send button; `canSend` is whether a click would act. */
 export function composerSendButtonClass(canSend: boolean): string {
@@ -130,7 +128,5 @@ export const COMPOSER_BOTTOM_SPACE_CLASS =
 
 /** V1's send button for upstream's send, steer and queue states; null keeps upstream's. */
 export function composerSendButtonSurfaceClass(canSend: boolean): string | null {
-  return productSurface("composerFooter") === "cue"
-    ? composerSendButtonClass(canSend)
-    : null;
+  return productSurface("composerFooter") === "cue" ? composerSendButtonClass(canSend) : null;
 }

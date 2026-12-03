@@ -1,0 +1,711 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ReleaseJob, ReleaseJobKind } from "@t3tools/tasks-contracts/v1";
+import { useGT } from "gt-react";
+import {
+  AlertCircleIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  RocketIcon,
+  RotateCwIcon,
+  XIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { PullRequestGlyph } from "../../../../apps/web/src/components/pullRequest/pullRequestIcons.tsx";
+import { stackedThreadToast, toastManager } from "../../../../apps/web/src/components/ui/toast.tsx";
+import { cn } from "../../../../apps/web/src/lib/utils.ts";
+import type { TrackedThreadDeployStatus } from "../../../../apps/web/src/product/releaseActions.ts";
+import { readTasksWebClient } from "../environmentApi.ts";
+import { startThreadRelease } from "./useCueReleases.ts";
+
+function formatElapsedShort(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return "";
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  if (diffSec < 60) return `${diffSec}s`;
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return `${min}m`;
+  const hr = Math.floor(min / 60);
+  return `${hr}h`;
+}
+
+export function ElapsedLabel(props: { readonly startedAt: string | null | undefined }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ticks leaf elapsed timer while visible without re-rendering the sidebar
+  useEffect(() => {
+    if (!props.startedAt) return;
+    let intervalId: number | null = null;
+    const stop = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+    const start = () => {
+      if (intervalId !== null || document.visibilityState !== "visible") return;
+      intervalId = window.setInterval(() => setNowMs(Date.now()), 5_000);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        setNowMs(Date.now());
+        start();
+      } else {
+        stop();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [props.startedAt]);
+
+  const text = formatElapsedShort(props.startedAt, nowMs);
+  if (!text) return null;
+  return (
+    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+      {text}
+    </span>
+  );
+}
+
+type NormalizedReleaseStatus = "running" | "queued" | "succeeded" | "failed";
+
+function readReleaseStatus(job: ReleaseJob): NormalizedReleaseStatus {
+  const status: string = job.status;
+  if (status === "queued") return "queued";
+  if (status === "running") return "running";
+  if (status === "failed") return "failed";
+  return "succeeded";
+}
+
+function readReleaseQueuePosition(job: ReleaseJob, fallbackPosition: number): number {
+  const candidate = Reflect.get(job, "queuePosition");
+  if (typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0) {
+    return Math.floor(candidate);
+  }
+  return fallbackPosition;
+}
+
+function isRestartReadyJob(job: ReleaseJob): boolean {
+  if (readReleaseStatus(job) !== "succeeded") return false;
+  if (job.canRestart === true) return true;
+  if (job.kind !== "deploy") return false;
+  const statusText = `${job.summary ?? ""} ${job.step}`;
+  return /restart/i.test(statusText);
+}
+
+function isDefaultMainBranch(branch: string | null | undefined): boolean {
+  if (!branch) return true;
+  const normalized = branch.trim().toLowerCase();
+  return (
+    normalized === "" || normalized === "main" || normalized === "master" || normalized === "head"
+  );
+}
+
+export interface ReadyToDeployItem {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly projectId: string;
+  readonly projectTitle: string;
+  readonly threadTitle: string | null;
+  readonly branch: string | null;
+  readonly headSha: string | null;
+  readonly undeployedCommits: number;
+  readonly canMergeBranch: boolean;
+}
+
+export interface ReadyToDeployCandidate extends TrackedThreadDeployStatus {
+  readonly threadTitle?: string | null;
+  readonly updatedAt?: string | null;
+  readonly isWorktree?: boolean;
+}
+
+export interface DeployQueueSummary {
+  readonly runningJobs: ReadonlyArray<ReleaseJob>;
+  readonly queuedJobs: ReadonlyArray<ReleaseJob>;
+  readonly restartJobs: ReadonlyArray<ReleaseJob>;
+  readonly failedJobs: ReadonlyArray<ReleaseJob>;
+  readonly readyItems: ReadonlyArray<ReadyToDeployItem>;
+  readonly activeCount: number;
+  readonly totalCount: number;
+}
+
+export function summarizeDeployQueue(input: {
+  readonly releases: ReadonlyArray<ReleaseJob>;
+  readonly readyCandidates: ReadonlyArray<ReadyToDeployCandidate>;
+  readonly dismissedDeployKeys: ReadonlySet<string>;
+}): DeployQueueSummary {
+  const runningJobs: ReleaseJob[] = [];
+  const queuedJobs: ReleaseJob[] = [];
+  const restartJobs: ReleaseJob[] = [];
+  const failedJobs: ReleaseJob[] = [];
+
+  for (const job of input.releases) {
+    const status = readReleaseStatus(job);
+    if (status === "running") {
+      runningJobs.push(job);
+    } else if (status === "queued") {
+      queuedJobs.push(job);
+    } else if (status === "failed") {
+      failedJobs.push(job);
+    } else if (isRestartReadyJob(job)) {
+      restartJobs.push(job);
+    }
+  }
+
+  const activeJobs = [...runningJobs, ...queuedJobs];
+  const dedupedReady = new Map<
+    string,
+    { readonly item: ReadyToDeployItem; readonly updatedAt: string }
+  >();
+
+  for (const candidate of input.readyCandidates) {
+    const { status } = candidate;
+    if (
+      !status.hasDeployScript ||
+      !status.projectId ||
+      status.undeployedCommits <= 0 ||
+      status.deploying
+    ) {
+      continue;
+    }
+
+    const branch = status.branch?.trim() || null;
+    const headSha = status.headSha?.trim() || null;
+    const hasActiveRelease = activeJobs.some(
+      (job) =>
+        job.threadId === candidate.threadId ||
+        (job.projectId === status.projectId && (!branch || !job.branch || job.branch === branch)),
+    );
+    if (hasActiveRelease) continue;
+
+    const dedupeKey = headSha
+      ? `${candidate.environmentId}:${status.projectId}:sha:${headSha}`
+      : `${candidate.environmentId}:${status.projectId}:branch:${branch ?? candidate.threadId}`;
+    const dismissKey = `${candidate.environmentId}:${status.projectId}:${branch ?? candidate.threadId}:${status.undeployedCommits}`;
+    if (input.dismissedDeployKeys.has(dismissKey)) continue;
+
+    const item: ReadyToDeployItem = {
+      key: dismissKey,
+      environmentId: candidate.environmentId,
+      threadId: candidate.threadId,
+      projectId: status.projectId,
+      projectTitle: status.projectTitle,
+      threadTitle: candidate.threadTitle ?? null,
+      branch,
+      headSha,
+      undeployedCommits: status.undeployedCommits,
+      canMergeBranch: Boolean(candidate.isWorktree || !isDefaultMainBranch(branch)),
+    };
+    const updatedAt = candidate.updatedAt ?? "";
+    const existing = dedupedReady.get(dedupeKey);
+    if (
+      !existing ||
+      item.undeployedCommits > existing.item.undeployedCommits ||
+      (item.undeployedCommits === existing.item.undeployedCommits && updatedAt > existing.updatedAt)
+    ) {
+      dedupedReady.set(dedupeKey, { item, updatedAt });
+    }
+  }
+
+  const readyItems = Array.from(dedupedReady.values())
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map((entry) => entry.item);
+
+  const activeCount = runningJobs.length + queuedJobs.length;
+  const totalCount = activeCount + restartJobs.length + failedJobs.length + readyItems.length;
+
+  return {
+    runningJobs,
+    queuedJobs,
+    restartJobs,
+    failedJobs,
+    readyItems,
+    activeCount,
+    totalCount,
+  };
+}
+
+export interface SidebarDeployQueueSectionProps {
+  readonly environmentId: EnvironmentId;
+  readonly summary: DeployQueueSummary;
+  readonly onOpenThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
+  readonly onDismissRelease: (id: string) => Promise<void>;
+  readonly onDismissReadyDeploy: (key: string) => void;
+}
+
+export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const [restartingJobId, setRestartingJobId] = useState<string | null>(null);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
+  const [startingKey, setStartingKey] = useState<string | null>(null);
+
+  const { summary } = props;
+  if (summary.totalCount === 0) return null;
+
+  const triggerRelease = async (
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    kind: ReleaseJobKind,
+  ): Promise<boolean> => {
+    try {
+      await startThreadRelease(environmentId, threadId, kind);
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title:
+            kind === "merge" ? gt("Merging to main in background") : gt("Deploying in background"),
+        }),
+      );
+      return true;
+    } catch (error) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: kind === "merge" ? gt("Couldn't start merge") : gt("Couldn't start deploy"),
+          description: error instanceof Error ? error.message : gt("Try again."),
+        }),
+      );
+      return false;
+    }
+  };
+
+  const handleRestart = async (job: ReleaseJob) => {
+    if (restartingJobId === job.id) return;
+    setRestartingJobId(job.id);
+    try {
+      const res = await readTasksWebClient(props.environmentId).bots.restartReleaseApp({
+        id: job.id,
+      });
+      void props.onDismissRelease(job.id);
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: gt("Restarting {project}", { project: job.projectTitle }),
+          description: res.detail,
+        }),
+      );
+    } catch (error) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Couldn't restart {project}", { project: job.projectTitle }),
+          description: error instanceof Error ? error.message : gt("Try again."),
+        }),
+      );
+    } finally {
+      setRestartingJobId((cur) => (cur === job.id ? null : cur));
+    }
+  };
+
+  const handleRetry = async (job: ReleaseJob) => {
+    if (retryingJobId === job.id) return;
+    setRetryingJobId(job.id);
+    try {
+      const started = await triggerRelease(props.environmentId, job.threadId, job.kind);
+      if (started) {
+        void props.onDismissRelease(job.id);
+      }
+    } finally {
+      setRetryingJobId((cur) => (cur === job.id ? null : cur));
+    }
+  };
+
+  const handleStartReady = async (item: ReadyToDeployItem, kind: ReleaseJobKind) => {
+    const busyKey = `${item.key}:${kind}`;
+    if (startingKey === busyKey) return;
+    setStartingKey(busyKey);
+    try {
+      await triggerRelease(item.environmentId, item.threadId, kind);
+    } finally {
+      setStartingKey((cur) => (cur === busyKey ? null : cur));
+    }
+  };
+
+  const primaryRunning = summary.runningJobs[0] ?? null;
+  const primaryRestart = summary.restartJobs[0] ?? null;
+  const primaryFailed = summary.failedJobs[0] ?? null;
+  const primaryReady = summary.readyItems[0] ?? null;
+  const extraCount = Math.max(0, summary.totalCount - 1);
+
+  const barTone = primaryRunning
+    ? "running"
+    : summary.queuedJobs.length > 0
+      ? "queued"
+      : primaryRestart
+        ? "restart"
+        : primaryFailed
+          ? "failed"
+          : "ready";
+
+  const summaryHeadline = (() => {
+    if (primaryRunning) {
+      return primaryRunning.kind === "merge"
+        ? gt("Merging {project}", { project: primaryRunning.projectTitle })
+        : gt("Deploying {project}", { project: primaryRunning.projectTitle });
+    }
+    if (summary.queuedJobs.length > 0) {
+      return gt("{count} queued to deploy", { count: summary.queuedJobs.length });
+    }
+    if (primaryRestart) {
+      return summary.restartJobs.length === 1
+        ? gt("Restart ready · {project}", { project: primaryRestart.projectTitle })
+        : gt("{count} restarts ready", { count: summary.restartJobs.length });
+    }
+    if (primaryFailed) {
+      return summary.failedJobs.length === 1
+        ? gt("Deploy failed · {project}", { project: primaryFailed.projectTitle })
+        : gt("{count} deploys failed", { count: summary.failedJobs.length });
+    }
+    if (primaryReady && summary.readyItems.length === 1) {
+      return primaryReady.undeployedCommits === 1
+        ? gt("{project} · 1 commit ready", { project: primaryReady.projectTitle })
+        : gt("{project} · {count} commits ready", {
+            project: primaryReady.projectTitle,
+            count: primaryReady.undeployedCommits,
+          });
+    }
+    return gt("{count} ready to deploy", { count: summary.readyItems.length });
+  })();
+
+  const cardSurfaceClass =
+    barTone === "failed"
+      ? "border-error/30 bg-error-surface/65"
+      : barTone === "restart"
+        ? "border-success/30 bg-success-surface/65"
+        : barTone === "running" || barTone === "queued"
+          ? "border-info/30 bg-card"
+          : "border-border bg-card";
+
+  const barTextClass =
+    barTone === "failed"
+      ? "text-error-foreground"
+      : barTone === "restart"
+        ? "text-success-foreground"
+        : "text-foreground";
+
+  return (
+    <section
+      aria-label={gt("Merge & deploy queue")}
+      className={cn("flex shrink-0 flex-col rounded-lg border transition-colors", cardSurfaceClass)}
+    >
+      {/* Compact universal 1-line summary bar (2 lines only while actively building to show live step) */}
+      <div className="flex flex-col gap-0.5 px-2.5 py-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((current) => !current)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          >
+            {barTone === "failed" ? (
+              <AlertCircleIcon className="size-3.5 shrink-0 text-error-foreground" />
+            ) : barTone === "restart" ? (
+              <RotateCwIcon className="size-3.5 shrink-0 text-success-foreground" />
+            ) : barTone === "running" || barTone === "queued" ? (
+              <span className="size-1.5 shrink-0 rounded-full bg-info" />
+            ) : (
+              <RocketIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
+            <span className={cn("truncate text-xs font-medium", barTextClass)}>
+              {summaryHeadline}
+            </span>
+            {extraCount > 0 && (primaryRunning || summary.readyItems.length === 1) ? (
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-muted-foreground">
+                +{extraCount}
+              </span>
+            ) : null}
+            {expanded ? (
+              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
+          </button>
+
+          {/* Single inline action for the most urgent item */}
+          {primaryRunning ? (
+            <ElapsedLabel startedAt={primaryRunning.startedAt} />
+          ) : primaryRestart && summary.totalCount === 1 ? (
+            <button
+              type="button"
+              disabled={restartingJobId === primaryRestart.id}
+              onClick={() => void handleRestart(primaryRestart)}
+              className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {restartingJobId === primaryRestart.id ? gt("Restarting…") : gt("Restart")}
+            </button>
+          ) : primaryFailed && summary.totalCount === 1 ? (
+            <button
+              type="button"
+              disabled={retryingJobId === primaryFailed.id}
+              onClick={() => void handleRetry(primaryFailed)}
+              className="shrink-0 rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
+            >
+              {retryingJobId === primaryFailed.id ? gt("Retrying…") : gt("Retry")}
+            </button>
+          ) : primaryReady && summary.totalCount === 1 ? (
+            <button
+              type="button"
+              disabled={startingKey === `${primaryReady.key}:deploy`}
+              onClick={() => void handleStartReady(primaryReady, "deploy")}
+              className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {startingKey === `${primaryReady.key}:deploy` ? gt("Starting…") : gt("Deploy")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setExpanded((current) => !current)}
+              className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              {summary.totalCount}
+            </button>
+          )}
+        </div>
+
+        {/* Live monospace step on line 2 only while a build is actively running and collapsed */}
+        {primaryRunning && !expanded && primaryRunning.step ? (
+          <p className="truncate pl-3 font-mono text-[11px] text-info-foreground/90">
+            {primaryRunning.step}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Expandable universal dropdown showing every Merge & Deploy item across the app */}
+      {expanded ? (
+        <div className="flex max-h-72 flex-col gap-1.5 overflow-y-auto border-t border-border/60 p-2">
+          {/* Running jobs */}
+          {summary.runningJobs.map((job) => (
+            <button
+              key={`run:${job.id}`}
+              type="button"
+              onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
+              className="flex w-full flex-col gap-0.5 rounded-md border border-info/25 bg-background/70 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
+            >
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  {job.kind === "merge" ? (
+                    <PullRequestGlyph.merged className="size-3 shrink-0 text-info-foreground" />
+                  ) : (
+                    <RocketIcon className="size-3 shrink-0 text-info-foreground" />
+                  )}
+                  <span className="truncate text-xs font-medium text-foreground">
+                    {job.kind === "merge"
+                      ? gt("Merging {project}", { project: job.projectTitle })
+                      : gt("Deploying {project}", { project: job.projectTitle })}
+                  </span>
+                </div>
+                <ElapsedLabel startedAt={job.startedAt} />
+              </div>
+              {job.branch ? (
+                <span className="truncate pl-4.5 font-mono text-[10px] text-muted-foreground">
+                  {job.branch}
+                </span>
+              ) : null}
+              <span className="truncate pl-4.5 font-mono text-[11px] text-info-foreground/90">
+                {job.step}
+              </span>
+              <span className="pl-4.5 text-[10px] text-muted-foreground">
+                {gt("Running in background. Wait to finish before restarting.")}
+              </span>
+            </button>
+          ))}
+
+          {/* Queued jobs */}
+          {summary.queuedJobs.map((job, index) => {
+            const position = readReleaseQueuePosition(job, index + 1);
+            return (
+              <button
+                key={`queued:${job.id}`}
+                type="button"
+                onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
+                className="flex w-full flex-col gap-0.5 rounded-md border border-border/70 bg-background/55 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
+              >
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    {job.kind === "merge" ? (
+                      <PullRequestGlyph.merged className="size-3 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <RocketIcon className="size-3 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {job.kind === "merge"
+                        ? gt("Merge {project}", { project: job.projectTitle })
+                        : gt("Deploy {project}", { project: job.projectTitle })}
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {gt("Queued #{position}", { position })}
+                  </span>
+                </div>
+                {job.branch ? (
+                  <span className="truncate pl-4.5 font-mono text-[10px] text-muted-foreground">
+                    {job.branch}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+
+          {/* Restart-ready jobs */}
+          {summary.restartJobs.map((job) => (
+            <div
+              key={`restart:${job.id}`}
+              className="flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success-surface/65 px-2 py-1.5"
+            >
+              <button
+                type="button"
+                onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
+                className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+              >
+                <span className="truncate text-xs font-medium text-success-foreground">
+                  {gt("{project} updated", { project: job.projectTitle })}
+                </span>
+                <span className="truncate text-[10px] text-success-foreground/80">
+                  {job.branch ? `${job.branch} · ${gt("Restart ready")}` : gt("Restart ready")}
+                </span>
+              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  disabled={restartingJobId === job.id}
+                  onClick={() => void handleRestart(job)}
+                  className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  {restartingJobId === job.id ? gt("Restarting…") : gt("Restart")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void props.onDismissRelease(job.id)}
+                  aria-label={gt("Dismiss {project} restart", { project: job.projectTitle })}
+                  className="rounded p-0.5 text-success-foreground/75 transition-colors hover:bg-success/15 hover:text-success-foreground"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {/* Failed jobs */}
+          {summary.failedJobs.map((job) => (
+            <div
+              key={`failed:${job.id}`}
+              className="flex flex-col gap-1 rounded-md border border-error/30 bg-error-surface/65 px-2 py-1.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
+                  className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                >
+                  <span className="truncate text-xs font-medium text-error-foreground">
+                    {job.kind === "merge"
+                      ? gt("Merge failed · {project}", { project: job.projectTitle })
+                      : gt("Deploy failed · {project}", { project: job.projectTitle })}
+                  </span>
+                  {job.branch ? (
+                    <span className="truncate font-mono text-[10px] text-error-foreground/75">
+                      {job.branch}
+                    </span>
+                  ) : null}
+                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={retryingJobId === job.id}
+                    onClick={() => void handleRetry(job)}
+                    className="rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
+                  >
+                    {retryingJobId === job.id ? gt("Retrying…") : gt("Retry")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void props.onDismissRelease(job.id)}
+                    aria-label={gt("Dismiss failed release")}
+                    className="rounded p-0.5 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </div>
+              </div>
+              {job.error ? (
+                <p className="truncate text-[10px] text-error-foreground/80">{job.error}</p>
+              ) : null}
+            </div>
+          ))}
+
+          {/* Universal ready-to-merge / ready-to-deploy list across every project & thread */}
+          {summary.readyItems.map((item) => {
+            const merging = startingKey === `${item.key}:merge`;
+            const deploying = startingKey === `${item.key}:deploy`;
+            return (
+              <div
+                key={`ready:${item.key}`}
+                className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => props.onOpenThread(item.environmentId, item.threadId)}
+                  className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <RocketIcon className="size-3 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {item.projectTitle}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {item.undeployedCommits === 1
+                        ? gt("1 commit")
+                        : gt("{count} commits", { count: item.undeployedCommits })}
+                    </span>
+                  </div>
+                  {item.threadTitle || item.branch ? (
+                    <span className="truncate pl-4.5 text-[10px] text-muted-foreground">
+                      {item.threadTitle && item.branch && !isDefaultMainBranch(item.branch)
+                        ? `${item.threadTitle} · ${item.branch}`
+                        : (item.threadTitle ?? item.branch)}
+                    </span>
+                  ) : null}
+                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  {item.canMergeBranch ? (
+                    <button
+                      type="button"
+                      disabled={merging || deploying}
+                      onClick={() => void handleStartReady(item, "merge")}
+                      className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                    >
+                      {merging ? gt("Merging…") : gt("Merge")}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={merging || deploying}
+                    onClick={() => void handleStartReady(item, "deploy")}
+                    className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    {deploying ? gt("Starting…") : gt("Deploy")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => props.onDismissReadyDeploy(item.key)}
+                    aria-label={gt("Dismiss deploy notice")}
+                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </section>
+  );
+}

@@ -49,6 +49,65 @@ export interface GroupedLiveThreads {
   readonly recent: ReadonlyArray<LiveThreadEntry>;
 }
 
+export const CUE_USER_DISPLAY_NAME_STORAGE_KEY = "cue:user-display-name";
+
+const CUE_USER_DISPLAY_NAME_EVENT = "cue:user-display-name-change";
+const MAX_USER_DISPLAY_NAME_LENGTH = 32;
+
+export function sanitizeUserDisplayName(raw: string): string | null {
+  const collapsed = raw.trim().replaceAll(/\s+/g, " ");
+  if (!collapsed) return null;
+  const capped = collapsed.slice(0, MAX_USER_DISPLAY_NAME_LENGTH).trim();
+  return capped.length > 0 ? capped : null;
+}
+
+export function readSavedUserDisplayName(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
+    if (raw === null) return null;
+    return sanitizeUserDisplayName(raw) ?? "";
+  } catch {
+    return null;
+  }
+}
+
+export function writeSavedUserDisplayName(name: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (name === null) {
+      window.localStorage.removeItem(CUE_USER_DISPLAY_NAME_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(
+        CUE_USER_DISPLAY_NAME_STORAGE_KEY,
+        sanitizeUserDisplayName(name) ?? "",
+      );
+    }
+  } catch {
+    // Ignore storage quota or private-browsing failures.
+  }
+  try {
+    window.dispatchEvent(new Event(CUE_USER_DISPLAY_NAME_EVENT));
+  } catch {
+    // Ignore environments without Event dispatch support.
+  }
+}
+
+export function subscribeUserDisplayName(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === CUE_USER_DISPLAY_NAME_STORAGE_KEY) {
+      listener();
+    }
+  };
+  window.addEventListener(CUE_USER_DISPLAY_NAME_EVENT, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(CUE_USER_DISPLAY_NAME_EVENT, listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 const GENERIC_USERNAMES = new Set([
   "root",
   "admin",
@@ -83,22 +142,34 @@ export function inferUserFirstName(paths: ReadonlyArray<string | null | undefine
   return null;
 }
 
+export type SidebarGreetingPeriod = "welcome_back" | "morning" | "afternoon" | "evening";
+
+export function resolveSidebarGreetingPeriod(
+  hour: number,
+  returningFromIdle = false,
+): SidebarGreetingPeriod {
+  if (returningFromIdle) return "welcome_back";
+  if (hour >= 5 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 17) return "afternoon";
+  return "evening";
+}
+
 /** Compact editorial greeting for the top of the right sidebar. */
 export function formatSidebarGreeting(
   hour: number,
   firstName: string | null,
   returningFromIdle = false,
 ): string {
-  if (returningFromIdle) {
-    return firstName ? `Welcome back, ${firstName}.` : "Welcome back.";
+  switch (resolveSidebarGreetingPeriod(hour, returningFromIdle)) {
+    case "welcome_back":
+      return firstName ? `Welcome back, ${firstName}.` : "Welcome back.";
+    case "morning":
+      return firstName ? `Morning, ${firstName}.` : "Good morning.";
+    case "afternoon":
+      return firstName ? `Afternoon, ${firstName}.` : "Good afternoon.";
+    case "evening":
+      return firstName ? `Evening, ${firstName}.` : "Good evening.";
   }
-  if (hour >= 5 && hour < 12) {
-    return firstName ? `Morning, ${firstName}.` : "Good morning.";
-  }
-  if (hour >= 12 && hour < 17) {
-    return firstName ? `Afternoon, ${firstName}.` : "Good afternoon.";
-  }
-  return firstName ? `Evening, ${firstName}.` : "Good evening.";
 }
 
 /** True when a recently finished, unsettled thread sits on a branch or worktree ready to merge/deploy. */
@@ -151,6 +222,210 @@ export function groupLiveThreads(entries: ReadonlyArray<LiveThreadEntry>): Group
 export interface DescribeThreadContext {
   readonly subagentHint?: SubagentStatusHint | null;
   readonly parentShell?: EnvironmentThreadShell | null;
+  readonly projection?: EnvironmentThreadStructure | null;
+}
+
+function collapseLine(raw: string | null | undefined, maxLength = 72): string | null {
+  if (!raw) return null;
+  const firstNonEmpty = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (!firstNonEmpty) return null;
+  const collapsed = firstNonEmpty.replaceAll(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  return collapsed.length > maxLength
+    ? `${collapsed.slice(0, maxLength - 1).trimEnd()}…`
+    : collapsed;
+}
+
+function basenameOfPath(raw: string): string {
+  const normalized = raw.replaceAll("\\", "/").replace(/\/+$/, "");
+  const slash = normalized.lastIndexOf("/");
+  return slash >= 0 ? normalized.slice(slash + 1) : normalized;
+}
+
+function extractDynamicToolDetail(
+  toolName: string | null,
+  input: unknown,
+  viewedImagePath?: string,
+): string | null {
+  if (viewedImagePath) {
+    return `Viewing ${basenameOfPath(viewedImagePath)}`;
+  }
+  if (input && typeof input === "object") {
+    const record = input as Record<string, unknown>;
+    if (typeof record.toolSummary === "string" && record.toolSummary.trim()) {
+      return collapseLine(record.toolSummary);
+    }
+    const targetPath =
+      typeof record.Path === "string"
+        ? record.Path
+        : typeof record.path === "string"
+          ? record.path
+          : typeof record.file_path === "string"
+            ? record.file_path
+            : null;
+    if (targetPath && toolName) {
+      const lower = toolName.toLowerCase();
+      const base = basenameOfPath(targetPath);
+      if (lower.includes("read")) return `Reading ${base}`;
+      if (lower.includes("edit") || lower.includes("write")) return `Editing ${base}`;
+      return `${toolName}: ${base}`;
+    }
+    const query =
+      typeof record.query === "string"
+        ? record.query
+        : typeof record.Query === "string"
+          ? record.Query
+          : typeof record.pattern === "string"
+            ? record.pattern
+            : null;
+    if (query) {
+      return collapseLine(`Searching ${query}`);
+    }
+    const command =
+      typeof record.CommandLine === "string"
+        ? record.CommandLine
+        : typeof record.command === "string"
+          ? record.command
+          : null;
+    if (command) {
+      return collapseLine(`$ ${command}`);
+    }
+  }
+  if (!toolName) return null;
+  const cleanName = toolName.replace(/^mcp_[^_]+_/, "").replaceAll("_", " ");
+  return collapseLine(`Running ${cleanName}`);
+}
+
+/** Extracts a concise, human-readable current step for a live working thread. */
+export function extractWorkingActivityDetail(
+  shell: EnvironmentThreadShell,
+  projection?: EnvironmentThreadStructure | null,
+): string | null {
+  const activeRunId = shell.runtime?.activeRunId ?? shell.latestRun?.runId ?? null;
+  const turnItems = projection?.projection.turnItems;
+  if (turnItems && turnItems.length > 0) {
+    let fallbackDetail: string | null = null;
+    for (let i = turnItems.length - 1; i >= 0; i -= 1) {
+      const item = turnItems[i];
+      if (!item) continue;
+      if (activeRunId && item.runId !== null && item.runId !== activeRunId) {
+        if (fallbackDetail) break;
+        continue;
+      }
+      switch (item.type) {
+        case "command_execution": {
+          const cmd = collapseLine(item.input, 68);
+          if (cmd) return `$ ${cmd}`;
+          break;
+        }
+        case "file_change": {
+          return `Editing ${basenameOfPath(item.fileName)}`;
+        }
+        case "file_search": {
+          const pattern = collapseLine(item.pattern, 56);
+          return pattern ? `Searching ${pattern}` : "Searching files";
+        }
+        case "web_search": {
+          const query = collapseLine(item.patterns?.[0], 56);
+          return query ? `Searching web: ${query}` : "Searching web";
+        }
+        case "subagent": {
+          const detail = subagentCardDetail(item.progress ?? item.prompt);
+          return detail ? `Subagent: ${collapseLine(detail, 58) ?? detail}` : "Running subagent";
+        }
+        case "todo_list": {
+          const runningStep = item.steps.find((step) => step.status === "running");
+          const stepText = collapseLine(runningStep?.text ?? item.explanation, 68);
+          if (stepText) return stepText;
+          break;
+        }
+        case "dynamic_tool": {
+          const detail = extractDynamicToolDetail(item.toolName, item.input, item.viewedImagePath);
+          if (detail) return detail;
+          break;
+        }
+        case "approval_request":
+          return "Waiting for approval";
+        case "user_input_request":
+          return "Waiting for your reply";
+        case "assistant_message":
+          if (item.streaming && !fallbackDetail) fallbackDetail = "Writing reply…";
+          break;
+        case "reasoning":
+          if (!fallbackDetail) fallbackDetail = "Thinking…";
+          break;
+        default:
+          break;
+      }
+    }
+    if (fallbackDetail) return fallbackDetail;
+  }
+
+  const runningSubagent = projection?.projection.subagents.find((subagent) =>
+    isOrchestrationV2WorkActive(subagent.status),
+  );
+  if (runningSubagent) {
+    const label = collapseLine(
+      runningSubagent.progress ?? runningSubagent.title ?? runningSubagent.prompt,
+      60,
+    );
+    return label ? `Subagent: ${label}` : "Running subagent";
+  }
+
+  const pendingTask = shell.pendingBackgroundTasks.find((task) => task.description?.trim());
+  if (pendingTask?.description) {
+    return collapseLine(pendingTask.description, 68);
+  }
+
+  if (shell.goal?.lastCheck?.trim()) {
+    return collapseLine(shell.goal.lastCheck, 68);
+  }
+  if (shell.goal?.objective?.trim()) {
+    return collapseLine(shell.goal.objective, 68);
+  }
+
+  return null;
+}
+
+export interface InlineSubagentEntry {
+  readonly key: string;
+  readonly id: EnvironmentThreadShell["id"] | null;
+  readonly environmentId: EnvironmentThreadShell["environmentId"];
+  readonly title: string;
+  readonly detail: string | null;
+  readonly tone: ThreadPlainState["tone"];
+}
+
+/** Collects active subagents declared directly on a parent projection (even before a child shell exists). */
+export function extractActiveProjectionSubagents(
+  projection: EnvironmentThreadStructure | null | undefined,
+): ReadonlyArray<InlineSubagentEntry> {
+  if (!projection) return [];
+  const entries: InlineSubagentEntry[] = [];
+  for (const subagent of projection.projection.subagents) {
+    if (!isOrchestrationV2WorkActive(subagent.status)) continue;
+    const rawTitle = subagent.title?.trim() || subagent.prompt.trim() || "Subagent";
+    const title = formatSubagentDisplayTitle(rawTitle);
+    const rawDetail = subagentCardDetail(subagent.progress ?? subagent.prompt);
+    const detail =
+      rawDetail && rawDetail.trim().toLowerCase() !== title.trim().toLowerCase()
+        ? collapseLine(rawDetail, 64)
+        : null;
+    entries.push({
+      key: subagent.childThreadId
+        ? `${projection.environmentId}:${subagent.childThreadId}`
+        : `${projection.environmentId}:sub:${subagent.id}`,
+      id: subagent.childThreadId,
+      environmentId: projection.environmentId,
+      title,
+      detail,
+      tone: subagent.status === "waiting" ? "waiting" : "working",
+    });
+  }
+  return entries;
 }
 
 export function isBotThreadId(id: string): boolean {
@@ -437,10 +712,16 @@ export function describeThreadPlainly(
   context?: DescribeThreadContext,
 ): ThreadPlainState {
   const state = describeThreadPlainlyBase(shell, context);
-  if (!isSubagentThread(shell)) return state;
+  if (isSubagentThread(shell)) {
+    return {
+      ...state,
+      activityDetail: resolveSubagentActivityDetail(shell, state, context),
+    };
+  }
+  if (!state.active) return state;
   return {
     ...state,
-    activityDetail: resolveSubagentActivityDetail(shell, state, context),
+    activityDetail: extractWorkingActivityDetail(shell, context?.projection),
   };
 }
 

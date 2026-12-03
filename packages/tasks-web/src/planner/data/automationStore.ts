@@ -190,6 +190,9 @@ export class AutomationStore {
     }
     this.reading = true;
     const start = this.writes;
+    const prevRows = this.rows;
+    const prevLoaded = this.loaded;
+    const prevError = this.error;
     try {
       const { automations } = await this.client.automations.search({ limit: SEARCH_LIMIT });
       if (this.writes !== start) this.readAgain = true;
@@ -203,7 +206,9 @@ export class AutomationStore {
       this.loaded = true;
       this.reading = false;
       this.armDue();
-      this.emit();
+      if (this.rows !== prevRows || this.loaded !== prevLoaded || this.error !== prevError) {
+        this.emit();
+      }
       if (this.readAgain) {
         this.readAgain = false;
         if (this.live) this.schedule(0);

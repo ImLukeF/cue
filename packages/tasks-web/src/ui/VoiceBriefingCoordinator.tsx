@@ -410,7 +410,7 @@ export function VoiceBriefingCoordinator() {
   const voiceEnabled = useSyncExternalStore(
     subscribeVoiceBriefingEnabled,
     readVoiceBriefingEnabled,
-    () => true,
+    () => false,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers composer Merge and Deploy buttons against ReleaseService
@@ -586,6 +586,8 @@ function AutoVoiceSession(props: {
         const nextStatus: ThreadDeployStatus = {
           projectId: status.projectId,
           projectTitle: status.projectTitle,
+          branch: status.branch,
+          headSha: status.headSha,
           undeployedCommits: status.undeployedCommits,
           hasDeployScript: status.hasDeployScript,
           isSelfApp: status.isSelfApp,

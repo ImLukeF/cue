@@ -42,6 +42,10 @@
     "./machineTools": {
       "types": "./src/machineTools/machineTools.ts",
       "import": "./src/machineTools/machineTools.ts"
+    },
+    "./sidebarWidgets": {
+      "types": "./src/ui/sidebarWidgets.ts",
+      "import": "./src/ui/sidebarWidgets.ts"
     }
   },
   "scripts": {
