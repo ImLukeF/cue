@@ -48,8 +48,12 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "./environment.ts";
 import {
+  CommandId,
   DpopFailureReason,
   AuthSessionId,
+  MessageId,
+  PositiveInt,
+  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -122,6 +126,7 @@ export const EnvironmentRequestInvalidReason = Schema.Literals([
   "invalid_audio",
   "speech_unavailable",
   "speech_busy",
+  "share_payload_too_large",
 ]);
 export type EnvironmentRequestInvalidReason = typeof EnvironmentRequestInvalidReason.Type;
 
@@ -155,6 +160,7 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "orchestration_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
+  "share_send_failed",
   "internal_error",
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
@@ -273,7 +279,10 @@ export class EnvironmentInternalError extends Schema.TaggedError<EnvironmentInte
   }
 }
 
-export const EnvironmentResourceNotFoundReason = Schema.Literals(["thread_not_found"]);
+export const EnvironmentResourceNotFoundReason = Schema.Literals([
+  "thread_not_found",
+  "project_not_found",
+]);
 export type EnvironmentResourceNotFoundReason = typeof EnvironmentResourceNotFoundReason.Type;
 
 export class EnvironmentResourceNotFoundError extends Schema.TaggedError<EnvironmentResourceNotFoundError>()(
@@ -1104,6 +1113,53 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+export const ShareSendAttachmentInput = Schema.Struct({
+  type: Schema.Literals(["image", "file"]),
+  name: TrimmedNonEmptyString,
+  mimeType: TrimmedNonEmptyString,
+  sizeBytes: PositiveInt,
+  dataUrl: TrimmedNonEmptyString,
+});
+export type ShareSendAttachmentInput = typeof ShareSendAttachmentInput.Type;
+
+export const ShareSendRequest = Schema.Struct({
+  commandId: Schema.optional(CommandId),
+  threadId: Schema.optional(ThreadId),
+  projectId: Schema.optional(ProjectId),
+  text: Schema.String,
+  attachments: Schema.optional(Schema.Array(ShareSendAttachmentInput)),
+});
+export type ShareSendRequest = typeof ShareSendRequest.Type;
+
+export const ShareSendResponse = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  messageId: MessageId,
+  created: Schema.Boolean,
+});
+export type ShareSendResponse = typeof ShareSendResponse.Type;
+
+export class EnvironmentShareBodyLimit extends HttpApiMiddleware.Service<EnvironmentShareBodyLimit>()(
+  "EnvironmentShareBodyLimit",
+  { error: EnvironmentRequestInvalidError },
+) {}
+
+class EnvironmentShareHttpApi extends HttpApiGroup.make("share").add(
+  HttpApiEndpoint.post("send", "/api/share/send", {
+    headers: OptionalBearerHeaders,
+    payload: ShareSendRequest,
+    success: ShareSendResponse,
+    error: [
+      EnvironmentRequestInvalidError,
+      EnvironmentScopeRequiredError,
+      EnvironmentResourceNotFoundError,
+      EnvironmentInternalError,
+    ],
+  })
+    .middleware(EnvironmentShareBodyLimit)
+    .middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1114,4 +1170,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentPeerLinkHttpApi)
+  .add(EnvironmentShareHttpApi) {}

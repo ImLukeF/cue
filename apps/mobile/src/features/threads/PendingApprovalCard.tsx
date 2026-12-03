@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import type {
   ProviderApprovalDecision,
   ProviderApprovalOption,
@@ -14,19 +15,29 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { cn } from "../../lib/cn";
 import type { PendingApproval } from "../../lib/threadActivity";
+import { CompactDotMatrixWaveform } from "../voice-input/DotMatrixWaveform";
+import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { partitionApprovalOptions, resolveApprovalOptionTone } from "./approvalOptions";
 
 export interface PendingApprovalCardProps {
   readonly canOperateThread: boolean;
   readonly approval: PendingApproval;
   readonly respondingApprovalId: RuntimeRequestId | null;
+  readonly voiceOwnerKey?: string;
   readonly onRespond: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
   ) => Promise<unknown>;
+  readonly onDeclineWithFeedback?: (
+    requestId: RuntimeRequestId,
+    feedback: string,
+  ) => Promise<boolean | undefined>;
 }
 
 export function PendingApprovalCard(props: PendingApprovalCardProps) {
@@ -40,14 +51,65 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       label: gt("Decline", { $context: "verb, rejects the approval request" }),
     },
   ];
+  const { approveOptions, declineOption } = partitionApprovalOptions(options);
   const warning = options.find((option) => option.warning)?.warning;
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
+  const [redirectText, setRedirectText] = useState("");
+  const [submittingRedirect, setSubmittingRedirect] = useState(false);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const redirectTextRef = useRef("");
+
+  const placeholderStyle = useResolveClassNames("text-foreground-muted") as { color?: string };
+
+  const voiceInput = useVoiceInputController({
+    ownerKey: props.voiceOwnerKey ?? `approval:${props.approval.requestId}`,
+    label: props.approval.appName ?? props.approval.requestKind,
+    readDraftMessage: () => redirectTextRef.current,
+    selection,
+    hidden: !canRespond || !props.canOperateThread || declineOption === null,
+    onChangeDraftMessage: (next) => {
+      redirectTextRef.current = next;
+      setRedirectText(next);
+    },
+    onChangeSelection: setSelection,
+  });
+
+  const isVoiceActive =
+    voiceInput.state.phase === "recording" ||
+    voiceInput.state.phase === "preparing" ||
+    voiceInput.state.phase === "transcribing";
+
+  const trimmedRedirect = redirectText.trim();
+  const hasRedirect = trimmedRedirect.length > 0;
+  const canSteerInline =
+    declineOption !== null && props.onDeclineWithFeedback !== undefined && canRespond;
+  const actionsDisabled = disabled || !props.canOperateThread || submittingRedirect;
+
+  const handleDeclineOrRedirect = async () => {
+    if (actionsDisabled || declineOption === null) return;
+    if (hasRedirect && props.onDeclineWithFeedback) {
+      setSubmittingRedirect(true);
+      try {
+        const sent = await props.onDeclineWithFeedback(props.approval.requestId, trimmedRedirect);
+        if (sent !== false) {
+          redirectTextRef.current = "";
+          setRedirectText("");
+        }
+      } finally {
+        setSubmittingRedirect(false);
+      }
+      return;
+    }
+    await props.onRespond(props.approval.requestId, declineOption.decision);
+  };
+
   // Cue's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
   const detail =
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
+
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
@@ -121,24 +183,115 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
-      <View className="gap-2">
-        {options.map((option) => (
-          <Button
-            key={option.decision}
-            label={option.label}
-            tone={
-              option.decision === "accept"
-                ? "primary"
-                : option.decision === "decline"
-                  ? "danger"
-                  : "secondary"
-            }
-            disabled={disabled || !props.canOperateThread}
-            onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
-            fullWidth
-          />
-        ))}
-      </View>
+      {approveOptions.length > 0 ? (
+        <View className={cn(approveOptions.length === 2 ? "flex-row gap-2" : "gap-2")}>
+          {approveOptions.map((option) => (
+            <View
+              key={option.decision}
+              className={approveOptions.length === 2 ? "min-w-0 flex-1" : undefined}
+            >
+              <Button
+                label={option.label}
+                tone={resolveApprovalOptionTone(option, approveOptions.length)}
+                disabled={actionsDisabled}
+                onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
+                fullWidth
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {canSteerInline && declineOption !== null ? (
+        <View className="flex-row items-center gap-1.5 rounded-2xl border border-border bg-card py-1.5 pl-3 pr-1.5">
+          {isVoiceActive ? (
+            <View className="min-w-0 flex-1 flex-row items-center gap-2 py-1">
+              <CompactDotMatrixWaveform audioLevels={voiceInput.audioLevels} />
+              <Text className="font-sans text-xs text-foreground-muted" numberOfLines={1}>
+                {voiceInput.state.phase === "transcribing" ? gt("Transcribing…") : gt("Listening…")}
+              </Text>
+            </View>
+          ) : (
+            <TextInput
+              accessibilityLabel={gt("Tell it what to do instead")}
+              className="min-h-[34px] min-w-0 flex-1 py-1 font-sans text-sm text-foreground"
+              editable={!actionsDisabled}
+              onChangeText={(next) => {
+                redirectTextRef.current = next;
+                setRedirectText(next);
+              }}
+              onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+              onSubmitEditing={() => {
+                if (hasRedirect) void handleDeclineOrRedirect();
+              }}
+              placeholder={gt("Tell it what to do instead")}
+              placeholderTextColor={placeholderStyle.color}
+              returnKeyType="send"
+              value={redirectText}
+            />
+          )}
+          {voiceInput.isAvailable && props.canOperateThread ? (
+            <Pressable
+              accessibilityLabel={
+                isVoiceActive ? gt("Finish dictation") : gt("Dictate alternative instruction")
+              }
+              accessibilityRole="button"
+              className={cn(
+                "size-9 items-center justify-center rounded-full active:opacity-70",
+                isVoiceActive ? "bg-primary" : "bg-transparent",
+              )}
+              disabled={actionsDisabled}
+              onPress={() => {
+                if (isVoiceActive) {
+                  voiceInput.stop();
+                } else {
+                  voiceInput.start();
+                }
+              }}
+            >
+              <SymbolView
+                name={isVoiceActive ? "checkmark" : "mic"}
+                size={17}
+                tintColorClassName={
+                  isVoiceActive ? "accent-primary-foreground" : "accent-icon-muted"
+                }
+                type="monochrome"
+              />
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityLabel={hasRedirect ? gt("Decline and redirect") : declineOption.label}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: actionsDisabled, busy: submittingRedirect }}
+            className={cn(
+              "min-h-[36px] items-center justify-center rounded-xl px-3.5 active:opacity-75",
+              actionsDisabled ? "bg-subtle-strong" : hasRedirect ? "bg-primary" : "bg-subtle",
+            )}
+            disabled={actionsDisabled}
+            onPress={() => void handleDeclineOrRedirect()}
+          >
+            <Text
+              className={cn(
+                "font-t3-medium text-xs",
+                actionsDisabled
+                  ? "text-foreground-muted"
+                  : hasRedirect
+                    ? "text-primary-foreground"
+                    : "text-danger-foreground",
+              )}
+            >
+              {hasRedirect ? gt("Send") : declineOption.label}
+            </Text>
+          </Pressable>
+        </View>
+      ) : declineOption !== null ? (
+        <Button
+          label={declineOption.label}
+          tone="danger"
+          disabled={actionsDisabled}
+          onPress={() => void props.onRespond(props.approval.requestId, declineOption.decision)}
+          fullWidth
+        />
+      ) : null}
       {!props.canOperateThread ? (
         <Text className="font-sans text-xs text-foreground-muted">
           <T>This connection cannot respond to approvals.</T>
