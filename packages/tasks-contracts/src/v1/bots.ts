@@ -378,79 +378,6 @@ export const ProjectReleasePrefsResult = Schema.Struct({
 });
 export type ProjectReleasePrefsResult = typeof ProjectReleasePrefsResult.Type;
 
-export const VoiceSynthesizeInput = Schema.Struct({
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(900)),
-  voice: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(64)))),
-});
-export type VoiceSynthesizeInput = typeof VoiceSynthesizeInput.Type;
-
-export const VoiceSynthesizeResult = Schema.Struct({
-  audioBase64: Schema.String,
-  mimeType: TrimmedNonEmptyString,
-  engine: TrimmedNonEmptyString,
-});
-export type VoiceSynthesizeResult = typeof VoiceSynthesizeResult.Type;
-
-export const VoiceTtsProvider = Schema.Literals(["elevenlabs", "fish", "openai", "gemini"]);
-export type VoiceTtsProvider = typeof VoiceTtsProvider.Type;
-
-export const VoiceOption = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  name: TrimmedNonEmptyString,
-  label: Schema.String,
-});
-export type VoiceOption = typeof VoiceOption.Type;
-
-export const VoiceLiveStatus = Schema.Literals(["ready", "needs_permission", "unsupported"]);
-export type VoiceLiveStatus = typeof VoiceLiveStatus.Type;
-
-export const VoiceConfigResult = Schema.Struct({
-  provider: VoiceTtsProvider,
-  voiceId: Schema.String,
-  modelId: Schema.String,
-  hasApiKey: Schema.Boolean,
-  apiKeySource: Schema.Literals(["none", "saved", "env"]),
-  voices: Schema.Array(VoiceOption),
-  liveSupported: Schema.Boolean,
-  liveStatus: VoiceLiveStatus,
-  liveAgentId: Schema.NullOr(Schema.String),
-});
-export type VoiceConfigResult = typeof VoiceConfigResult.Type;
-
-export const VoiceLiveSessionInput = Schema.Struct({
-  voiceId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
-});
-export type VoiceLiveSessionInput = typeof VoiceLiveSessionInput.Type;
-
-export const VoiceLiveSessionResult = Schema.Struct({
-  signedUrl: TrimmedNonEmptyString,
-  agentId: TrimmedNonEmptyString,
-  voiceId: TrimmedNonEmptyString,
-});
-export type VoiceLiveSessionResult = typeof VoiceLiveSessionResult.Type;
-
-export const VoiceConfigSaveInput = Schema.Struct({
-  provider: Schema.optional(VoiceTtsProvider),
-  voiceId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
-  modelId: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
-  apiKey: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(400)))),
-  clearApiKey: Schema.optional(Schema.Boolean),
-});
-export type VoiceConfigSaveInput = typeof VoiceConfigSaveInput.Type;
-
-export const LatestScreenshotResult = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  mimeType: TrimmedNonEmptyString,
-  sizeBytes: Schema.Number,
-  dataUrl: Schema.String,
-});
-export type LatestScreenshotResult = typeof LatestScreenshotResult.Type;
-
-export const GlobalDictationState = Schema.Struct({
-  active: Schema.Boolean,
-});
-export type GlobalDictationState = typeof GlobalDictationState.Type;
-
 export const BOTS_RPC_NAMESPACE = "cue.bots.v1";
 export const BOTS_RPC_METHODS = {
   list: `${BOTS_RPC_NAMESPACE}.list`,
@@ -472,12 +399,6 @@ export const BOTS_RPC_METHODS = {
   subscribeReleases: `${BOTS_RPC_NAMESPACE}.subscribeReleases`,
   getDeployStatus: `${BOTS_RPC_NAMESPACE}.getDeployStatus`,
   setProjectReleasePrefs: `${BOTS_RPC_NAMESPACE}.setProjectReleasePrefs`,
-  synthesizeVoice: `${BOTS_RPC_NAMESPACE}.synthesizeVoice`,
-  getVoiceConfig: `${BOTS_RPC_NAMESPACE}.getVoiceConfig`,
-  saveVoiceConfig: `${BOTS_RPC_NAMESPACE}.saveVoiceConfig`,
-  startLiveVoiceSession: `${BOTS_RPC_NAMESPACE}.startLiveVoiceSession`,
-  getLatestScreenshot: `${BOTS_RPC_NAMESPACE}.getLatestScreenshot`,
-  subscribeGlobalDictation: `${BOTS_RPC_NAMESPACE}.subscribeGlobalDictation`,
 } as const;
 const agentInput = Schema.Struct({ agentId: TaskAgentId });
 const entryInput = Schema.Struct({ ...agentInput.fields, id: TrimmedNonEmptyString });
@@ -564,36 +485,5 @@ export const BotsRpcGroup = RpcGroup.make(
     payload: ProjectReleasePrefsInput,
     success: ProjectReleasePrefsResult,
     error: TaskError,
-  }),
-  Rpc.make(BOTS_RPC_METHODS.synthesizeVoice, {
-    payload: VoiceSynthesizeInput,
-    success: VoiceSynthesizeResult,
-    error: TaskError,
-  }),
-  Rpc.make(BOTS_RPC_METHODS.getVoiceConfig, {
-    payload: Schema.Struct({}),
-    success: VoiceConfigResult,
-    error: TaskError,
-  }),
-  Rpc.make(BOTS_RPC_METHODS.saveVoiceConfig, {
-    payload: VoiceConfigSaveInput,
-    success: VoiceConfigResult,
-    error: TaskError,
-  }),
-  Rpc.make(BOTS_RPC_METHODS.startLiveVoiceSession, {
-    payload: VoiceLiveSessionInput,
-    success: VoiceLiveSessionResult,
-    error: TaskError,
-  }),
-  Rpc.make(BOTS_RPC_METHODS.getLatestScreenshot, {
-    payload: Schema.Struct({}),
-    success: LatestScreenshotResult,
-    error: TaskError,
-  }),
-  Rpc.make(BOTS_RPC_METHODS.subscribeGlobalDictation, {
-    payload: Schema.Struct({}),
-    success: GlobalDictationState,
-    error: TaskError,
-    stream: true,
   }),
 );

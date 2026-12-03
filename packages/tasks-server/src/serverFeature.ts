@@ -37,7 +37,6 @@ import { BotMcpToolsLive } from "./bots/BotMcpTools.ts";
 import { isParleyBridgeConfigured, ParleyRemyMcpToolsLive } from "./parley/ParleyRemyMcpTools.ts";
 import { ReleaseMcpToolsLive } from "./releases/ReleaseMcpTools.ts";
 import { ReleaseServiceLive } from "./releases/ReleaseService.ts";
-import { VoiceTtsServiceLive } from "./voice/VoiceTtsService.ts";
 
 const TASKS_FEATURE_ID = "cue.tasks";
 
@@ -55,7 +54,6 @@ export const TaskServicesLive = TaskToolServiceLive.pipe(
       InboxProjectLive,
       TaskScheduleServiceLive,
       ReleaseServiceLive,
-      VoiceTtsServiceLive,
       BotMentions.layer.pipe(Layer.provideMerge(Bots.layer)),
       InstructionUpdatesServiceLive,
     ),

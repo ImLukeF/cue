@@ -18,7 +18,6 @@ import { retryOperational } from "../retryOperational.ts";
 import { BotMentions, withMentionNote } from "./BotMentions.ts";
 import { BotService } from "./BotService.ts";
 import { ReleaseService } from "../releases/ReleaseService.ts";
-import { VoiceTtsService } from "../voice/VoiceTtsService.ts";
 
 export const BotContextLive = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -70,12 +69,6 @@ export const BOTS_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
     [M.subscribeReleases]: AuthOrchestrationReadScope,
     [M.getDeployStatus]: AuthOrchestrationReadScope,
     [M.setProjectReleasePrefs]: AuthOrchestrationOperateScope,
-    [M.synthesizeVoice]: AuthOrchestrationReadScope,
-    [M.getVoiceConfig]: AuthOrchestrationReadScope,
-    [M.saveVoiceConfig]: AuthOrchestrationOperateScope,
-    [M.startLiveVoiceSession]: AuthOrchestrationReadScope,
-    [M.getLatestScreenshot]: AuthOrchestrationReadScope,
-    [M.subscribeGlobalDictation]: AuthOrchestrationReadScope,
   },
   handlers: () =>
     BotsRpcGroup.toLayer(
@@ -120,17 +113,6 @@ export const BOTS_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
           Effect.flatMap(ReleaseService, (releases) => releases.getDeployStatus(input)),
         [M.setProjectReleasePrefs]: (input) =>
           Effect.flatMap(ReleaseService, (releases) => releases.setProjectReleasePrefs(input)),
-        [M.synthesizeVoice]: (input) =>
-          Effect.flatMap(VoiceTtsService, (voice) => voice.synthesize(input)),
-        [M.getVoiceConfig]: () => Effect.flatMap(VoiceTtsService, (voice) => voice.getConfig()),
-        [M.saveVoiceConfig]: (input) =>
-          Effect.flatMap(VoiceTtsService, (voice) => voice.saveConfig(input)),
-        [M.startLiveVoiceSession]: (input) =>
-          Effect.flatMap(VoiceTtsService, (voice) => voice.startLiveSession(input)),
-        [M.getLatestScreenshot]: () =>
-          Effect.flatMap(VoiceTtsService, (voice) => voice.getLatestScreenshot()),
-        [M.subscribeGlobalDictation]: () =>
-          Stream.unwrap(Effect.map(VoiceTtsService, (voice) => voice.globalDictationStream)),
       }),
     ),
 });

@@ -15,12 +15,9 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  MicIcon,
   PlayIcon,
   RocketIcon,
   SlidersHorizontalIcon,
-  Volume2Icon,
-  VolumeXIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -108,19 +105,6 @@ import {
   toggleSidebarWidget,
 } from "./sidebarWidgets.ts";
 import { startThreadRelease, useCueReleases } from "./useCueReleases.ts";
-import {
-  cancelVoiceCommandListen,
-  readActiveVoicePrompt,
-  readVoiceBriefingEnabled,
-  readVoiceListeningState,
-  setActiveVoicePrompt,
-  setVoiceBriefingEnabled,
-  speakNeuralBriefing,
-  subscribeActiveVoicePrompt,
-  subscribeVoiceBriefingEnabled,
-  subscribeVoiceListeningState,
-  toggleVoiceCommandListen,
-} from "./voiceBriefing.ts";
 
 const RECENT_FINISHED_WINDOW_MS = 20 * 60 * 1000;
 const IDLE_RETURN_THRESHOLD_MS = 15 * 60 * 1000;
@@ -128,37 +112,6 @@ const WELCOME_BACK_WINDOW_MS = 3 * 60 * 1000;
 const EMPTY_SCHEDULED_TASKS: ReadonlyArray<ScheduledTask> = [];
 const EMPTY_TRACKED_DEPLOY_STATUSES: ReadonlyArray<TrackedThreadDeployStatus> = [];
 const MAX_DEPLOY_PROBE_THREADS = 12;
-
-const MIC_METER_BARS = [
-  { id: "bar-1", weight: 0.55 },
-  { id: "bar-2", weight: 0.85 },
-  { id: "bar-3", weight: 1 },
-  { id: "bar-4", weight: 0.8 },
-  { id: "bar-5", weight: 0.5 },
-] as const;
-
-function MicLevelMeter(props: { readonly level: number; readonly live: boolean }) {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(props.level) ? props.level : 0));
-  const boosted = clamped > 0.008 ? Math.min(1, Math.pow(clamped, 0.55) * 1.25) : 0;
-  const active = boosted > 0.06;
-  return (
-    <span aria-hidden="true" className="inline-flex h-3.5 shrink-0 items-end gap-[2px] px-0.5">
-      {MIC_METER_BARS.map((bar) => {
-        const heightPx = Math.max(3, Math.round(3 + boosted * bar.weight * 11));
-        return (
-          <span
-            key={bar.id}
-            style={{ height: `${heightPx}px` }}
-            className={cn(
-              "w-[2.5px] rounded-full",
-              active ? (props.live ? "bg-success" : "bg-info") : "bg-muted-foreground/35",
-            )}
-          />
-        );
-      })}
-    </span>
-  );
-}
 
 export { describeThreadPlainly } from "./cueThreadStatus.ts";
 
@@ -175,103 +128,6 @@ function dotClassForTone(tone: ThreadPlainState["tone"]): string {
     default:
       return "bg-muted-foreground/50";
   }
-}
-
-/** Quiet, icon-only voice controls so voice stays out of the way when muted. */
-export function VoiceToggleButton(props: { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const voiceEnvironmentId = primaryEnvironmentId ?? props.environmentId;
-  const enabled = useSyncExternalStore(
-    subscribeVoiceBriefingEnabled,
-    readVoiceBriefingEnabled,
-    () => false,
-  );
-  const voiceListening = useSyncExternalStore(
-    subscribeVoiceListeningState,
-    readVoiceListeningState,
-    () => ({ listening: false, available: false, transcript: "", liveActive: false }),
-  );
-  const isLive = voiceListening.liveActive === true;
-
-  return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={() => toggleVoiceCommandListen()}
-              aria-label={
-                isLive
-                  ? gt("Hang up live voice session")
-                  : voiceListening.listening
-                    ? gt("Stop listening for voice command")
-                    : gt("Speak a voice command")
-              }
-              className={cn(
-                "inline-flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors",
-                isLive
-                  ? "border-success/60 bg-success/20 text-success-foreground"
-                  : voiceListening.listening
-                    ? "border-info/60 bg-info/20 text-info-foreground"
-                    : "border-transparent text-muted-foreground/80 hover:bg-accent/70 hover:text-foreground",
-              )}
-            />
-          }
-        >
-          <MicIcon className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipPopup side="bottom">
-          {isLive
-            ? gt("Hang up live voice")
-            : voiceListening.listening
-              ? gt("Stop listening")
-              : gt("Talk to Cue")}
-        </TooltipPopup>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={() => {
-                const next = !enabled;
-                setVoiceBriefingEnabled(next);
-                if (next) {
-                  void speakNeuralBriefing(voiceEnvironmentId, "Voice on.", {
-                    onError: (message) => {
-                      toastManager.add(
-                        stackedThreadToast({
-                          type: "error",
-                          title: gt("Couldn't play voice"),
-                          description: message,
-                        }),
-                      );
-                    },
-                  });
-                }
-              }}
-              aria-label={enabled ? gt("Turn voice briefings off") : gt("Turn voice briefings on")}
-              aria-pressed={enabled}
-              className={cn(
-                "inline-flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors",
-                enabled
-                  ? "border-info/45 bg-info/15 text-info-foreground"
-                  : "border-transparent text-muted-foreground/75 hover:bg-accent/70 hover:text-foreground",
-              )}
-            />
-          }
-        >
-          {enabled ? <Volume2Icon className="size-3.5" /> : <VolumeXIcon className="size-3.5" />}
-        </TooltipTrigger>
-        <TooltipPopup side="bottom">
-          {enabled ? gt("Voice briefings on (click to mute)") : gt("Voice briefings muted")}
-        </TooltipPopup>
-      </Tooltip>
-    </div>
-  );
 }
 
 type ProactiveCard =
@@ -352,16 +208,6 @@ export function CueBrainView(props: CueBrainViewProps) {
   const { releases, dismiss: dismissRelease } = useCueReleases(props.environmentId);
   const envAccess = useTasksWebAccess(props.environmentId);
 
-  const voicePrompt = useSyncExternalStore(
-    subscribeActiveVoicePrompt,
-    readActiveVoicePrompt,
-    () => null,
-  );
-  const voiceListening = useSyncExternalStore(
-    subscribeVoiceListeningState,
-    readVoiceListeningState,
-    () => ({ listening: false, available: false, transcript: "", liveActive: false }),
-  );
   const deployStatus = useSyncExternalStore(
     subscribeThreadDeployStatus,
     () => readThreadDeployStatus(props.environmentId, props.threadId),
@@ -982,9 +828,6 @@ export function CueBrainView(props: CueBrainViewProps) {
     }
   }, [deployStatus, gt, props.environmentId, savingAutoDeploy]);
 
-  const isLiveSession = voiceListening.liveActive === true;
-  const isListeningReply =
-    isLiveSession || voiceListening.listening || voicePrompt?.autoListening === true;
   const workingTotal = groupedThreads.working.length + runningSchedules.length;
   const hasVisibleActivity =
     (widgets.needsYou && proactiveCards.length > 0) ||
@@ -1215,118 +1058,8 @@ export function CueBrainView(props: CueBrainViewProps) {
               </div>
             </PopoverPopup>
           </Popover>
-          <VoiceToggleButton environmentId={props.environmentId} />
         </div>
       </div>
-
-      {/* Active Voice strip: ONLY mounts while talking or right after a voice briefing */}
-      {voicePrompt ? (
-        <div
-          className={cn(
-            "flex shrink-0 flex-col gap-1.5 border-b px-3 py-2",
-            isLiveSession ? "border-success/40 bg-success/[0.08]" : "border-info/35 bg-info/[0.08]",
-          )}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <div className="flex min-w-0 items-center gap-1.5">
-                {isListeningReply ? (
-                  <MicLevelMeter level={voiceListening.level ?? 0} live={isLiveSession} />
-                ) : null}
-                <span className="truncate text-xs font-medium text-foreground">
-                  {isLiveSession
-                    ? voiceListening.transcript ||
-                      (voicePrompt.kind === "command"
-                        ? gt("Live voice session")
-                        : gt("Live · {title}", { title: voicePrompt.title }))
-                    : isListeningReply
-                      ? voiceListening.transcript ||
-                        (voicePrompt.kind === "command"
-                          ? gt("Listening for voice action…")
-                          : gt("Listening for {title}…", { title: voicePrompt.title }))
-                      : voicePrompt.kind === "thread_done"
-                        ? gt("{title} finished", { title: voicePrompt.title })
-                        : voicePrompt.title}
-                </span>
-              </div>
-              <span className="truncate text-[10.5px] text-muted-foreground">
-                {isLiveSession
-                  ? gt("Speak anytime to interrupt")
-                  : voicePrompt.lastHeard
-                    ? gt('Heard "{text}"', { text: voicePrompt.lastHeard })
-                    : gt("Say merge, deploy, settle, snooze, status, remind me, or tell it…")}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => cancelVoiceCommandListen()}
-              aria-label={gt("Dismiss voice prompt")}
-              className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-            >
-              <XIcon className="size-3.5" />
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="xs"
-              variant={
-                isLiveSession ? "destructive-outline" : isListeningReply ? "default" : "outline"
-              }
-              onClick={() => toggleVoiceCommandListen()}
-            >
-              <MicIcon className="size-3" />
-              {isLiveSession ? gt("Hang up") : isListeningReply ? gt("Listening…") : gt("Speak")}
-            </Button>
-            {voicePrompt.threadId ? (
-              <>
-                {voicePrompt.kind === "thread_done" || voicePrompt.kind === "command" ? (
-                  <>
-                    <Button
-                      size="xs"
-                      onClick={() => {
-                        if (isLiveSession) cancelVoiceCommandListen();
-                        else setActiveVoicePrompt(null);
-                        void runRelease(voicePrompt.environmentId, voicePrompt.threadId, "deploy");
-                      }}
-                    >
-                      <RocketIcon className="size-3" />
-                      {gt("Deploy")}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() => {
-                        if (isLiveSession) cancelVoiceCommandListen();
-                        else setActiveVoicePrompt(null);
-                        void settleThread({
-                          environmentId: voicePrompt.environmentId,
-                          input: { threadId: voicePrompt.threadId },
-                        });
-                      }}
-                    >
-                      <CheckIcon className="size-3" />
-                      {gt("Settle")}
-                    </Button>
-                  </>
-                ) : null}
-                {voicePrompt.kind !== "command" ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => {
-                      if (isLiveSession) cancelVoiceCommandListen();
-                      else setActiveVoicePrompt(null);
-                      openThread(voicePrompt.environmentId, voicePrompt.threadId);
-                    }}
-                  >
-                    {gt("Open")}
-                  </Button>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
 
       {/* 2. Live Activity widgets (Needs you, Working, Recent) */}
       {anyActivityWidgetEnabled || !anyWidgetEnabled ? (
