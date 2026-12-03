@@ -61,9 +61,11 @@ export function resolveVersionMismatch(
   const serverCore = versionCore(normalizedServerVersion);
   const clientBuild = parseSemver(normalizedClientVersion)?.prerelease[0];
   const serverBuild = parseSemver(normalizedServerVersion)?.prerelease[0];
-  // Nightly and Cue builds share a core version, so their build stamps decide the order.
+  // Nightly, beta, and legacy Cue builds share a core version, so their prerelease order decides skew.
   const compareBuilds =
-    clientBuild === serverBuild && (clientBuild === "nightly" || clientBuild === "cue");
+    (clientBuild === serverBuild &&
+      (clientBuild === "nightly" || clientBuild === "beta" || clientBuild === "cue")) ||
+    (serverBuild === "beta" && clientBuild === undefined);
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(

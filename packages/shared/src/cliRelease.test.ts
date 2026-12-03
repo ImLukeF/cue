@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from "./cliRelease.ts";
+import {
+  cliArchiveTarCommand,
+  cliReleaseAssetUrl,
+  newestCliReleaseVersion,
+  parseChecksums,
+} from "./cliRelease.ts";
 
 describe("cliRelease", () => {
   it("parses sha256sum output including binary-mode markers", () => {
@@ -37,6 +42,19 @@ describe("cliRelease", () => {
     expect(newestCliReleaseVersion(releases, "preview")).toBe("1.2.4-preview.20260912.8");
     expect(newestCliReleaseVersion(releases, "nightly")).toBe("1.2.4-nightly.20260912.7");
     expect(newestCliReleaseVersion(releases, "stable")).toBe("1.2.3");
+    expect(newestCliReleaseVersion([{ tag_name: "core-v0.2.0" }], "stable")).toBe("0.2.0");
     expect(newestCliReleaseVersion([{ tag_name: "v1.2.3" }], "preview")).toBeUndefined();
+  });
+
+  it("uses core-v tags for Cue stable GitHub releases and v tags for betas and mirrors", () => {
+    expect(cliReleaseAssetUrl("0.2.0", "SHA256SUMS")).toBe(
+      "https://github.com/ImLukeF/cue/releases/download/core-v0.2.0/SHA256SUMS",
+    );
+    expect(cliReleaseAssetUrl("0.2.0-beta.9", "SHA256SUMS")).toBe(
+      "https://github.com/ImLukeF/cue/releases/download/v0.2.0-beta.9/SHA256SUMS",
+    );
+    expect(cliReleaseAssetUrl("0.2.0", "SHA256SUMS", "https://mirror.example/releases")).toBe(
+      "https://mirror.example/releases/v0.2.0/SHA256SUMS",
+    );
   });
 });

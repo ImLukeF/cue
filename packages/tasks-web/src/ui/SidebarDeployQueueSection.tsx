@@ -13,6 +13,11 @@ import { useEffect, useState } from "react";
 
 import { PullRequestGlyph } from "../../../../apps/web/src/components/pullRequest/pullRequestIcons.tsx";
 import { stackedThreadToast, toastManager } from "../../../../apps/web/src/components/ui/toast.tsx";
+import {
+  Tooltip,
+  TooltipPopup,
+  TooltipTrigger,
+} from "../../../../apps/web/src/components/ui/tooltip.tsx";
 import { cn } from "../../../../apps/web/src/lib/utils.ts";
 import type { TrackedThreadDeployStatus } from "../../../../apps/web/src/product/releaseActions.ts";
 import { readTasksWebClient } from "../environmentApi.ts";
@@ -231,6 +236,33 @@ export function summarizeDeployQueue(input: {
   };
 }
 
+export interface ReadyToDeployGroup {
+  readonly projectKey: string;
+  readonly projectTitle: string;
+  readonly items: ReadonlyArray<ReadyToDeployItem>;
+}
+
+/** Groups ready-to-deploy items by project while keeping the freshest project first. */
+export function groupReadyDeployItems(
+  items: ReadonlyArray<ReadyToDeployItem>,
+): ReadonlyArray<ReadyToDeployGroup> {
+  const groups = new Map<string, { readonly projectTitle: string; items: ReadyToDeployItem[] }>();
+  for (const item of items) {
+    const projectKey = `${item.environmentId}:${item.projectId}`;
+    const existing = groups.get(projectKey);
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      groups.set(projectKey, { projectTitle: item.projectTitle, items: [item] });
+    }
+  }
+  return Array.from(groups.entries(), ([projectKey, group]) => ({
+    projectKey,
+    projectTitle: group.projectTitle,
+    items: group.items,
+  }));
+}
+
 export interface SidebarDeployQueueSectionProps {
   readonly environmentId: EnvironmentId;
   readonly summary: DeployQueueSummary;
@@ -245,9 +277,15 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
   const [restartingJobId, setRestartingJobId] = useState<string | null>(null);
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
   const [startingKey, setStartingKey] = useState<string | null>(null);
+  const [armedAction, setArmedAction] = useState<{
+    readonly itemKey: string;
+    readonly kind: ReleaseJobKind;
+  } | null>(null);
 
   const { summary } = props;
   if (summary.totalCount === 0) return null;
+
+  const readyGroups = groupReadyDeployItems(summary.readyItems);
 
   const triggerRelease = async (
     environmentId: EnvironmentId,
@@ -320,12 +358,166 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
   const handleStartReady = async (item: ReadyToDeployItem, kind: ReleaseJobKind) => {
     const busyKey = `${item.key}:${kind}`;
     if (startingKey === busyKey) return;
+    setArmedAction(null);
     setStartingKey(busyKey);
     try {
       await triggerRelease(item.environmentId, item.threadId, kind);
     } finally {
       setStartingKey((cur) => (cur === busyKey ? null : cur));
     }
+  };
+
+  const renderReadyRow = (item: ReadyToDeployItem, inProjectGroup: boolean) => {
+    const merging = startingKey === `${item.key}:merge`;
+    const deploying = startingKey === `${item.key}:deploy`;
+    const busy = merging || deploying;
+    const armedKind = armedAction?.itemKey === item.key ? armedAction.kind : null;
+    const commitLabel =
+      item.undeployedCommits === 1
+        ? gt("1 commit")
+        : gt("{count} commits", { count: item.undeployedCommits });
+    const branchLabel = item.branch && !isDefaultMainBranch(item.branch) ? item.branch : null;
+    const headline = inProjectGroup
+      ? (item.threadTitle ?? branchLabel ?? item.projectTitle)
+      : item.projectTitle;
+    const subline = inProjectGroup
+      ? branchLabel && branchLabel !== headline
+        ? `${branchLabel} · ${commitLabel}`
+        : commitLabel
+      : item.threadTitle && branchLabel
+        ? `${item.threadTitle} · ${branchLabel}`
+        : (item.threadTitle ?? branchLabel);
+
+    const confirmMessage =
+      armedKind === "merge"
+        ? branchLabel
+          ? gt("Merge {branch} into main without deploying?", { branch: branchLabel })
+          : gt("Merge into main without deploying?")
+        : item.canMergeBranch
+          ? branchLabel
+            ? gt("Merge {branch} into main & deploy {project}?", {
+                branch: branchLabel,
+                project: item.projectTitle,
+              })
+            : gt("Merge into main & deploy {project}?", { project: item.projectTitle })
+          : gt("Deploy {project} ({commits})?", {
+              project: item.projectTitle,
+              commits: commitLabel,
+            });
+
+    return (
+      <div
+        key={`ready:${item.key}`}
+        className={cn(
+          "flex min-w-0 flex-col gap-1.5",
+          inProjectGroup
+            ? "border-t border-border/50 px-2 py-1.5 first:border-t-0"
+            : "rounded-md border border-border/70 bg-background/60 px-2 py-1.5",
+        )}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => props.onOpenThread(item.environmentId, item.threadId)}
+            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              {!inProjectGroup ? (
+                <RocketIcon className="size-3 shrink-0 text-muted-foreground" />
+              ) : null}
+              <span className="truncate text-xs font-medium text-foreground">{headline}</span>
+              {!inProjectGroup ? (
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                  {commitLabel}
+                </span>
+              ) : null}
+            </div>
+            {subline ? (
+              <span
+                className={cn(
+                  "truncate text-[10px] text-muted-foreground",
+                  !inProjectGroup && "pl-4.5",
+                )}
+              >
+                {subline}
+              </span>
+            ) : null}
+          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {item.canMergeBranch ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={gt("Merge {project} to main only", {
+                        project: item.projectTitle,
+                      })}
+                      onClick={() => setArmedAction({ itemKey: item.key, kind: "merge" })}
+                      className="inline-flex items-center justify-center rounded-md border border-border bg-card p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                    />
+                  }
+                >
+                  <PullRequestGlyph.merged className="size-3" />
+                </TooltipTrigger>
+                <TooltipPopup side="top">
+                  {gt("Merge to main only (without deploying)")}
+                </TooltipPopup>
+              </Tooltip>
+            ) : null}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setArmedAction({ itemKey: item.key, kind: "deploy" })}
+              className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {deploying
+                ? gt("Starting…")
+                : merging
+                  ? gt("Merging…")
+                  : item.canMergeBranch
+                    ? gt("Merge & Deploy")
+                    : gt("Deploy")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (armedAction?.itemKey === item.key) setArmedAction(null);
+                props.onDismissReadyDeploy(item.key);
+              }}
+              aria-label={gt("Dismiss deploy notice")}
+              className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <XIcon className="size-3" />
+            </button>
+          </div>
+        </div>
+
+        {armedKind ? (
+          <div className="flex items-center justify-between gap-2 rounded border border-border/80 bg-muted/50 px-2 py-1 text-[11px]">
+            <span className="min-w-0 truncate text-foreground/90">{confirmMessage}</span>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setArmedAction(null)}
+                className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                {gt("Cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleStartReady(item, armedKind)}
+                className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {gt("Approve")}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
   };
 
   const primaryRunning = summary.runningJobs[0] ?? null;
@@ -393,10 +585,13 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
   return (
     <section
       aria-label={gt("Merge & deploy queue")}
-      className={cn("flex shrink-0 flex-col rounded-lg border transition-colors", cardSurfaceClass)}
+      className={cn(
+        "flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border transition-colors",
+        cardSurfaceClass,
+      )}
     >
       {/* Compact universal 1-line summary bar (2 lines only while actively building to show live step) */}
-      <div className="flex flex-col gap-0.5 px-2.5 py-2">
+      <div className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <button
             type="button"
@@ -453,10 +648,17 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
             <button
               type="button"
               disabled={startingKey === `${primaryReady.key}:deploy`}
-              onClick={() => void handleStartReady(primaryReady, "deploy")}
+              onClick={() => {
+                setExpanded(true);
+                setArmedAction({ itemKey: primaryReady.key, kind: "deploy" });
+              }}
               className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              {startingKey === `${primaryReady.key}:deploy` ? gt("Starting…") : gt("Deploy")}
+              {startingKey === `${primaryReady.key}:deploy`
+                ? gt("Starting…")
+                : primaryReady.canMergeBranch
+                  ? gt("Merge & Deploy")
+                  : gt("Deploy")}
             </button>
           ) : (
             <button
@@ -479,16 +681,16 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
 
       {/* Expandable universal dropdown showing every Merge & Deploy item across the app */}
       {expanded ? (
-        <div className="flex max-h-72 flex-col gap-1.5 overflow-y-auto border-t border-border/60 p-2">
+        <div className="flex min-w-0 flex-col gap-1.5 border-t border-border/60 p-2">
           {/* Running jobs */}
           {summary.runningJobs.map((job) => (
             <button
               key={`run:${job.id}`}
               type="button"
               onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
-              className="flex w-full flex-col gap-0.5 rounded-md border border-info/25 bg-background/70 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
+              className="flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-info/25 bg-background/70 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
             >
-              <div className="flex min-w-0 items-center justify-between gap-2">
+              <div className="flex w-full min-w-0 items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   {job.kind === "merge" ? (
                     <PullRequestGlyph.merged className="size-3 shrink-0 text-info-foreground" />
@@ -508,7 +710,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 </div>
                 <ElapsedLabel startedAt={job.startedAt} />
               </div>
-              <span className="truncate pl-4.5 font-mono text-[11px] text-info-foreground/90">
+              <span className="w-full truncate pl-4.5 font-mono text-[11px] text-info-foreground/90">
                 {job.step}
               </span>
             </button>
@@ -522,7 +724,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 key={`queued:${job.id}`}
                 type="button"
                 onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
-                className="flex w-full items-center justify-between gap-2 rounded-md border border-border/70 bg-background/55 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
+                className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border/70 bg-background/55 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   {job.kind === "merge" ? (
@@ -552,7 +754,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
           {summary.restartJobs.map((job) => (
             <div
               key={`restart:${job.id}`}
-              className="flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success-surface/65 px-2 py-1.5"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-success/30 bg-success-surface/65 px-2 py-1.5"
             >
               <button
                 type="button"
@@ -591,9 +793,9 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
           {summary.failedJobs.map((job) => (
             <div
               key={`failed:${job.id}`}
-              className="flex flex-col gap-1 rounded-md border border-error/30 bg-error-surface/65 px-2 py-1.5"
+              className="flex min-w-0 flex-col gap-1 rounded-md border border-error/30 bg-error-surface/65 px-2 py-1.5"
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-start justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
@@ -635,66 +837,29 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
             </div>
           ))}
 
-          {/* Universal ready-to-merge / ready-to-deploy list across every project & thread */}
-          {summary.readyItems.map((item) => {
-            const merging = startingKey === `${item.key}:merge`;
-            const deploying = startingKey === `${item.key}:deploy`;
+          {/* Universal ready-to-merge / ready-to-deploy list grouped by project */}
+          {readyGroups.map((group) => {
+            if (group.items.length === 1) {
+              return renderReadyRow(group.items[0]!, false);
+            }
             return (
               <div
-                key={`ready:${item.key}`}
-                className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1.5"
+                key={`ready-group:${group.projectKey}`}
+                className="flex min-w-0 flex-col overflow-hidden rounded-md border border-border/70 bg-background/60"
               >
-                <button
-                  type="button"
-                  onClick={() => props.onOpenThread(item.environmentId, item.threadId)}
-                  className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                >
+                <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border/50 px-2 py-1">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <RocketIcon className="size-3 shrink-0 text-muted-foreground" />
                     <span className="truncate text-xs font-medium text-foreground">
-                      {item.projectTitle}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                      {item.undeployedCommits === 1
-                        ? gt("1 commit")
-                        : gt("{count} commits", { count: item.undeployedCommits })}
+                      {group.projectTitle}
                     </span>
                   </div>
-                  {item.threadTitle || item.branch ? (
-                    <span className="truncate pl-4.5 text-[10px] text-muted-foreground">
-                      {item.threadTitle && item.branch && !isDefaultMainBranch(item.branch)
-                        ? `${item.threadTitle} · ${item.branch}`
-                        : (item.threadTitle ?? item.branch)}
-                    </span>
-                  ) : null}
-                </button>
-                <div className="flex shrink-0 items-center gap-1">
-                  {item.canMergeBranch ? (
-                    <button
-                      type="button"
-                      disabled={merging || deploying}
-                      onClick={() => void handleStartReady(item, "merge")}
-                      className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                    >
-                      {merging ? gt("Merging…") : gt("Merge")}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={merging || deploying}
-                    onClick={() => void handleStartReady(item, "deploy")}
-                    className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                  >
-                    {deploying ? gt("Starting…") : gt("Deploy")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => props.onDismissReadyDeploy(item.key)}
-                    aria-label={gt("Dismiss deploy notice")}
-                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    <XIcon className="size-3" />
-                  </button>
+                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                    {gt("{count} branches", { count: group.items.length })}
+                  </span>
+                </div>
+                <div className="flex min-w-0 flex-col">
+                  {group.items.map((item) => renderReadyRow(item, true))}
                 </div>
               </div>
             );

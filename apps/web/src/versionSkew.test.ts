@@ -115,6 +115,21 @@ describe("versionSkew", () => {
     expect(resolveVersionMismatch("0.0.34")?.serverVersion).toBe("0.0.34");
   });
 
+  it("orders Cue beta builds numerically and upgrades beta servers to stable", () => {
+    branding.APP_VERSION = "0.2.0-beta.10";
+
+    expect(resolveVersionMismatch("0.2.0-beta.10")).toBeNull();
+    expect(resolveVersionMismatch("0.2.0-beta.11")).toBeNull();
+    expect(resolveVersionMismatch("0.2.0")).toBeNull();
+    expect(resolveVersionMismatch("0.2.0-beta.9")?.serverVersion).toBe("0.2.0-beta.9");
+    expect(resolveVersionMismatch("0.1.13-cue.202612021320")?.serverVersion).toBe(
+      "0.1.13-cue.202612021320",
+    );
+
+    branding.APP_VERSION = "0.2.0";
+    expect(resolveVersionMismatch("0.2.0-beta.10")?.serverVersion).toBe("0.2.0-beta.10");
+  });
+
   it("still warns when a nightly client outruns the server by a release", () => {
     branding.APP_VERSION = "0.0.35-nightly.20260818.1124";
 
