@@ -379,9 +379,25 @@ export function getThreadListV2OrderedSection(input: {
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
+  function isHiddenFromMobileThreadList(
+    thread: Pick<EnvironmentThreadShell, "id" | "sidebarHidden">,
+  ): boolean {
+    return (
+      thread.sidebarHidden === true ||
+      thread.id.startsWith("bot-chat:") ||
+      thread.id.startsWith("bot-chat-")
+    );
+  }
+
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const threads = input.threads.filter((thread) => {
-    if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
+    if (
+      thread.archivedAt !== null ||
+      !isListedThreadLineage(thread.lineage) ||
+      isHiddenFromMobileThreadList(thread)
+    ) {
+      return false;
+    }
     if (
       (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
       thread.settledOverride === "settled" &&
@@ -768,6 +784,9 @@ export function buildThreadListV2Items(input: {
     (thread) =>
       thread.archivedAt === null &&
       isListedThreadLineage(thread.lineage) &&
+      thread.sidebarHidden !== true &&
+      !thread.id.startsWith("bot-chat:") &&
+      !thread.id.startsWith("bot-chat-") &&
       (input.environmentId === null || thread.environmentId === input.environmentId) &&
       (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
   );

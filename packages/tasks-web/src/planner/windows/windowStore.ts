@@ -21,6 +21,11 @@ export interface CreateWindowInitial {
   readonly afterTaskId?: string;
 }
 
+export interface CreateAutomationWindowInitial {
+  readonly projectId?: string | null;
+  readonly tags?: ReadonlyArray<string>;
+}
+
 export type PlannerWindow =
   | {
       readonly kind: "create";
@@ -44,6 +49,7 @@ export type PlannerWindow =
       readonly automationId: string | null;
       readonly z: number;
       readonly position?: WindowPosition;
+      readonly initial?: CreateAutomationWindowInitial;
     };
 
 /** Above the page and its sheets, below menus and popovers (z-[130]). */
@@ -82,9 +88,18 @@ export class WindowStore {
   }
 
   /** Opens a window for a new automation. */
-  openCreateAutomation(): string {
+  openCreateAutomation(initial?: CreateAutomationWindowInitial): string {
     const id = `create-automation-${nextCreate++}`;
-    this.set([...this.windows, { kind: "automation", id, automationId: null, z: this.bump() }]);
+    this.set([
+      ...this.windows,
+      {
+        kind: "automation",
+        id,
+        automationId: null,
+        z: this.bump(),
+        ...(initial ? { initial } : {}),
+      },
+    ]);
     return id;
   }
 

@@ -1,4 +1,8 @@
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopeProjectRef,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { FolderIcon } from "lucide-react";
@@ -20,6 +24,7 @@ import { BranchToolbarEnvironmentSelector } from "../components/BranchToolbarEnv
 import { BranchToolbarEnvModeSelector } from "../components/BranchToolbarEnvModeSelector";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useIsCompactComposerChat } from "../composerFooter/compactComposer";
+import { useClaimedSidebarThreadKeys } from "../product/sidebarThreadClaims";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useProject, useThreadShell, useThreadShellsForProjectRefs } from "../state/entities";
 import { hasContextRowControls, resolveContextRowControls } from "./contextRowControls";
@@ -28,9 +33,11 @@ import { CONTEXT_ROW_QUIET_CONTROLS_CLASS, CONTEXT_ROW_SEPARATOR_CLASS } from ".
 function formatBotFolderLabel(workspaceRoot: string): string {
   const trimmed = workspaceRoot.trim().replace(/[\\/]+$/, "");
   if (!trimmed) return "";
-  const homeMatch = /^\/(?:Users|home)\/[^/]+(\/.*)?$/u.exec(trimmed);
+  const homeMatch = /^(?:\/(?:Users|home)\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)([\\/].*)?$/u.exec(
+    trimmed,
+  );
   if (homeMatch) {
-    return `~${homeMatch[1] ?? ""}`;
+    return `~${(homeMatch[1] ?? "").replace(/\\/g, "/")}`;
   }
   return trimmed;
 }
@@ -136,8 +143,12 @@ export const CueComposerContextRow = memo(function CueComposerContextRow({
   };
 
   const isBotChatFromHeader = useIsCompactComposerChat(environmentId, threadId);
+  const claimedSidebarThreads = useClaimedSidebarThreadKeys();
   const isBotChat =
-    isBotChatFromHeader || threadId.startsWith("bot-chat:") || threadId.startsWith("bot-chat-");
+    isBotChatFromHeader ||
+    threadId.startsWith("bot-chat:") ||
+    threadId.startsWith("bot-chat-") ||
+    claimedSidebarThreads.has(scopedThreadKey(threadRef));
   const isScratch =
     activeProject !== null &&
     isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId));

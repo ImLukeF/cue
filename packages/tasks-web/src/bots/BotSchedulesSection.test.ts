@@ -255,7 +255,10 @@ describe("BotSchedulesSection", () => {
       newButton!.props.onClick();
     });
     expect(harness.storeAutomationsView).toHaveBeenCalledWith(ENV_ID);
-    expect(harness.openCreateAutomation).toHaveBeenCalledTimes(1);
+    expect(harness.openCreateAutomation).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      tags: [`bot:${BOT_ID}`],
+    });
     expect(harness.navigate).toHaveBeenCalledWith({ to: "/tasks", search: { view: "table" } });
 
     view.unmount();

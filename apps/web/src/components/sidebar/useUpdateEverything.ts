@@ -22,6 +22,10 @@ import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification
 import { useProviderUpdates } from "../ProviderUpdatesAction";
 import { SERVER_UP_TO_DATE_NOTE, useIsServerStillUpToDate } from "~/serverUpToDate/serverUpToDate";
 import {
+  BOOT_SERVICE_RELEASE_BUILDING_NOTE,
+  useBootServiceReleaseAvailability,
+} from "~/serverUpToDate/bootServiceReleaseAvailability";
+import {
   canUpdateServer,
   type ServerUpdateOutcome,
   type ServerUpdateTarget,
@@ -95,10 +99,22 @@ export function useUpdateEverything(
   const isStillUpToDate = useIsServerStillUpToDate();
   const stillUpToDate = (server: ServerUpdateTarget) =>
     channelSwitch === undefined && isStillUpToDate(server);
+  const bootServiceReleaseAvailability = useBootServiceReleaseAvailability(
+    channelSwitch === undefined
+      ? candidateServers
+          .filter((server) => server.selfUpdate === "boot-service" && !stillUpToDate(server))
+          .map((server) => server.targetVersion)
+      : [],
+  );
+  const releaseStillBuilding = (server: ServerUpdateTarget) =>
+    channelSwitch === undefined &&
+    server.selfUpdate === "boot-service" &&
+    bootServiceReleaseAvailability(server.targetVersion) === "pending";
   const servers = candidateServers.filter(
     (server) =>
       (server.selfUpdate === "desktop-managed" || server.selfUpdate === "boot-service") &&
-      !stillUpToDate(server),
+      !stillUpToDate(server) &&
+      !releaseStillBuilding(server),
   );
   const skipped: ReadonlyArray<SkippedMachine> = [
     ...unreachable,
@@ -109,7 +125,9 @@ export function useUpdateEverything(
         label: server.serverLabel,
         reason: stillUpToDate(server)
           ? resolve(SERVER_UP_TO_DATE_NOTE)
-          : gt("Update it on that machine"),
+          : releaseStillBuilding(server)
+            ? resolve(BOOT_SERVICE_RELEASE_BUILDING_NOTE)
+            : gt("Update it on that machine"),
       })),
   ];
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.

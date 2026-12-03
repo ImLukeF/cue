@@ -291,16 +291,18 @@ function AutomationSettings(props: {
   const locale = useLocale();
   const { automations, windows, projects } = usePlanner();
   const { automation } = props;
-  const [form, setForm] = useState<AutomationFormState>(() =>
-    automation
-      ? automationFormOf(automation)
-      : emptyAutomationForm(
-          props.defaultProjectId ??
-            projects.find((project) => !project.inbox)?.id ??
-            projects[0]?.id ??
-            null,
-        ),
-  );
+  const [form, setForm] = useState<AutomationFormState>(() => {
+    if (automation) return automationFormOf(automation);
+    const initial = props.window.initial;
+    const base = emptyAutomationForm(
+      initial?.projectId ??
+        props.defaultProjectId ??
+        projects.find((project) => !project.inbox)?.id ??
+        projects[0]?.id ??
+        null,
+    );
+    return initial?.tags?.length ? { ...base, tags: [...initial.tags] } : base;
+  });
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const scheduleBefore = useRef<AutomationFormState | null>(null);
   const [deleting, setDeleting] = useState(false);
