@@ -6,6 +6,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { APP_VERSION } from "~/branding";
 import { isElectron } from "../../env";
 import { m } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -340,12 +341,21 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
+    let appCheckFailed = false;
+    let appUpdateFound = false;
     const appCheck = !canCheckForUpdate(state)
       ? Promise.resolve()
       : bridge
           .checkForUpdate()
           .then((result) => {
-            if (result.checked) return;
+            if (result.checked) {
+              appUpdateFound =
+                result.state.status === "available" ||
+                result.state.status === "downloading" ||
+                result.state.status === "downloaded";
+              return;
+            }
+            appCheckFailed = true;
             toastManager.add(
               stackedThreadToast({
                 type: "error",
@@ -358,6 +368,7 @@ function SidebarUpdateControl() {
             );
           })
           .catch((error) => {
+            appCheckFailed = true;
             toastManager.add(
               stackedThreadToast({
                 type: "error",
@@ -375,7 +386,20 @@ function SidebarUpdateControl() {
           .map((machine) => machine.environmentId),
       ),
     ]).finally(() => setProviderCheck(null));
-    void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
+    void Promise.allSettled([appCheck, providersChecked]).then(() => {
+      setIsActionPending(false);
+      if (!appCheckFailed && !appUpdateFound && !everything.hasUpdates) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: gt("Everything is up to date"),
+            description: gt("Cue {version}. All connected machines and tools are current.", {
+              version: APP_VERSION,
+            }),
+          }),
+        );
+      }
+    });
   };
 
   const runEverything = async () => {

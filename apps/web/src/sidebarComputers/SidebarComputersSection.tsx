@@ -377,6 +377,11 @@ function ComputerInfo(props: {
             {computer.description}
           </span>
         </InfoLine>
+        {computer.serverVersion !== null ? (
+          <InfoLine label={gt("Version")}>
+            <span className="tabular-nums">{computer.serverVersion}</span>
+          </InfoLine>
+        ) : null}
         {groups.map((group) => (
           <InfoLine key={group.label} label={m(group.label)}>
             <span className={cn("tabular-nums", group.className)}>{group.count}</span>
