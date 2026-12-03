@@ -1759,6 +1759,19 @@
   "6a97fd3aaafa6dce": "Filter by project",
   "84c10f95f06ce686": "Restarting {project}",
   "a5fd2c75376ef496": "Couldn't restart {project}",
+  "a7c0e12aa08aefee": "1 commit",
+  "966859eaed2c4a3c": "{count} commits",
+  "d0cd46a9cfe7ae0a": "Merge {branch} into main without deploying?",
+  "9707aa1231222c75": "Merge into main without deploying?",
+  "268c09800b1ca935": "Merge {branch} into main & deploy {project}?",
+  "fe2b52bd3014b67f": "Merge into main & deploy {project}?",
+  "74dbd56f4d93013b": "Deploy {project} ({commits})?",
+  "0d71ed5161eb233c": "Merge {project} to main only",
+  "e49b5c73b2bea5e5": "Merge to main only (without deploying)",
+  "a20b495b9e6f82b9": "Iniciando…",
+  "1ae45eb0e7fc6237": "Mesclando…",
+  "bc072c4c878a93fa": "Merge & Deploy",
+  "2f444469e8e0b8ed": "Dismiss deploy notice",
   "83702fd61df7f175": "Mesclando {project}",
   "95985df5359c3f92": "Implantando {project}",
   "f46856407ce60ffe": "Reinício pronto · {project}",
@@ -1771,8 +1784,6 @@
   "ca48915197db99c8": "Reiniciando…",
   "91486e2aef3c35a6": "Restart",
   "c8d660336f72b272": "Tentando novamente…",
-  "a20b495b9e6f82b9": "Iniciando…",
-  "19f3e139131c371e": "Executando em segundo plano. Aguarde terminar antes de reiniciar.",
   "1fad2cfd41665b4e": "Mesclar {project}",
   "5611037f4a821e03": "Implantar {project}",
   "3bc66f86e0bbc192": "Na fila #{position}",
@@ -1780,11 +1791,7 @@
   "f1a081d278e2fcc0": "Dispensar reinício de {project}",
   "8509cb459b5c8e93": "Falha no merge · {project}",
   "2716cbf02dc8aca8": "Dispensar lançamento com falha",
-  "a7c0e12aa08aefee": "1 commit",
-  "966859eaed2c4a3c": "{count} commits",
-  "1ae45eb0e7fc6237": "Mesclando…",
-  "739e53cc339ac41c": "Merge",
-  "2f444469e8e0b8ed": "Dismiss deploy notice",
+  "3d1de5ef588584b6": "{count} branches",
   "662ea9b2f70d5189": "Open a project first",
   "59bb164bd8caf287": "Add a project before creating a schedule.",
   "2da8ee145c88644d": "No model available",
@@ -4638,10 +4645,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ]
+      "c": [" ", "no computador que abriu esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -4653,10 +4657,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ]
+      "c": [" ", "· quem executar recebe este acesso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -8812,6 +8813,7 @@
   "2b82c15cd4dc73c6": "Não foi possível atualizar os arquivos vistos",
   "f85cd11cb736771c": "Checkout feito, mas não confirmado no commit mais recente",
   "406f2d0ee4df0b37": "Não foi possível confirmar este checkout no commit mais recente {term, select, mr {do merge request} cr {da solicitação de alteração} other {do pull request}}, então o código pode ser diferente. Commits locais ou trabalho sem commit mantêm um checkout onde ele está.",
+  "739e53cc339ac41c": "Merge",
   "088bf6e16e4b2021": "Squash e merge",
   "5bc6dff0b3c8881e": "Rebase e merge",
   "965d1caaafb2d40b": "Merge fast-forward",

@@ -1759,6 +1759,19 @@
   "6a97fd3aaafa6dce": "Filter by project",
   "84c10f95f06ce686": "Restarting {project}",
   "a5fd2c75376ef496": "Couldn't restart {project}",
+  "a7c0e12aa08aefee": "1 个提交",
+  "966859eaed2c4a3c": "{count} 个提交",
+  "d0cd46a9cfe7ae0a": "Merge {branch} into main without deploying?",
+  "9707aa1231222c75": "Merge into main without deploying?",
+  "268c09800b1ca935": "Merge {branch} into main & deploy {project}?",
+  "fe2b52bd3014b67f": "Merge into main & deploy {project}?",
+  "74dbd56f4d93013b": "Deploy {project} ({commits})?",
+  "0d71ed5161eb233c": "Merge {project} to main only",
+  "e49b5c73b2bea5e5": "Merge to main only (without deploying)",
+  "a20b495b9e6f82b9": "正在启动…",
+  "1ae45eb0e7fc6237": "正在合并…",
+  "bc072c4c878a93fa": "Merge & Deploy",
+  "2f444469e8e0b8ed": "Dismiss deploy notice",
   "83702fd61df7f175": "正在合并 {project}",
   "95985df5359c3f92": "正在部署 {project}",
   "f46856407ce60ffe": "已可重启 · {project}",
@@ -1771,8 +1784,6 @@
   "ca48915197db99c8": "正在重启…",
   "91486e2aef3c35a6": "Restart",
   "c8d660336f72b272": "正在重试…",
-  "a20b495b9e6f82b9": "正在启动…",
-  "19f3e139131c371e": "正在后台运行，请等待完成后再重启。",
   "1fad2cfd41665b4e": "合并 {project}",
   "5611037f4a821e03": "部署 {project}",
   "3bc66f86e0bbc192": "排队 #{position}",
@@ -1780,11 +1791,7 @@
   "f1a081d278e2fcc0": "关闭 {project} 重启提示",
   "8509cb459b5c8e93": "合并失败 · {project}",
   "2716cbf02dc8aca8": "关闭失败的发布",
-  "a7c0e12aa08aefee": "1 个提交",
-  "966859eaed2c4a3c": "{count} 个提交",
-  "1ae45eb0e7fc6237": "正在合并…",
-  "739e53cc339ac41c": "合并",
-  "2f444469e8e0b8ed": "Dismiss deploy notice",
+  "3d1de5ef588584b6": "{count} branches",
   "662ea9b2f70d5189": "Open a project first",
   "59bb164bd8caf287": "Add a project before creating a schedule.",
   "2da8ee145c88644d": "No model available",
@@ -4642,10 +4649,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "位于打开此页面的计算机上"
-      ]
+      "c": [" ", "位于打开此页面的计算机上"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -4657,10 +4661,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 运行它的任何人都会获得此访问权限"
-      ]
+      "c": [" ", "· 运行它的任何人都会获得此访问权限"]
     }
   ],
   "c54cc9c75db9dc58": "请只批准你刚刚发起的登录。",
@@ -8826,6 +8827,7 @@
   "2b82c15cd4dc73c6": "无法更新已查看的文件",
   "f85cd11cb736771c": "已检出，但未确认是否为最新提交",
   "406f2d0ee4df0b37": "无法确认此工作副本位于该 {term, select, mr {merge request} cr {change request} other {pull request}} 的最新提交，因此其代码可能不同。本地提交或未提交的工作会使工作副本保持在原位置。",
+  "739e53cc339ac41c": "合并",
   "088bf6e16e4b2021": "压缩并合并",
   "5bc6dff0b3c8881e": "变基并合并",
   "965d1caaafb2d40b": "快进合并",

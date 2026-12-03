@@ -1713,7 +1713,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                     <div
                       key={threadKey}
                       className={cn(
-                        "flex flex-col rounded-lg border border-border bg-card px-2.5 py-2 transition-colors",
+                        "flex flex-col rounded-lg border border-border bg-card px-2.5 py-1.5 transition-colors",
                         isCurrent ? "ring-1 ring-border" : "hover:bg-accent/35",
                       )}
                     >
@@ -1742,9 +1742,11 @@ export function CueBrainView(props: CueBrainViewProps) {
                             }
                           />
                         </div>
-                        {projectTitle || subagentCountLabel || remoteTag ? (
+                        {projectTitle || subagentCountLabel || remoteTag || stepLabel ? (
                           <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
-                            {projectTitle ? <span className="truncate">{projectTitle}</span> : null}
+                            {projectTitle ? (
+                              <span className="max-w-[45%] shrink-0 truncate">{projectTitle}</span>
+                            ) : null}
                             {projectTitle && subagentCountLabel ? (
                               <span aria-hidden="true" className="shrink-0 opacity-50">
                                 ·
@@ -1754,12 +1756,17 @@ export function CueBrainView(props: CueBrainViewProps) {
                               <span className="shrink-0">{subagentCountLabel}</span>
                             ) : null}
                             {remoteTag}
+                            {(projectTitle || subagentCountLabel || remoteTag) && stepLabel ? (
+                              <span aria-hidden="true" className="shrink-0 opacity-50">
+                                ·
+                              </span>
+                            ) : null}
+                            {stepLabel ? (
+                              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-info-foreground/90">
+                                {stepLabel}
+                              </span>
+                            ) : null}
                           </div>
-                        ) : null}
-                        {stepLabel ? (
-                          <span className="truncate pl-3.5 font-mono text-[11px] text-info-foreground/90">
-                            {stepLabel}
-                          </span>
                         ) : null}
                       </button>
 

@@ -8,7 +8,7 @@ import {
 import type { ReleaseJob } from "@t3tools/tasks-contracts/v1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ThreadDeployStatus } from "../../../../apps/web/src/product/releaseActions.ts";
-import { summarizeDeployQueue } from "./SidebarDeployQueueSection.tsx";
+import { groupReadyDeployItems, summarizeDeployQueue } from "./SidebarDeployQueueSection.tsx";
 import {
   DEFAULT_SIDEBAR_WIDGETS,
   isDefaultSidebarWidgets,
@@ -296,5 +296,80 @@ describe("summarizeDeployQueue", () => {
     });
     expect(dismissed.readyItems).toEqual([]);
     expect(dismissed.totalCount).toBe(0);
+  });
+
+  it("groups multiple ready branches of the same project together without changing project order", () => {
+    const summary = summarizeDeployQueue({
+      releases: [],
+      readyCandidates: [
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-parley"),
+          status: {
+            ...READY_DEPLOY_STATUS,
+            projectId: "proj-parley",
+            projectTitle: "parley",
+            branch: "luke/bots-rebuild",
+            headSha: "sha-parley-1",
+            undeployedCommits: 1,
+          },
+          threadTitle: "Email Display",
+          updatedAt: "2026-12-03T00:15:00.000Z",
+          isWorktree: true,
+        },
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-cue-a"),
+          status: {
+            ...READY_DEPLOY_STATUS,
+            projectId: "proj-cue",
+            projectTitle: "cue",
+            branch: "cue-public-release-readiness",
+            headSha: "sha-cue-a",
+            undeployedCommits: 1,
+          },
+          threadTitle: "Cue Public Release Readiness",
+          updatedAt: "2026-12-03T00:14:00.000Z",
+          isWorktree: true,
+        },
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-shots"),
+          status: {
+            ...READY_DEPLOY_STATUS,
+            projectId: "proj-shots",
+            projectTitle: "shots",
+            branch: "main",
+            headSha: "sha-shots-1",
+            undeployedCommits: 8,
+          },
+          threadTitle: "Cue Built-In Simulator Praise",
+          updatedAt: "2026-12-03T00:13:00.000Z",
+        },
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-cue-b"),
+          status: {
+            ...READY_DEPLOY_STATUS,
+            projectId: "proj-cue",
+            projectTitle: "cue",
+            branch: "cue-server-update-build-lock",
+            headSha: "sha-cue-b",
+            undeployedCommits: 3,
+          },
+          threadTitle: "Cue Server Update Build Conflict",
+          updatedAt: "2026-12-03T00:12:00.000Z",
+          isWorktree: true,
+        },
+      ],
+      dismissedDeployKeys: new Set(),
+    });
+
+    const groups = groupReadyDeployItems(summary.readyItems);
+    expect(groups.map((g) => g.projectTitle)).toEqual(["parley", "cue", "shots"]);
+    expect(groups[1]?.items.map((i) => i.branch)).toEqual([
+      "cue-public-release-readiness",
+      "cue-server-update-build-lock",
+    ]);
   });
 });
