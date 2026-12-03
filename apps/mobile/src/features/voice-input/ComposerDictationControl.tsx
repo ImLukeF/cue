@@ -1,7 +1,7 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { useGT } from "gt-react-native";
-import { memo, useState, type ReactNode } from "react";
-import { Linking, Pressable, Text as SystemText, View, type LayoutChangeEvent } from "react-native";
+import { memo, type ReactNode } from "react";
+import { Linking, Pressable, Text as SystemText, View } from "react-native";
 import Animated, {
   Easing,
   ReduceMotion,
@@ -19,7 +19,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
 import type { VoiceComposerPresentation } from "./voiceInputPresentation";
-import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
+import { CompactDotMatrixWaveform, DotMatrixVoiceWaveform } from "./DotMatrixWaveform";
 
 const DICTATION_TIMING = {
   duration: 220,
@@ -75,14 +75,6 @@ const DRAFT_TOOLBAR_ENTERING = toolbarFlip(90, 0);
 const DRAFT_TOOLBAR_EXITING = toolbarFlip(0, 90);
 const DICTATION_TOOLBAR_ENTERING = toolbarFlip(-90, 0);
 const DICTATION_TOOLBAR_EXITING = toolbarFlip(0, -90);
-const WAVEFORM_BAR_HEIGHT = 32;
-const WAVEFORM_MIN_BAR_HEIGHT = 2;
-const WAVEFORM_BAR_SPACING = 5;
-const WAVEFORM_TIMING = {
-  duration: 100,
-  easing: Easing.out(Easing.quad),
-  reduceMotion: ReduceMotion.System,
-} as const;
 
 export function ComposerDictationDraftContent(props: {
   readonly children: ReactNode;
@@ -145,94 +137,10 @@ export function ComposerDictationToolbar(props: {
   );
 }
 
-const WaveformBar = memo(function WaveformBar(props: {
-  readonly audioLevels: SharedValue<ReadonlyArray<number>>;
-  readonly sampleIndex: number;
-  readonly height?: number;
-}) {
-  const { audioLevels, sampleIndex } = props;
-  const height = props.height ?? WAVEFORM_BAR_HEIGHT;
-  const animatedStyle = useAnimatedStyle(() => {
-    const level = audioLevels.value[sampleIndex] ?? 0;
-    return {
-      opacity: withTiming(0.22 + level * 0.78, WAVEFORM_TIMING),
-      transform: [
-        {
-          scaleY: withTiming(
-            (WAVEFORM_MIN_BAR_HEIGHT + level * (height - WAVEFORM_MIN_BAR_HEIGHT)) / height,
-            WAVEFORM_TIMING,
-          ),
-        },
-      ],
-    };
-  });
-
-  return (
-    <Animated.View
-      className="w-0.5 rounded-full bg-foreground"
-      style={[{ height }, animatedStyle]}
-    />
-  );
-});
-
-const COMPACT_WAVEFORM_BAR_COUNT = 8;
-const COMPACT_WAVEFORM_BAR_HEIGHT = 14;
-
 export const CompactVoiceWaveform = memo(function CompactVoiceWaveform(props: {
   readonly audioLevels: SharedValue<ReadonlyArray<number>>;
 }) {
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      className="flex-row items-center gap-0.5"
-      style={{ height: COMPACT_WAVEFORM_BAR_HEIGHT }}
-    >
-      {Array.from({ length: COMPACT_WAVEFORM_BAR_COUNT }, (_, index) => (
-        <WaveformBar
-          key={index}
-          audioLevels={props.audioLevels}
-          height={COMPACT_WAVEFORM_BAR_HEIGHT}
-          sampleIndex={VOICE_WAVEFORM_SAMPLE_COUNT - COMPACT_WAVEFORM_BAR_COUNT + index}
-        />
-      ))}
-    </View>
-  );
-});
-
-const VoiceWaveform = memo(function VoiceWaveform(props: {
-  readonly audioLevels: SharedValue<ReadonlyArray<number>>;
-}) {
-  const [barCount, setBarCount] = useState(0);
-  const handleLayout = (event: LayoutChangeEvent) => {
-    setBarCount(
-      Math.max(
-        1,
-        Math.min(
-          VOICE_WAVEFORM_SAMPLE_COUNT,
-          Math.floor(event.nativeEvent.layout.width / WAVEFORM_BAR_SPACING),
-        ),
-      ),
-    );
-  };
-
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      className="min-w-0 flex-1 flex-row items-center justify-between overflow-hidden"
-      style={{ height: WAVEFORM_BAR_HEIGHT }}
-      onLayout={handleLayout}
-    >
-      {Array.from({ length: barCount }, (_, index) => (
-        <WaveformBar
-          key={index}
-          audioLevels={props.audioLevels}
-          sampleIndex={VOICE_WAVEFORM_SAMPLE_COUNT - barCount + index}
-        />
-      ))}
-    </View>
-  );
+  return <CompactDotMatrixWaveform audioLevels={props.audioLevels} />;
 });
 
 /** Use system tabular figures; DM Sans lacks them and would jitter. */
@@ -376,7 +284,7 @@ export function ComposerDictationStatus(props: {
           className="absolute inset-0 min-w-0 flex-row items-center gap-2 px-1"
           style={waveformStyle}
         >
-          <VoiceWaveform audioLevels={props.audioLevels} />
+          <DotMatrixVoiceWaveform audioLevels={props.audioLevels} />
           <DictationElapsedTime className="text-foreground-muted" seconds={props.elapsedSeconds} />
         </Animated.View>
         <Animated.View className="absolute inset-0 justify-center px-2" style={labelStyle}>

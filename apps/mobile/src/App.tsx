@@ -34,6 +34,7 @@ import {
   pruneIncomingShareImports,
   startIncomingShareInbox,
 } from "./features/sharing/IncomingShareProvider";
+import { ShareBridgeCoordinator } from "./features/sharing/ShareBridgeCoordinator";
 import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
@@ -304,6 +305,7 @@ function AppContent() {
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      <ShareBridgeCoordinator />
       <GestureHandlerRootView
         className="flex-1"
         onTouchStartCapture={perfProbe?.touchStart}

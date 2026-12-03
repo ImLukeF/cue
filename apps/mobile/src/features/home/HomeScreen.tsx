@@ -104,6 +104,8 @@ import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import { CatchUpBanner } from "../catch-up/CatchUpBanner";
+import { deriveCatchUpQueue, summarizeCatchUpCounts } from "../catch-up/catchUpModel";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -126,6 +128,7 @@ interface HomeScreenProps {
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenCatchUp?: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
@@ -678,6 +681,19 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
+  const catchUpSummary = useMemo(
+    () =>
+      summarizeCatchUpCounts(
+        deriveCatchUpQueue({
+          threads: props.threads,
+          projects: props.projects,
+          selectedEnvironmentId: props.selectedEnvironmentId,
+          selectedProjectKey: props.selectedProjectKey,
+        }),
+      ),
+    [props.projects, props.selectedEnvironmentId, props.selectedProjectKey, props.threads],
+  );
+
   const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
   const v2ListHeader = (
@@ -703,6 +719,9 @@ export function HomeScreen(props: HomeScreenProps) {
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
         />
+      ) : null}
+      {!hasSearchQuery && props.onOpenCatchUp ? (
+        <CatchUpBanner summary={catchUpSummary} onPress={props.onOpenCatchUp} />
       ) : null}
     </>
   );

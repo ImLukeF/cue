@@ -252,6 +252,8 @@ import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
 import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
+import * as ShareHttp from "./orchestration-v2/shareHttp.ts";
+import * as ShareSendService from "./orchestration-v2/ShareSendService.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -948,6 +950,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(ShareHttp.layer.pipe(Layer.provide(ShareSendService.layer))),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
@@ -1288,9 +1291,7 @@ const layerMakeServer = Layer.unwrap(
             const recoverManagedTunnel = (config: RelayManagedEndpointRuntimeConfig) =>
               runManagedTunnelRecovery(config).pipe(
                 Effect.tap((recovered) =>
-                  recovered
-                    ? Effect.logInfo("Cue Connect managed tunnel recovered")
-                    : Effect.void,
+                  recovered ? Effect.logInfo("Cue Connect managed tunnel recovered") : Effect.void,
                 ),
                 Effect.catchCause((cause) =>
                   Cause.hasInterrupts(cause)
@@ -1392,12 +1393,9 @@ const layerMakeServer = Layer.unwrap(
               Effect.catchCause((cause) =>
                 Cause.hasInterrupts(cause)
                   ? Effect.interrupt
-                  : Effect.logWarning(
-                      "Failed to register Cue Connect managed tunnel recovery",
-                      {
-                        cause,
-                      },
-                    ).pipe(Effect.as({ status: "unavailable" as const })),
+                  : Effect.logWarning("Failed to register Cue Connect managed tunnel recovery", {
+                      cause,
+                    }).pipe(Effect.as({ status: "unavailable" as const })),
               ),
             );
             // Jitter registrations so update waves do not hit the relay simultaneously.
@@ -1436,12 +1434,9 @@ const layerMakeServer = Layer.unwrap(
                       : Effect.logInfo("Cue Connect desired link reconciled on startup"),
                   ),
                   Effect.catch((cause) =>
-                    Effect.logWarning(
-                      "Failed to reconcile Cue Connect desired link on startup",
-                      {
-                        cause,
-                      },
-                    ).pipe(Effect.as(null)),
+                    Effect.logWarning("Failed to reconcile Cue Connect desired link on startup", {
+                      cause,
+                    }).pipe(Effect.as(null)),
                   ),
                 );
               if (reconciledMode === "managed") {

@@ -1,6 +1,7 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
+import { donateIosThreadShareSuggestion } from "../sharing/shareBridge";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
@@ -378,6 +379,26 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
+  const donatedThreadKeyRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- donates the opened thread to iOS Share Sheet contact-row suggestions
+  useEffect(() => {
+    if (
+      selectedThread === null ||
+      selectedThread.archivedAt !== null ||
+      isProviderNativeSubagentThread(selectedThread.source)
+    ) {
+      return;
+    }
+    const key = `${selectedThread.environmentId}:${selectedThread.id}:${selectedThread.title}`;
+    if (donatedThreadKeyRef.current === key) return;
+    donatedThreadKeyRef.current = key;
+    void donateIosThreadShareSuggestion({
+      environmentId: String(selectedThread.environmentId),
+      threadId: String(selectedThread.id),
+      title: selectedThread.title || gt("Untitled thread"),
+      projectTitle: selectedThreadProject?.title ?? null,
+    });
+  }, [gt, selectedThread, selectedThreadProject?.title]);
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,

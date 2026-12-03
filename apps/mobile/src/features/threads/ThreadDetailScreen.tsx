@@ -1844,7 +1844,25 @@ function ThreadDetailBody(
                               canOperateThread={props.canOperateThread}
                               approval={props.activePendingApproval}
                               respondingApprovalId={props.respondingApprovalId}
+                              voiceOwnerKey={`approval:${selectedThreadKey}:${props.activePendingApproval.requestId}`}
                               onRespond={props.onRespondToApproval}
+                              onDeclineWithFeedback={async (_requestId, feedback) => {
+                                const approval = props.activePendingApproval;
+                                if (!approval) return false;
+                                if (approval.supportsFeedback) {
+                                  return await sendApprovalFeedback(
+                                    approval,
+                                    feedback,
+                                    props.onRespondToApproval,
+                                  );
+                                }
+                                const declined = await declinePendingApprovals(
+                                  props.activePendingApprovals,
+                                  props.onRespondToApproval,
+                                );
+                                if (!declined) return false;
+                                return (await props.onSendCommand(feedback)) !== null;
+                              }}
                             />
                           </Animated.ScrollView>
                         ) : null}
