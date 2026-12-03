@@ -141,7 +141,14 @@ export function sortHomeProjectScopes(input: {
   };
 
   for (const thread of input.threads) {
-    if (thread.archivedAt !== null) continue;
+    if (
+      thread.archivedAt !== null ||
+      thread.sidebarHidden === true ||
+      thread.id.startsWith("bot-chat:") ||
+      thread.id.startsWith("bot-chat-")
+    ) {
+      continue;
+    }
     recordActivity(
       scopeKeyByProjectRef.get(scopedProjectKey(thread.environmentId, thread.projectId)),
       getThreadSortTimestamp(thread, input.projectSortOrder),

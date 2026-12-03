@@ -53,7 +53,13 @@ export function classifyCatchUpReason(
   thread: EnvironmentThreadShell,
   nowMs: number,
 ): CatchUpReason | null {
-  if (thread.deletedAt !== null || thread.archivedAt !== null || thread.sidebarHidden === true) {
+  if (
+    thread.deletedAt !== null ||
+    thread.archivedAt !== null ||
+    thread.sidebarHidden === true ||
+    thread.id.startsWith("bot-chat:") ||
+    thread.id.startsWith("bot-chat-")
+  ) {
     return null;
   }
   if (isThreadSnoozed(thread, nowMs)) {

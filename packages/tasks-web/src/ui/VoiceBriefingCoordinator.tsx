@@ -1150,48 +1150,66 @@ function AutoVoiceSession(props: {
         return;
       }
 
-      if (parsed.kind === "merge_and_deploy") {
+      if (parsed.kind === "merge_and_deploy" || parsed.kind === "deploy") {
+        const isMergeAndDeploy = parsed.kind === "merge_and_deploy";
         setActiveVoicePrompt(null);
-        void speakNeuralBriefing(speakEnvId, `Merging and deploying ${target.title}.`, {
-          force: forceSpeak,
-        });
-        void startThreadRelease(target.environmentId, target.threadId, "merge").catch(() => {});
-        void startThreadRelease(target.environmentId, target.threadId, "deploy").catch(() => {});
-        toastManager.add(
-          stackedThreadToast({
-            type: "success",
-            title: gt("Merging and deploying {title}", { title: target.title }),
-          }),
+        // `deploy` already merges to the base branch before building and pushing, so never double-enqueue `merge` + `deploy`.
+        void startThreadRelease(target.environmentId, target.threadId, "deploy").then(
+          () => {
+            void speakNeuralBriefing(
+              speakEnvId,
+              isMergeAndDeploy
+                ? `Merging and deploying ${target.title}.`
+                : `Deploying ${target.title} now.`,
+              { force: forceSpeak },
+            );
+            toastManager.add(
+              stackedThreadToast({
+                type: "success",
+                title: isMergeAndDeploy
+                  ? gt("Merging and deploying {title}", { title: target.title })
+                  : gt("Deploying {title}", { title: target.title }),
+              }),
+            );
+          },
+          (error: unknown) => {
+            const message = error instanceof Error ? error.message : gt("Try again.");
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't start deploy"),
+                description: message,
+              }),
+            );
+          },
         );
         return;
       }
 
       if (parsed.kind === "merge") {
         setActiveVoicePrompt(null);
-        void speakNeuralBriefing(speakEnvId, `Merging ${target.title} to main.`, {
-          force: forceSpeak,
-        });
-        void startThreadRelease(target.environmentId, target.threadId, "merge").catch(() => {});
-        toastManager.add(
-          stackedThreadToast({
-            type: "success",
-            title: gt("Merging {title} to main", { title: target.title }),
-          }),
-        );
-        return;
-      }
-
-      if (parsed.kind === "deploy") {
-        setActiveVoicePrompt(null);
-        void speakNeuralBriefing(speakEnvId, `Deploying ${target.title} now.`, {
-          force: forceSpeak,
-        });
-        void startThreadRelease(target.environmentId, target.threadId, "deploy").catch(() => {});
-        toastManager.add(
-          stackedThreadToast({
-            type: "success",
-            title: gt("Deploying {title}", { title: target.title }),
-          }),
+        void startThreadRelease(target.environmentId, target.threadId, "merge").then(
+          () => {
+            void speakNeuralBriefing(speakEnvId, `Merging ${target.title} to main.`, {
+              force: forceSpeak,
+            });
+            toastManager.add(
+              stackedThreadToast({
+                type: "success",
+                title: gt("Merging {title} to main", { title: target.title }),
+              }),
+            );
+          },
+          (error: unknown) => {
+            const message = error instanceof Error ? error.message : gt("Try again.");
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't start merge"),
+                description: message,
+              }),
+            );
+          },
         );
         return;
       }
@@ -1212,6 +1230,13 @@ function AutoVoiceSession(props: {
             void speakNeuralBriefing(speakEnvId, `Settled ${target.title}.`, {
               force: forceSpeak,
             });
+          } else {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't settle {title}", { title: target.title }),
+              }),
+            );
           }
         });
         return;
@@ -1235,6 +1260,13 @@ function AutoVoiceSession(props: {
             void speakNeuralBriefing(speakEnvId, `Snoozed ${target.title} for ${parsed.label}.`, {
               force: forceSpeak,
             });
+          } else {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't snooze {title}", { title: target.title }),
+              }),
+            );
           }
         });
         return;
@@ -1256,6 +1288,13 @@ function AutoVoiceSession(props: {
             void speakNeuralBriefing(speakEnvId, `Stopped ${target.title}.`, {
               force: forceSpeak,
             });
+          } else {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't stop {title}", { title: target.title }),
+              }),
+            );
           }
         });
         return;
@@ -1290,6 +1329,13 @@ function AutoVoiceSession(props: {
             void speakNeuralBriefing(speakEnvId, `Sent to ${target.title}.`, {
               force: forceSpeak,
             });
+          } else {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't send message to {title}", { title: target.title }),
+              }),
+            );
           }
         });
         return;
@@ -1644,11 +1690,9 @@ function AutoVoiceSession(props: {
           const resolved = resolveTargetOrMessage("No active thread to merge and deploy.");
           if (!resolved.ok) return resolved.message;
           const t = resolved.target;
-          const [mergeResult, deployResult] = await Promise.allSettled([
-            startThreadRelease(t.environmentId, t.threadId, "merge"),
-            startThreadRelease(t.environmentId, t.threadId, "deploy"),
-          ]);
-          if (mergeResult.status === "fulfilled" && deployResult.status === "fulfilled") {
+          try {
+            // `deploy` merges to the base branch before building and pushing.
+            await startThreadRelease(t.environmentId, t.threadId, "deploy");
             toastManager.add(
               stackedThreadToast({
                 type: "success",
@@ -1656,19 +1700,17 @@ function AutoVoiceSession(props: {
               }),
             );
             return `Started merging and deploying ${t.title}.`;
-          }
-          const errors: string[] = [];
-          if (mergeResult.status === "rejected") {
-            errors.push(
-              `merge failed: ${mergeResult.reason instanceof Error ? mergeResult.reason.message : "unknown error"}`,
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Try again.";
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Couldn't start merge and deploy"),
+                description: message,
+              }),
             );
+            return `Couldn't start merging and deploying ${t.title}: ${message}`;
           }
-          if (deployResult.status === "rejected") {
-            errors.push(
-              `deploy failed: ${deployResult.reason instanceof Error ? deployResult.reason.message : "unknown error"}`,
-            );
-          }
-          return `Partial failure for ${t.title}: ${errors.join("; ")}.`;
         }
 
         case "reply_to_thread": {
@@ -2759,6 +2801,15 @@ function AutoVoiceSession(props: {
         onToolCall: (call) => executeLiveToolCallRef.current(call, options.target),
         onError: (message) => {
           console.error("[cue:voice] ElevenLabs live session error:", message);
+          if (reachedLive || !options.onFallbackBeforeLive) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt("Live voice disconnected"),
+                description: message,
+              }),
+            );
+          }
         },
         onEnded: (reason) => {
           if (sessionFinished) return;
@@ -2794,7 +2845,7 @@ function AutoVoiceSession(props: {
 
       return true;
     },
-    [clearListenTimer, props.environmentId, resetVadState, speech],
+    [clearListenTimer, gt, props.environmentId, resetVadState, speech],
   );
 
   const toggleManualListen = useCallback(() => {

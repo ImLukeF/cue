@@ -135,7 +135,7 @@ export { BOTS_ORDER_STORAGE_KEY, botOrderKey };
  * The bot lists the one Bots section merges: this computer first, then each connected one, as
  * far as the sidebar's Computers section shows them.
  */
-function useBotLists() {
+function useBotLists(ownerScope: string) {
   const connected = useConnectedEnvironmentIds();
   const primary = usePrimaryEnvironmentId();
   const computerScope = useSidebarComputerScope();
@@ -148,8 +148,12 @@ function useBotLists() {
   const remembered = useRememberedBotChatKeys(environmentIds);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the claims registry entry while mounted
   useEffect(
-    () => claimSidebarThreads("bots:remembered", remembered ? remembered.split("\n") : []),
-    [remembered],
+    () =>
+      claimSidebarThreads(
+        `bots:remembered:${ownerScope}`,
+        remembered ? remembered.split("\n") : [],
+      ),
+    [ownerScope, remembered],
   );
   return { lists, rememberedCount: useRememberedBotCount(environmentIds) };
 }
@@ -205,19 +209,22 @@ function openBotChat(
  * even when Bots live in the right sidebar instead of a left sidebar section.
  */
 export function BotThreadClaims() {
-  const { lists } = useBotLists();
+  const { lists } = useBotLists("global");
   const chatKeys = lists
     .flatMap(({ environmentId, bots }) =>
       bots.map((bot) => scopedThreadKey(scopeThreadRef(environmentId, bot.threadId))),
     )
     .join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the claims registry entry while mounted
-  useEffect(() => claimSidebarThreads("bots", chatKeys ? chatKeys.split("\n") : []), [chatKeys]);
+  useEffect(
+    () => claimSidebarThreads("bots:global", chatKeys ? chatKeys.split("\n") : []),
+    [chatKeys],
+  );
   return null;
 }
 
 export function SidebarBots() {
-  const { lists, rememberedCount } = useBotLists();
+  const { lists, rememberedCount } = useBotLists("sidebar");
   const computerScope = useSidebarComputerScope();
   const selected = computerScope === null ? null : ([...computerScope][0] ?? null);
   if (selected !== null && !lists.some((list) => list.environmentId === selected)) {
@@ -475,7 +482,10 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
     )
     .join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the claims registry entry while mounted
-  useEffect(() => claimSidebarThreads("bots", chatKeys ? chatKeys.split("\n") : []), [chatKeys]);
+  useEffect(
+    () => claimSidebarThreads("bots:sidebar", chatKeys ? chatKeys.split("\n") : []),
+    [chatKeys],
+  );
   const create = () => {
     if (canWrite) void navigate(botPage(createOn));
   };
@@ -487,7 +497,12 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
           open={open}
           onToggle={() => setOpen(!open)}
           action={
-            <SidebarSectionHeaderAction label={gt("New bot")} track="bots.create" onClick={create}>
+            <SidebarSectionHeaderAction
+              label={gt("New bot")}
+              track="bots.create"
+              disabled={!canWrite}
+              onClick={create}
+            >
               <PlusIcon />
             </SidebarSectionHeaderAction>
           }

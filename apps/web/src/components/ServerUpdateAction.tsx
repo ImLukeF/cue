@@ -42,6 +42,10 @@ import {
   SERVER_UP_TO_DATE_NOTE,
   useIsServerStillUpToDate,
 } from "~/serverUpToDate/serverUpToDate";
+import {
+  BOOT_SERVICE_RELEASE_BUILDING_NOTE,
+  useBootServiceReleaseAvailability,
+} from "~/serverUpToDate/bootServiceReleaseAvailability";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
@@ -217,12 +221,24 @@ export function ServerUpdatesAction({
   const messages = useMessages();
   const update = useServerUpdate();
   const serverConfigs = useServerConfigs();
+  const releaseAvailability = useBootServiceReleaseAvailability(
+    targets
+      .filter(
+        (target) =>
+          target.selfUpdate === "boot-service" &&
+          serverConfigs.get(target.environmentId)?.managedPolicy?.updates?.mirror === undefined,
+      )
+      .map((target) => target.targetVersion),
+  );
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const eligible = targets.filter(
     (target) =>
       target.selfUpdate !== null &&
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
+      (target.selfUpdate !== "boot-service" ||
+        serverConfigs.get(target.environmentId)?.managedPolicy?.updates?.mirror !== undefined ||
+        releaseAvailability(target.targetVersion) !== "pending") &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
       !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
@@ -321,7 +337,16 @@ export function ServerUpdateAction({
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
+  const hasManagedMirror = useManagedPolicy(environmentId)?.updates?.mirror !== undefined;
   const upToDate = useIsServerStillUpToDate()({ environmentId, targetVersion });
+  const bootServiceAvailability = useBootServiceReleaseAvailability(
+    selfUpdate === "boot-service" && !hasManagedMirror && !upToDate ? [targetVersion] : [],
+  );
+  const releaseStillBuilding =
+    selfUpdate === "boot-service" &&
+    !hasManagedMirror &&
+    !upToDate &&
+    bootServiceAvailability(targetVersion) === "pending";
   const update = useServerUpdate();
   const updatesInstall =
     installation?.kind === "npm-global" || installation?.kind === "t3-launcher";
@@ -406,6 +431,28 @@ export function ServerUpdateAction({
   if (upToDate) {
     return appearance === "icon" ? null : (
       <span className="text-muted-foreground text-xs">{messages(SERVER_UP_TO_DATE_NOTE)}</span>
+    );
+  }
+
+  if (releaseStillBuilding) {
+    const buildingNote = messages(BOOT_SERVICE_RELEASE_BUILDING_NOTE);
+    return appearance === "icon" ? (
+      <SharedTooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            className={className}
+            aria-label={buildingNote}
+            disabled
+          />
+        }
+        label={buildingNote}
+      >
+        <CircleArrowUpIcon className="size-3.5" />
+      </SharedTooltipTrigger>
+    ) : (
+      <span className="text-muted-foreground text-xs">{buildingNote}</span>
     );
   }
 
