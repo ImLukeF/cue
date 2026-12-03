@@ -1495,6 +1495,8 @@
   "82e4a8926aa69af4": "{count, plural, one {# planification active} other {# planifications actives}}",
   "b8929515bcfd5747": "Tasks for {name}",
   "0a75e464d833bca8": "Paramètres",
+  "0949ac18f51fe900": "Bot settings for {name}",
+  "8997e48e2fa8906e": "Bot settings",
   "47e366d4e30bc020": "Bots didn't load on {computer}",
   "ea119867aed7875e": "The list shows what it had before.",
   "e97cc5655b5c7f6a": "Ask this bot here",

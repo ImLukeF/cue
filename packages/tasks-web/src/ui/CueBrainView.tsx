@@ -253,7 +253,8 @@ export function VoiceToggleButton(props: { readonly environmentId: EnvironmentId
                           description: message,
                           actionProps: {
                             children: gt("Voice settings"),
-                            onClick: () => void navigate({ to: "/settings/voice" }),
+                            onClick: () =>
+                              void navigate({ to: "/settings/voice", hash: "voice-briefings" }),
                           },
                         }),
                       );

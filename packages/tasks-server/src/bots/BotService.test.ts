@@ -1293,6 +1293,17 @@ it.effect("a first message's title seed and generated title leave the bot's name
       yield* Queue.offer(domainEvents, titled(botThread, "Career Coach"));
       yield* changed;
       assert.equal(yield* agentName(botId), "Career Coach");
+      // Switching the model in the bot's chat keeps the bot's saved model in sync for background runs.
+      const switchedModel = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" };
+      const modelChanged = yield* nextAgentChange;
+      yield* Queue.offer(domainEvents, {
+        type: "thread.model-selection-updated",
+        threadId: botThread,
+        payload: { modelSelection: switchedModel },
+      } as unknown as OrchestrationV2DomainEvent);
+      yield* modelChanged;
+      const updated = yield* bots.get(botId);
+      assert.deepStrictEqual(updated.agent.config.modelSelection, switchedModel);
     }).pipe(Effect.provide(services));
   }),
 );

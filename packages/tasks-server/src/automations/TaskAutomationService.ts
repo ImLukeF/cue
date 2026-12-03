@@ -13,6 +13,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   AnalyticsService,
@@ -69,13 +70,9 @@ export interface TaskAutomationServiceShape {
 
 const BOT_TAG_PREFIX = "bot:";
 
-/**
- * A scheduled task for a bot reports back to that bot's chat, as tasks started from the chat do,
- * so its result shows where the person talks to the bot. A bot's chat id is `bot-chat:<agent id>`.
- */
-function botChatThreadId(tags: ReadonlyArray<string>): ThreadId | null {
+function botAgentIdFromTags(tags: ReadonlyArray<string>): string | null {
   const tag = tags.find((value) => value.startsWith(BOT_TAG_PREFIX));
-  return tag ? ThreadId.make(`bot-chat:${tag.slice(BOT_TAG_PREFIX.length)}`) : null;
+  return tag ? tag.slice(BOT_TAG_PREFIX.length) : null;
 }
 
 export class TaskAutomationService extends Context.Service<
@@ -88,6 +85,23 @@ const make = Effect.gen(function* () {
   const agents = yield* TaskAgentService;
   const crypto = yield* SecureRandom.SecureRandom;
   const analytics = yield* Effect.serviceOption(AnalyticsService);
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+
+  const resolveBotChatThreadId = Effect.fn("TaskAutomationService.resolveBotChatThreadId")(
+    function* (tags: ReadonlyArray<string>): Effect.fn.Return<ThreadId | null> {
+      const agentId = botAgentIdFromTags(tags);
+      if (agentId === null) return null;
+      if (Option.isSome(sql)) {
+        const rows = yield* sql.value<{ readonly threadId: string }>`
+          SELECT thread_id AS "threadId" FROM bots WHERE agent_id = ${agentId} LIMIT 1
+        `.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly threadId: string }>));
+        if (rows[0]?.threadId) {
+          return ThreadId.make(rows[0].threadId);
+        }
+      }
+      return ThreadId.make(`bot-chat:${agentId}`);
+    },
+  );
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
   const recordFired = (
@@ -198,7 +212,7 @@ const make = Effect.gen(function* () {
       priority: automation.template.priority,
       createdBy: automationTaskCreator(automation.id),
       assigneeAgentRunId: null,
-      sourceThreadId: botChatThreadId(automation.template.tags),
+      sourceThreadId: yield* resolveBotChatThreadId(automation.template.tags),
       sourceRunId: null,
       metadata: {
         source: "automation",

@@ -118,6 +118,12 @@ function useMobileSidebarSheetMounted() {
   return context !== null && context.isMobile && context.mobileSheetMounted;
 }
 
+/** Whether the sidebar is currently hidden (collapsed on desktop or on mobile); false outside a SidebarProvider. */
+function useSidebarCollapsed() {
+  const context = React.use(SidebarContext);
+  return context !== null && (context.isMobile || context.state === "collapsed");
+}
+
 // The `max-md` breakpoint, also read when a shortcut fires.
 const SIDEBAR_MOBILE_QUERY = "(max-width: 767px)";
 
@@ -1043,5 +1049,6 @@ export {
   useMobileSidebarSheetMounted,
   isMobileViewport,
   useSidebar,
+  useSidebarCollapsed,
   useSidebarVisibility,
 };

@@ -5,6 +5,7 @@ import { test } from "vite-plus/test";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { Task, TaskAutomation } from "@t3tools/tasks-contracts/v1";
 import { AnalyticsService } from "../../../../apps/server/src/extensionApi.ts";
@@ -37,6 +38,7 @@ interface FakeOptions {
   /** Simulates a person pausing the automation before the pass writes back. */
   readonly scheduleWriteApplies?: boolean;
   readonly failTaskCreation?: boolean;
+  readonly botThreadsByAgentId?: ReadonlyMap<string, string>;
 }
 
 function fakeRepository(options: FakeOptions): {
@@ -168,6 +170,16 @@ function automation(overrides: Partial<TaskAutomation> = {}): TaskAutomation {
 
 async function runTick(options: FakeOptions): Promise<RepositoryCalls> {
   const { layer, calls } = fakeRepository(options);
+  const botSqlLayer = options.botThreadsByAgentId
+    ? Layer.succeed(SqlClient.SqlClient, ((
+        _strings: TemplateStringsArray,
+        ...values: ReadonlyArray<unknown>
+      ) => {
+        const agentId = typeof values[0] === "string" ? values[0] : "";
+        const threadId = options.botThreadsByAgentId?.get(agentId);
+        return Effect.succeed(threadId ? [{ threadId }] : []);
+      }) as unknown as SqlClient.SqlClient)
+    : Layer.empty;
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -181,6 +193,7 @@ async function runTick(options: FakeOptions): Promise<RepositoryCalls> {
                 layer,
                 agentsLayer,
                 deterministicCrypto(),
+                botSqlLayer,
                 Layer.mock(AnalyticsService)({
                   enabled: true,
                   sessionId: undefined,
@@ -383,6 +396,25 @@ test("a bot's scheduled task reports back to that bot's chat", async () => {
   });
   NodeAssert.equal(calls.tasks.length, 1);
   NodeAssert.equal(calls.tasks[0]!.sourceThreadId, "bot-chat:bot:digest");
+});
+
+test("an adopted bot's scheduled task reports back to the adopted thread id", async () => {
+  const calls = await runTick({
+    automations: [
+      automation({
+        template: {
+          title: "Morning digest",
+          description: "",
+          status: "To Do",
+          priority: null,
+          tags: ["bot:bot:adopted-digest"],
+        },
+      } as Partial<TaskAutomation>),
+    ],
+    botThreadsByAgentId: new Map([["bot:adopted-digest", "thread-adopted-42"]]),
+  });
+  NodeAssert.equal(calls.tasks.length, 1);
+  NodeAssert.equal(calls.tasks[0]!.sourceThreadId, "thread-adopted-42");
 });
 
 test("a scheduled task for no bot reports back nowhere", async () => {

@@ -6,6 +6,7 @@ import {
   CommandId,
   DEFAULT_RUNTIME_MODE,
   MessageId,
+  type ModelSelection,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -631,6 +632,25 @@ const make = Effect.gen(function* () {
     yield* repository.upsertAgent({ ...agent.value, name: title, updatedAt: yield* now });
     botNames.set(threadId, title);
   });
+  const modelFromChat = Effect.fn("BotService.modelFromChat")(function* (
+    threadId: ThreadId,
+    modelSelection: ModelSelection,
+  ) {
+    const row = (yield* rows).find((item) => item.threadId === threadId);
+    if (!row) return;
+    const agent = yield* repository.getAgentById({ id: TaskAgentId.make(row.agentId) });
+    if (
+      Option.isNone(agent) ||
+      canonical(agent.value.config.modelSelection) === canonical(modelSelection)
+    ) {
+      return;
+    }
+    yield* repository.upsertAgent({
+      ...agent.value,
+      config: { ...agent.value.config, modelSelection },
+      updatedAt: yield* now,
+    });
+  });
   const keepBotName = Effect.fn("BotService.keepBotName")(function* (
     threadId: ThreadId,
     name: string,
@@ -645,6 +665,18 @@ const make = Effect.gen(function* () {
   });
   const followChatRenames = Stream.suspend(() => threads.streamDomainEvents).pipe(
     Stream.runForEach((event) => {
+      if (
+        event.type === "thread.model-selection-updated" ||
+        event.type === "thread.provider-switched"
+      ) {
+        if (!chatTitles.has(event.threadId)) return Effect.void;
+        return modelFromChat(event.threadId, event.payload.modelSelection).pipe(
+          lock.withPermits(1),
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not sync a bot's model after its chat", { cause }),
+          ),
+        );
+      }
       if (event.type !== "thread.metadata-updated") return Effect.void;
       const known = chatTitles.get(event.threadId);
       if (known === undefined) return Effect.void;

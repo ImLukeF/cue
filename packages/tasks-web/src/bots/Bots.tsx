@@ -54,7 +54,11 @@ import {
   SidebarRowContextMenu,
   SidebarRowContextMenuTrigger,
 } from "../../../../apps/web/src/sidebarThreadRow/SidebarRowContextMenu.ts";
-import { SidebarMenu, SidebarMenuItem } from "../../../../apps/web/src/components/ui/sidebar.tsx";
+import {
+  SidebarMenu,
+  SidebarMenuItem,
+  useSidebarCollapsed,
+} from "../../../../apps/web/src/components/ui/sidebar.tsx";
 import { SidebarEmptyRow } from "../../../../apps/web/src/sidebarProjects/SidebarEmptyRow.tsx";
 import { useSidebarProjectScope } from "../../../../apps/web/src/sidebarProjects/sidebarProjectScope.ts";
 import {
@@ -877,12 +881,34 @@ export function BotHeader({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const sidebarCollapsed = useSidebarCollapsed();
   const { bots, loaded, enabled } = useBots(environmentId);
-  const isBotChat = enabled && loaded && bots.some((bot) => bot.threadId === threadId);
-  const chatKey = isBotChat ? scopedThreadKey(scopeThreadRef(environmentId, threadId)) : null;
+  const bot = enabled && loaded ? (bots.find((item) => item.threadId === threadId) ?? null) : null;
+  const chatKey = bot ? scopedThreadKey(scopeThreadRef(environmentId, threadId)) : null;
   // A bot chat runs for days: its minimap shows one tick per day.
   useTimelineMinimapByDay(chatKey);
   useCompactComposerChat(chatKey);
-  if (!isBotChat) return null;
-  return <span hidden data-chat-header-hidden />;
+  if (!bot) return null;
+  if (!sidebarCollapsed) {
+    return <span hidden data-chat-header-hidden />;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt("Bot settings for {name}", { name: bot.agent.name })}
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            onClick={() => void navigate(botPage(environmentId, { bot: bot.agent.id }))}
+          >
+            <SettingsIcon className="size-3.5" aria-hidden="true" />
+          </button>
+        }
+      />
+      <TooltipPopup side="bottom">{gt("Bot settings")}</TooltipPopup>
+    </Tooltip>
+  );
 }

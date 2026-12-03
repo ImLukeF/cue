@@ -769,6 +769,27 @@ function AutoVoiceSession(props: {
     [props.threads, routeEnvironmentId, routeThreadId],
   );
 
+  const lastSpeechErrorToastAtRef = useRef(0);
+  const reportSpeechError = useCallback(
+    (message: string) => {
+      const now = Date.now();
+      if (now - lastSpeechErrorToastAtRef.current < 15_000) return;
+      lastSpeechErrorToastAtRef.current = now;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Couldn't play voice"),
+          description: message,
+          actionProps: {
+            children: gt("Voice settings"),
+            onClick: () => void navigate({ to: "/settings/voice", hash: "voice-briefings" }),
+          },
+        }),
+      );
+    },
+    [gt, navigate],
+  );
+
   const openVoiceSetup = useCallback(() => {
     toastManager.add(
       stackedThreadToast({
@@ -1063,7 +1084,10 @@ function AutoVoiceSession(props: {
             description: summary,
           }),
         );
-        void speakNeuralBriefing(speakEnvId, summary, { force: forceSpeak });
+        void speakNeuralBriefing(speakEnvId, summary, {
+          force: forceSpeak,
+          onError: reportSpeechError,
+        });
         return;
       }
 
@@ -1087,7 +1111,10 @@ function AutoVoiceSession(props: {
                 description: parsed.text,
               }),
             );
-            void speakNeuralBriefing(speakEnvId, "Logged to Plan.", { force: forceSpeak });
+            void speakNeuralBriefing(speakEnvId, "Logged to Plan.", {
+              force: forceSpeak,
+              onError: reportSpeechError,
+            });
           })
           .catch((error) => {
             toastManager.add(
@@ -1125,11 +1152,13 @@ function AutoVoiceSession(props: {
             });
             void speakNeuralBriefing(speakEnvId, `Opening ${matched.title}.`, {
               force: forceSpeak,
+              onError: reportSpeechError,
             });
             return;
           }
           void speakNeuralBriefing(speakEnvId, `Couldn't find a thread matching ${parsed.query}.`, {
             force: forceSpeak,
+            onError: reportSpeechError,
           });
           return;
         }
@@ -1144,7 +1173,10 @@ function AutoVoiceSession(props: {
 
       if (!target) {
         setActiveVoicePrompt(null);
-        void speakNeuralBriefing(speakEnvId, "No active thread to act on.", { force: forceSpeak });
+        void speakNeuralBriefing(speakEnvId, "No active thread to act on.", {
+          force: forceSpeak,
+          onError: reportSpeechError,
+        });
         return;
       }
 
@@ -1159,7 +1191,7 @@ function AutoVoiceSession(props: {
               isMergeAndDeploy
                 ? `Merging and deploying ${target.title}.`
                 : `Deploying ${target.title} now.`,
-              { force: forceSpeak },
+              { force: forceSpeak, onError: reportSpeechError },
             );
             toastManager.add(
               stackedThreadToast({
@@ -1190,6 +1222,7 @@ function AutoVoiceSession(props: {
           () => {
             void speakNeuralBriefing(speakEnvId, `Merging ${target.title} to main.`, {
               force: forceSpeak,
+              onError: reportSpeechError,
             });
             toastManager.add(
               stackedThreadToast({
@@ -1227,6 +1260,7 @@ function AutoVoiceSession(props: {
             );
             void speakNeuralBriefing(speakEnvId, `Settled ${target.title}.`, {
               force: forceSpeak,
+              onError: reportSpeechError,
             });
           } else {
             toastManager.add(
@@ -1257,6 +1291,7 @@ function AutoVoiceSession(props: {
             );
             void speakNeuralBriefing(speakEnvId, `Snoozed ${target.title} for ${parsed.label}.`, {
               force: forceSpeak,
+              onError: reportSpeechError,
             });
           } else {
             toastManager.add(
@@ -1285,6 +1320,7 @@ function AutoVoiceSession(props: {
             );
             void speakNeuralBriefing(speakEnvId, `Stopped ${target.title}.`, {
               force: forceSpeak,
+              onError: reportSpeechError,
             });
           } else {
             toastManager.add(
@@ -1326,6 +1362,7 @@ function AutoVoiceSession(props: {
             );
             void speakNeuralBriefing(speakEnvId, `Sent to ${target.title}.`, {
               force: forceSpeak,
+              onError: reportSpeechError,
             });
           } else {
             toastManager.add(
@@ -1379,6 +1416,7 @@ function AutoVoiceSession(props: {
       props.environmentId,
       props.threads,
       releases,
+      reportSpeechError,
       resetVadState,
       resolveTargetThread,
       settleThread,
@@ -2806,6 +2844,10 @@ function AutoVoiceSession(props: {
                 type: "error",
                 title: gt("Live voice disconnected"),
                 description: message,
+                actionProps: {
+                  children: gt("Voice settings"),
+                  onClick: () => void navigate({ to: "/settings/voice", hash: "voice-briefings" }),
+                },
               }),
             );
           }
@@ -2844,7 +2886,7 @@ function AutoVoiceSession(props: {
 
       return true;
     },
-    [clearListenTimer, gt, props.environmentId, resetVadState, speech],
+    [clearListenTimer, gt, navigate, props.environmentId, resetVadState, speech],
   );
 
   const toggleManualListen = useCallback(() => {
@@ -3024,13 +3066,12 @@ function AutoVoiceSession(props: {
         if (item.prompt) {
           setActiveVoicePrompt(item.prompt);
         }
-        void speakNeuralBriefing(
-          props.environmentId,
-          item.spokenText,
-          item.listenAfter && item.prompt
+        void speakNeuralBriefing(props.environmentId, item.spokenText, {
+          onError: reportSpeechError,
+          ...(item.listenAfter && item.prompt
             ? { onEnded: () => startListeningWindow(item.prompt!, "briefing") }
-            : undefined,
-        );
+            : {}),
+        });
       };
       if (item.listenAfter && item.prompt) {
         const matchingShell =
@@ -3066,6 +3107,7 @@ function AutoVoiceSession(props: {
       clearDeferTimer,
       props.environmentId,
       props.threads,
+      reportSpeechError,
       startListeningWindow,
       tryStartLiveSession,
     ],
