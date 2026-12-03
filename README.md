@@ -38,12 +38,12 @@ It works with **Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, K
 
 ## Managing multiple threads
 
-Running 5–10 agents in parallel usually means hunting through project trees to figure out what finished or got stuck. Cue's live activity panel organizes every thread across all your projects and linked machines (Mac, Linux, or VPS) by what needs your attention right now:
+Running 5–10 agents in parallel usually means hunting through project trees to figure out what finished or got stuck. Cue's live Monitor HUD organizes every thread across all your projects and linked machines (Mac, Linux, or VPS) by what needs your attention right now — with toggleable **Widgets** so you only keep what you want on screen:
 
-- **Needs you** — Threads waiting on a permission approval, question, or finished run ready to review, with inline action buttons right on the card.
-- **Working** — Compact live strip of every active agent run, colour-coded by project with a machine badge so you can see what's running locally vs on a remote VPS at a glance.
-- **Recent** — Recently completed threads with timestamps and machine badges so you can jump back in, deploy, or settle them.
-- **Bots & Schedules** — Persistent background agents that wake on cron schedules or task triggers and report back to their own thread when they need a decision.
+- **Needs you** — Threads waiting on a permission approval, question, or error, with inline Approve/Reply/Inspect actions right on the card.
+- **Working** — Live cards showing what each active thread is doing right now (current command, file edit, tool step, and clickable inline subagents) across local and remote machines.
+- **Merge & Deploy Queue** — Compact universal bar with an expandable dropdown tracking every running, queued, failed, restart-ready, and ready-to-deploy branch across all your projects.
+- **Recent & Schedules (optional widgets)** — Toggle on from **Widgets** whenever you want recently finished threads or recurring scheduled runs in the sidebar; persistent **Bots** also have their own dedicated chats, memories, and schedules.
 
 ## How Deploy works
 
