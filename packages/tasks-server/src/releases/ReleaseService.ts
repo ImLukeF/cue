@@ -22,6 +22,7 @@ import {
   type ReleaseStartInput,
   TaskError,
 } from "@t3tools/tasks-contracts/v1";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -937,6 +938,10 @@ export const ReleaseServiceLive = Layer.effect(
       const snapshot = yield* Ref.modify(state, (current) => {
         const existing = current.get(id);
         if (!existing) return [null, current] as const;
+        // Ignore late progress-only updates once a job has already reached a terminal status.
+        if (patch.status === undefined && existing.job.status !== "running") {
+          return [null, current] as const;
+        }
         const next = new Map(current);
         next.set(id, {
           job: { ...existing.job, ...patch },
@@ -1095,9 +1100,13 @@ export const ReleaseServiceLive = Layer.effect(
             );
             yield* Effect.promise(() => runCommand("git", ["merge", "--abort"], tmpDir, 15_000));
             const files = conflicted.ok ? conflicted.stdout.split("\n").filter(Boolean) : [];
+            const fileSummary =
+              files.length > 5
+                ? `${files.slice(0, 5).join(", ")} (+${files.length - 5} more)`
+                : files.join(", ");
             return yield* Effect.fail(
               files.length > 0
-                ? `Conflicts with newer work on ${baseBranch} in ${files.slice(0, 5).join(", ")}. Merge origin/${baseBranch} into this branch, fix them, then deploy again.`
+                ? `Conflicts with newer work on ${baseBranch} in ${fileSummary}. Merge origin/${baseBranch} into this branch, fix them, then deploy again.`
                 : conciseError(merge, `Could not merge into ${baseBranch}.`),
             );
           }
@@ -1183,10 +1192,16 @@ export const ReleaseServiceLive = Layer.effect(
             });
           }),
         ),
-        Effect.catch((errorText) =>
+        Effect.catchCause((cause) =>
           Effect.gen(function* () {
             const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
-            const reason = typeof errorText === "string" ? errorText : String(errorText);
+            const squashed = Cause.squash(cause);
+            const reason =
+              typeof squashed === "string"
+                ? squashed
+                : squashed instanceof Error
+                  ? squashed.message
+                  : String(squashed);
             yield* notifyThread(jobId, threadId, "failed", "Merge failed", reason);
             yield* updateJob(jobId, {
               status: "failed",
@@ -1297,9 +1312,13 @@ export const ReleaseServiceLive = Layer.effect(
                   runCommand("git", ["merge", "--abort"], tmpDir, 15_000),
                 );
                 const files = conflicted.ok ? conflicted.stdout.split("\n").filter(Boolean) : [];
+                const fileSummary =
+                  files.length > 5
+                    ? `${files.slice(0, 5).join(", ")} (+${files.length - 5} more)`
+                    : files.join(", ");
                 const reason =
                   files.length > 0
-                    ? `Conflicts with newer work on ${baseBranch} in ${files.slice(0, 5).join(", ")}. Merge origin/${baseBranch} into this branch, fix them, then deploy again.`
+                    ? `Conflicts with newer work on ${baseBranch} in ${fileSummary}. Merge origin/${baseBranch} into this branch, fix them, then deploy again.`
                     : conciseError(merge, `Could not merge into ${baseBranch}.`);
                 return yield* Effect.fail(`Not deployed. Merge to ${baseBranch} failed: ${reason}`);
               }
@@ -1455,10 +1474,22 @@ export const ReleaseServiceLive = Layer.effect(
                   15_000,
                 ),
               );
-              if (!existsOnOrigin.ok) {
-                yield* Effect.promise(() =>
+              if (existsOnOrigin.code === 2) {
+                const tagPush = yield* Effect.promise(() =>
                   runCommand("git", ["push", "origin", `refs/tags/${tag}`], tmpDir, 30_000),
                 );
+                if (!tagPush.ok) {
+                  yield* Effect.logWarning("Failed to push beta server release tag.", {
+                    tag,
+                    stderr: tagPush.stderr,
+                  });
+                }
+              } else if (!existsOnOrigin.ok) {
+                yield* Effect.logWarning("Failed to check remote beta server release tag.", {
+                  tag,
+                  code: existsOnOrigin.code,
+                  stderr: existsOnOrigin.stderr,
+                });
               }
             }
           }
@@ -1557,10 +1588,16 @@ export const ReleaseServiceLive = Layer.effect(
       });
 
       yield* run.pipe(
-        Effect.catch((errorText) =>
+        Effect.catchCause((cause) =>
           Effect.gen(function* () {
             const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
-            const reason = typeof errorText === "string" ? errorText : String(errorText);
+            const squashed = Cause.squash(cause);
+            const reason =
+              typeof squashed === "string"
+                ? squashed
+                : squashed instanceof Error
+                  ? squashed.message
+                  : String(squashed);
             yield* notifyThread(jobId, threadId, "failed", "Deploy failed", reason);
             yield* updateJob(jobId, {
               status: "failed",
@@ -1630,19 +1667,6 @@ export const ReleaseServiceLive = Layer.effect(
         });
       }
 
-      // Idempotently return an already-running job for the same thread, kind, and commit.
-      const existingJobs = yield* Ref.get(state);
-      for (const existing of existingJobs.values()) {
-        if (
-          existing.job.status === "running" &&
-          existing.job.threadId === input.threadId &&
-          existing.job.kind === input.kind &&
-          existing.job.headSha === headSha
-        ) {
-          return existing.job;
-        }
-      }
-
       const startedAtMs = Date.now();
       sweepStaleReleaseDirs(startedAtMs);
       const now = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
@@ -1675,16 +1699,30 @@ export const ReleaseServiceLive = Layer.effect(
           ? isSelfCueApp({ command: resolvedDeploy.command, projectTitle: job.projectTitle })
           : false;
 
-      const snapshot = yield* Ref.modify(state, (current) => {
+      // Atomically return an already-running job for the same thread, kind, and commit, or insert the new one.
+      const insertion = yield* Ref.modify(state, (current) => {
+        for (const existing of current.values()) {
+          if (
+            existing.job.status === "running" &&
+            existing.job.threadId === input.threadId &&
+            existing.job.kind === input.kind &&
+            existing.job.headSha === headSha
+          ) {
+            return [{ existing: existing.job, snapshot: null } as const, current] as const;
+          }
+        }
         const next = new Map(current);
         next.set(jobId, { job, isSelfApp: initialIsSelfApp });
         const ordered = sortJobEntries(next);
         return [
-          ordered.map((entry) => entry.job),
+          { existing: null, snapshot: ordered.map((entry) => entry.job) } as const,
           new Map(ordered.map((entry) => [entry.job.id, entry])),
         ] as const;
       });
-      yield* PubSub.publish(hub, snapshot);
+      if (insertion.existing !== null) {
+        return insertion.existing;
+      }
+      yield* PubSub.publish(hub, insertion.snapshot);
 
       const lock = projectLock(job.projectId ?? cwd);
       const inTurn = Effect.fn("ReleaseService.inTurn")(function* (effect: Effect.Effect<void>) {

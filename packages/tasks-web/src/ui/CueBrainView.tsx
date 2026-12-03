@@ -4,6 +4,7 @@ import {
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { useNavigate } from "@tanstack/react-router";
@@ -46,6 +47,7 @@ import {
   TooltipTrigger,
 } from "../../../../apps/web/src/components/ui/tooltip.tsx";
 import { cn } from "../../../../apps/web/src/lib/utils.ts";
+import { useComposerDraftStore } from "../../../../apps/web/src/composerDraftStore.ts";
 import {
   readAllThreadDeployStatuses,
   readThreadDeployStatus,
@@ -180,6 +182,7 @@ function dotClassForTone(tone: ThreadPlainState["tone"]): string {
 /** Quiet, icon-only voice controls so voice stays out of the way when muted. */
 export function VoiceToggleButton(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const navigate = useNavigate();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const voiceEnvironmentId = primaryEnvironmentId ?? props.environmentId;
   const enabled = useSyncExternalStore(
@@ -242,11 +245,16 @@ export function VoiceToggleButton(props: { readonly environmentId: EnvironmentId
                 if (next) {
                   void speakNeuralBriefing(voiceEnvironmentId, "Voice on.", {
                     onError: (message) => {
+                      setVoiceBriefingEnabled(false);
                       toastManager.add(
                         stackedThreadToast({
                           type: "error",
                           title: gt("Couldn't play voice"),
                           description: message,
+                          actionProps: {
+                            children: gt("Voice settings"),
+                            onClick: () => void navigate({ to: "/settings/voice" }),
+                          },
                         }),
                       );
                     },
@@ -772,15 +780,6 @@ export function CueBrainView(props: CueBrainViewProps) {
           const status = await client.bots.getDeployStatus({ threadId: candidate.threadId });
           if (controller.signal.aborted) return;
           probedDeployStampRef.current.set(stampKey, stamp);
-          const deploying = releases.some((r) => {
-            const jobStatus: string = r.status;
-            return (
-              (jobStatus === "running" || jobStatus === "queued") &&
-              r.kind === "deploy" &&
-              (r.threadId === candidate.threadId ||
-                (status.projectId !== null && r.projectId === status.projectId))
-            );
-          });
           setThreadDeployStatus(candidate.environmentId, candidate.threadId, {
             projectId: status.projectId,
             projectTitle: status.projectTitle,
@@ -791,10 +790,13 @@ export function CueBrainView(props: CueBrainViewProps) {
             isSelfApp: status.isSelfApp,
             autoDeploy: status.autoDeploy,
             autoRestartApp: status.autoRestartApp,
-            deploying,
+            deploying: false,
           });
         } catch {
-          // Ignore transient/unsupported probe failures; next update retries.
+          // Stamp failed probes at this thread/release version so deleted or non-git folders don't re-probe infinitely.
+          if (!controller.signal.aborted) {
+            probedDeployStampRef.current.set(stampKey, stamp);
+          }
         }
       }
     };
@@ -805,23 +807,34 @@ export function CueBrainView(props: CueBrainViewProps) {
     return () => {
       controller.abort();
     };
-  }, [completedReleaseStamp, deployProbeCandidates, props.environmentId, releases]);
+  }, [completedReleaseStamp, deployProbeCandidates, props.environmentId]);
 
   const readyDeployCandidates = useMemo(
     () =>
       allDeployStatuses.flatMap((entry) => {
+        if (entry.environmentId !== props.environmentId) return [];
         const shell = shellByKey.get(`${entry.environmentId}:${entry.threadId}`);
-        if (shell && (shell.archivedAt !== null || shell.settledAt !== null)) return [];
+        if (!shell || shell.archivedAt !== null || shell.settledAt !== null) return [];
+        const deploying = releases.some((r) => {
+          const jobStatus: string = r.status;
+          return (
+            (jobStatus === "running" || jobStatus === "queued") &&
+            r.kind === "deploy" &&
+            (r.threadId === entry.threadId ||
+              (entry.status.projectId !== null && r.projectId === entry.status.projectId))
+          );
+        });
         return [
           {
             ...entry,
-            threadTitle: shell?.title ?? null,
-            updatedAt: shell?.updatedAt ?? null,
-            isWorktree: shell?.worktreePath != null,
+            status: { ...entry.status, deploying },
+            threadTitle: shell.title,
+            updatedAt: shell.updatedAt,
+            isWorktree: shell.worktreePath != null,
           },
         ];
       }),
-    [allDeployStatuses, shellByKey],
+    [allDeployStatuses, props.environmentId, releases, shellByKey],
   );
 
   const deployQueueSummary = useMemo(
@@ -1853,6 +1866,19 @@ export function CueBrainView(props: CueBrainViewProps) {
               environmentId={props.environmentId}
               summary={deployQueueSummary}
               onOpenThread={openThread}
+              onResolveConflicts={(environmentId, job, conflict) => {
+                const target = scopeThreadRef(environmentId, job.threadId);
+                const store = useComposerDraftStore.getState();
+                const ask = `Merge origin/${conflict.baseBranch} into this branch, resolve the merge conflicts in ${conflict.files}, verify the build/tests, and commit the merge so we can deploy again.`;
+                const existing = store.getComposerDraft(target)?.prompt ?? "";
+                if (!existing.includes(ask)) {
+                  store.setPrompt(
+                    target,
+                    `${existing}${existing && !/\s$/.test(existing) ? "\n\n" : ""}${ask}`,
+                  );
+                }
+                openThread(environmentId, job.threadId);
+              }}
               onDismissRelease={dismissRelease}
               onDismissReadyDeploy={(key) => {
                 setDismissedDeployKeys((current) => {

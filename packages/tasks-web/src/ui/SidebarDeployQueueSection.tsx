@@ -263,10 +263,27 @@ export function groupReadyDeployItems(
   }));
 }
 
+export interface ReleaseConflictInfo {
+  readonly baseBranch: string;
+  readonly files: string;
+}
+
+export function parseReleaseConflict(error: string | null | undefined): ReleaseConflictInfo | null {
+  if (!error) return null;
+  const match = /Conflicts with newer work on (\S+) in ([^.]+)\./.exec(error);
+  if (!match?.[1] || !match[2]) return null;
+  return { baseBranch: match[1], files: match[2].trim() };
+}
+
 export interface SidebarDeployQueueSectionProps {
   readonly environmentId: EnvironmentId;
   readonly summary: DeployQueueSummary;
   readonly onOpenThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
+  readonly onResolveConflicts?: (
+    environmentId: EnvironmentId,
+    job: ReleaseJob,
+    conflict: ReleaseConflictInfo,
+  ) => void;
   readonly onDismissRelease: (id: string) => Promise<void>;
   readonly onDismissReadyDeploy: (key: string) => void;
 }
@@ -551,9 +568,12 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
         : gt("{count} restarts ready", { count: summary.restartJobs.length });
     }
     if (primaryFailed) {
-      return summary.failedJobs.length === 1
-        ? gt("Deploy failed · {project}", { project: primaryFailed.projectTitle })
-        : gt("{count} deploys failed", { count: summary.failedJobs.length });
+      if (summary.failedJobs.length === 1) {
+        return primaryFailed.kind === "merge"
+          ? gt("Merge failed · {project}", { project: primaryFailed.projectTitle })
+          : gt("Deploy failed · {project}", { project: primaryFailed.projectTitle });
+      }
+      return gt("{count} releases failed", { count: summary.failedJobs.length });
     }
     if (primaryReady && summary.readyItems.length === 1) {
       return primaryReady.undeployedCommits === 1
@@ -636,14 +656,32 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
               {restartingJobId === primaryRestart.id ? gt("Restarting…") : gt("Restart")}
             </button>
           ) : primaryFailed && summary.totalCount === 1 ? (
-            <button
-              type="button"
-              disabled={retryingJobId === primaryFailed.id}
-              onClick={() => void handleRetry(primaryFailed)}
-              className="shrink-0 rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
-            >
-              {retryingJobId === primaryFailed.id ? gt("Retrying…") : gt("Retry")}
-            </button>
+            (() => {
+              const conflict = parseReleaseConflict(primaryFailed.error);
+              if (conflict && props.onResolveConflicts) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      props.onResolveConflicts?.(props.environmentId, primaryFailed, conflict)
+                    }
+                    className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                  >
+                    {gt("Resolve in thread")}
+                  </button>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  disabled={retryingJobId === primaryFailed.id}
+                  onClick={() => void handleRetry(primaryFailed)}
+                  className="shrink-0 rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
+                >
+                  {retryingJobId === primaryFailed.id ? gt("Retrying…") : gt("Retry")}
+                </button>
+              );
+            })()
           ) : primaryReady && summary.totalCount === 1 ? (
             <button
               type="button"
@@ -790,52 +828,68 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
           ))}
 
           {/* Failed jobs */}
-          {summary.failedJobs.map((job) => (
-            <div
-              key={`failed:${job.id}`}
-              className="flex min-w-0 flex-col gap-1 rounded-md border border-error/30 bg-error-surface/65 px-2 py-1.5"
-            >
-              <div className="flex min-w-0 items-start justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
-                  className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-                >
-                  <span className="truncate text-xs font-medium text-error-foreground">
-                    {job.kind === "merge"
-                      ? gt("Merge failed · {project}", { project: job.projectTitle })
-                      : gt("Deploy failed · {project}", { project: job.projectTitle })}
-                  </span>
-                  {job.branch ? (
-                    <span className="truncate font-mono text-[10px] text-error-foreground/75">
-                      {job.branch}
+          {summary.failedJobs.map((job) => {
+            const conflict = parseReleaseConflict(job.error);
+            return (
+              <div
+                key={`failed:${job.id}`}
+                className="flex min-w-0 flex-col gap-1 rounded-md border border-error/30 bg-error-surface/65 px-2 py-1.5"
+              >
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
+                    className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                  >
+                    <span className="truncate text-xs font-medium text-error-foreground">
+                      {job.kind === "merge"
+                        ? gt("Merge failed · {project}", { project: job.projectTitle })
+                        : gt("Deploy failed · {project}", { project: job.projectTitle })}
                     </span>
-                  ) : null}
-                </button>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={retryingJobId === job.id}
-                    onClick={() => void handleRetry(job)}
-                    className="rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
-                  >
-                    {retryingJobId === job.id ? gt("Retrying…") : gt("Retry")}
+                    {job.branch ? (
+                      <span className="truncate font-mono text-[10px] text-error-foreground/75">
+                        {job.branch}
+                      </span>
+                    ) : null}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void props.onDismissRelease(job.id)}
-                    aria-label={gt("Dismiss failed release")}
-                    className="rounded p-0.5 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
-                  >
-                    <XIcon className="size-3" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {conflict && props.onResolveConflicts ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          props.onResolveConflicts?.(props.environmentId, job, conflict)
+                        }
+                        className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                      >
+                        {gt("Resolve in thread")}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={retryingJobId === job.id}
+                      onClick={() => void handleRetry(job)}
+                      className="rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
+                    >
+                      {retryingJobId === job.id ? gt("Retrying…") : gt("Retry")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void props.onDismissRelease(job.id)}
+                      aria-label={gt("Dismiss failed release")}
+                      className="rounded p-0.5 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
+                    >
+                      <XIcon className="size-3" />
+                    </button>
+                  </div>
                 </div>
+                {job.error ? (
+                  <p className="line-clamp-3 break-words text-[10px] leading-snug text-error-foreground/80">
+                    {job.error}
+                  </p>
+                ) : null}
               </div>
-              {job.error ? (
-                <p className="truncate text-[10px] text-error-foreground/80">{job.error}</p>
-              ) : null}
-            </div>
-          ))}
+            );
+          })}
 
           {/* Universal ready-to-merge / ready-to-deploy list grouped by project */}
           {readyGroups.map((group) => {

@@ -1475,11 +1475,18 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           content: (
             <>
               {grokBotAction ? renderFeatureMenuAction(grokBotAction) : null}
-              {botLauncherActions.length > 0 ? (
+              {botLauncherActions.length > 0 && botLauncherActions.length <= 3 ? (
+                botLauncherActions.map((bot) => (
+                  <MenuItem key={bot.id} onClick={bot.onClick}>
+                    <Bot />
+                    <MenuItemLabel>{bot.label}</MenuItemLabel>
+                  </MenuItem>
+                ))
+              ) : botLauncherActions.length > 3 ? (
                 <MenuSub>
                   <MenuSubTrigger className="[&>svg:last-child]:ms-0">
                     <Bot />
-                    {gt("Bots")}
+                    {gt("Your bots")}
                     <MenuItemDetail>{botLauncherActions.length}</MenuItemDetail>
                   </MenuSubTrigger>
                   <MenuSubPopup className="max-w-56">

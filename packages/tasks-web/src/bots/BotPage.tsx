@@ -236,7 +236,9 @@ function BotForm({
       "Help the user, remember useful facts, and keep them informed about your work.",
   );
   const initialProject = bot?.projectId ?? source?.projectId ?? projectOptions[0]?.id ?? null;
-  const [projectId, setProjectId] = useState<ProjectId | null>(initialProject);
+  const [selectedProjectId, setProjectId] = useState<ProjectId | null>(initialProject);
+  // If projects finish loading after mount, default to the first project automatically.
+  const projectId = selectedProjectId ?? projectOptions[0]?.id ?? null;
   const selectedProject = projects.find((project) => project.id === projectId);
   const selectedProjectOption = selectedProject
     ? pickerProjectFor(projectOptions, selectedProject)
@@ -380,6 +382,7 @@ function BotForm({
     if (!draft) return;
     void act(async () => {
       const saved = await client.save(draft);
+      botsChanged();
       const ready = await waitForThreadShell(scopeThreadRef(environmentId, saved.threadId));
       if (!ready) {
         throw new Error(
@@ -658,9 +661,13 @@ function BotForm({
                   ) : null}
                 </div>
               ) : (
-                <span className="text-sm text-muted-foreground">
-                  {gt("Configure a provider first")}
-                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void navigate({ to: "/settings/providers" })}
+                >
+                  {gt("Configure a provider")}
+                </Button>
               )
             }
           />

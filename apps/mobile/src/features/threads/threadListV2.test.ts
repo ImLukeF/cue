@@ -1892,4 +1892,18 @@ describe("queued messages keep a settled thread active", () => {
     ]);
     expect(layout.settledCount).toBe(1);
   });
+
+  it("hides bot chat threads and sidebarHidden threads from the mobile thread list", () => {
+    const layout = buildThreadListV2Items({
+      threads: [
+        makeThread({ id: ThreadId.make("normal"), title: "Normal thread" }),
+        makeThread({ id: ThreadId.make("bot-chat:bot:companion"), title: "Cue Companion" }),
+        makeThread({ id: ThreadId.make("worker-1"), title: "Hidden worker", sidebarHidden: true }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["normal"]);
+  });
 });

@@ -96,19 +96,18 @@ function dismissNotificationId(id: string) {
 function dismissActionedCard(
   threadId: string,
   notificationId: string,
-  createdAt: string,
+  _createdAt: string,
   sentText: string,
 ) {
   const current = readDismissedState();
-  const prevBefore = current.beforeByThread[threadId];
-  const nextBefore = !prevBefore || createdAt > prevBefore ? createdAt : prevBefore;
   const prevHidden = current.hiddenSentByThread[threadId] ?? [];
   const nextHidden = [...prevHidden.filter((entry) => entry !== sentText), sentText].slice(
     -MAX_HIDDEN_SENT_PER_THREAD,
   );
+  // Dismiss only this card's ID (not earlier cards from other bots in the same thread).
   writeDismissedState({
+    ...current,
     ids: trimIds({ ...current.ids, [notificationId]: true }),
-    beforeByThread: { ...current.beforeByThread, [threadId]: nextBefore },
     hiddenSentByThread: { ...current.hiddenSentByThread, [threadId]: nextHidden },
   });
 }
@@ -271,7 +270,11 @@ export function BotMentionNotificationCard(props: ExperimentalWebNotificationCar
           <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-destructive" />
         )}
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-          {replied ? source.name : notification.summary}
+          {replied
+            ? notification.summary && notification.summary !== source.name
+              ? `${source.name} · ${notification.summary}`
+              : source.name
+            : notification.summary}
         </span>
         {canReplyInline ? (
           <InlineButton

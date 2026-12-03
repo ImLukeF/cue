@@ -1208,6 +1208,9 @@ const make = Effect.gen(function* () {
         chatTitles.delete(bot.threadId);
         botNames.delete(bot.threadId);
         generating.delete(bot.threadId);
+        yield* resolve(restoreNotice(agentId));
+        yield* resolve(nameNotice(agentId));
+        yield* resolve(`bots:memory-card:${agentId}`);
         yield* taskAgents.scheduleAgentChanged({ agent: bot.agent, reason: "deleted" });
       },
       memoryLock.withPermits(1),
