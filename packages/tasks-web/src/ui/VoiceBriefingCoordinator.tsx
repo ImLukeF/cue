@@ -586,6 +586,8 @@ function AutoVoiceSession(props: {
         const nextStatus: ThreadDeployStatus = {
           projectId: status.projectId,
           projectTitle: status.projectTitle,
+          branch: status.branch,
+          headSha: status.headSha,
           undeployedCommits: status.undeployedCommits,
           hasDeployScript: status.hasDeployScript,
           isSelfApp: status.isSelfApp,

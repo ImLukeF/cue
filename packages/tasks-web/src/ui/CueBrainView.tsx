@@ -47,8 +47,11 @@ import {
 } from "../../../../apps/web/src/components/ui/tooltip.tsx";
 import { cn } from "../../../../apps/web/src/lib/utils.ts";
 import {
+  readAllThreadDeployStatuses,
   readThreadDeployStatus,
+  setThreadDeployStatus,
   subscribeThreadDeployStatus,
+  type TrackedThreadDeployStatus,
   updateProjectDeployStatus,
 } from "../../../../apps/web/src/product/releaseActions.ts";
 import { usePrimaryEnvironmentId } from "../../../../apps/web/src/state/environments.ts";
@@ -69,7 +72,7 @@ import {
   useOrchestrationCommand,
 } from "../../../../apps/web/src/state/use-orchestration-command.ts";
 import { stackedThreadToast, toastManager } from "../../../../apps/web/src/components/ui/toast.tsx";
-import { readTasksWebClient } from "../environmentApi.ts";
+import { readTasksWebClient, useTasksWebAccess } from "../environmentApi.ts";
 import type { TableSection } from "../planner/data/preferences.ts";
 import {
   buildSubagentStatusHints,
@@ -123,6 +126,8 @@ const RECENT_FINISHED_WINDOW_MS = 20 * 60 * 1000;
 const IDLE_RETURN_THRESHOLD_MS = 15 * 60 * 1000;
 const WELCOME_BACK_WINDOW_MS = 3 * 60 * 1000;
 const EMPTY_SCHEDULED_TASKS: ReadonlyArray<ScheduledTask> = [];
+const EMPTY_TRACKED_DEPLOY_STATUSES: ReadonlyArray<TrackedThreadDeployStatus> = [];
+const MAX_DEPLOY_PROBE_THREADS = 12;
 
 const MIC_METER_BARS = [
   { id: "bar-1", weight: 0.55 },
@@ -345,6 +350,7 @@ export function CueBrainView(props: CueBrainViewProps) {
     ? (scheduledTasksQuery.data?.tasks ?? EMPTY_SCHEDULED_TASKS)
     : EMPTY_SCHEDULED_TASKS;
   const { releases, dismiss: dismissRelease } = useCueReleases(props.environmentId);
+  const envAccess = useTasksWebAccess(props.environmentId);
 
   const voicePrompt = useSyncExternalStore(
     subscribeActiveVoicePrompt,
@@ -361,10 +367,18 @@ export function CueBrainView(props: CueBrainViewProps) {
     () => readThreadDeployStatus(props.environmentId, props.threadId),
     () => null,
   );
+  const allDeployStatuses = useSyncExternalStore(
+    subscribeThreadDeployStatus,
+    readAllThreadDeployStatuses,
+    () => EMPTY_TRACKED_DEPLOY_STATUSES,
+  );
 
   const [savingAutoDeploy, setSavingAutoDeploy] = useState(false);
   const [respondingKey, setRespondingKey] = useState<string | null>(null);
-  const [dismissedDeployKey, setDismissedDeployKey] = useState<string | null>(null);
+  const [dismissedDeployKeys, setDismissedDeployKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const probedDeployStampRef = useRef<Map<string, string>>(new Map());
   const [dismissedScheduleKeys, setDismissedScheduleKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -700,25 +714,124 @@ export function CueBrainView(props: CueBrainViewProps) {
     [scheduledTasks, widgets.schedules],
   );
 
-  const deployNudgeKey =
-    deployStatus &&
-    deployStatus.hasDeployScript &&
-    deployStatus.projectId &&
-    deployStatus.undeployedCommits > 0 &&
-    !deployStatus.deploying
-      ? `${deployStatus.projectId}:${deployStatus.undeployedCommits}`
-      : null;
+  const completedReleaseStamp = useMemo(
+    () =>
+      releases
+        .filter((job) => job.status === "succeeded" || job.status === "failed")
+        .map((job) => `${job.id}:${job.finishedAt ?? job.status}`)
+        .join("|"),
+    [releases],
+  );
+
+  const deployProbeCandidates = useMemo(() => {
+    if (!widgets.deployQueue || !envAccess.canReadAgents) return [];
+    const seen = new Set<string>();
+    const candidates: Array<{
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly updatedAt: string;
+    }> = [];
+    for (const shell of allShells) {
+      if (shell.environmentId !== props.environmentId) continue;
+      if (shell.archivedAt !== null || shell.settledAt !== null) continue;
+      if (isBotThreadId(shell.id) || isSubagentThread(shell)) continue;
+      const key = `${shell.environmentId}:${shell.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({
+        environmentId: shell.environmentId,
+        threadId: shell.id,
+        updatedAt: shell.updatedAt,
+      });
+    }
+    candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return candidates.slice(0, MAX_DEPLOY_PROBE_THREADS);
+  }, [allShells, envAccess.canReadAgents, props.environmentId, widgets.deployQueue]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes unsettled threads' deploy status across projects when threads update or a release finishes so the universal queue stays current
+  useEffect(() => {
+    if (deployProbeCandidates.length === 0) return;
+    const toProbe = deployProbeCandidates.filter((candidate) => {
+      const stampKey = `${candidate.environmentId}:${candidate.threadId}`;
+      const stamp = `${candidate.updatedAt}|${completedReleaseStamp}`;
+      return probedDeployStampRef.current.get(stampKey) !== stamp;
+    });
+    if (toProbe.length === 0) return;
+
+    const controller = new AbortController();
+    let cursor = 0;
+    const client = readTasksWebClient(props.environmentId);
+    const worker = async () => {
+      while (!controller.signal.aborted && cursor < toProbe.length) {
+        const candidate = toProbe[cursor];
+        cursor += 1;
+        if (!candidate) break;
+        const stampKey = `${candidate.environmentId}:${candidate.threadId}`;
+        const stamp = `${candidate.updatedAt}|${completedReleaseStamp}`;
+        try {
+          const status = await client.bots.getDeployStatus({ threadId: candidate.threadId });
+          if (controller.signal.aborted) return;
+          probedDeployStampRef.current.set(stampKey, stamp);
+          const deploying = releases.some((r) => {
+            const jobStatus: string = r.status;
+            return (
+              (jobStatus === "running" || jobStatus === "queued") &&
+              r.kind === "deploy" &&
+              (r.threadId === candidate.threadId ||
+                (status.projectId !== null && r.projectId === status.projectId))
+            );
+          });
+          setThreadDeployStatus(candidate.environmentId, candidate.threadId, {
+            projectId: status.projectId,
+            projectTitle: status.projectTitle,
+            branch: status.branch,
+            headSha: status.headSha,
+            undeployedCommits: status.undeployedCommits,
+            hasDeployScript: status.hasDeployScript,
+            isSelfApp: status.isSelfApp,
+            autoDeploy: status.autoDeploy,
+            autoRestartApp: status.autoRestartApp,
+            deploying,
+          });
+        } catch {
+          // Ignore transient/unsupported probe failures; next update retries.
+        }
+      }
+    };
+    const concurrency = Math.min(3, toProbe.length);
+    for (let i = 0; i < concurrency; i += 1) {
+      void worker();
+    }
+    return () => {
+      controller.abort();
+    };
+  }, [completedReleaseStamp, deployProbeCandidates, props.environmentId, releases]);
+
+  const readyDeployCandidates = useMemo(
+    () =>
+      allDeployStatuses.flatMap((entry) => {
+        const shell = shellByKey.get(`${entry.environmentId}:${entry.threadId}`);
+        if (shell && (shell.archivedAt !== null || shell.settledAt !== null)) return [];
+        return [
+          {
+            ...entry,
+            threadTitle: shell?.title ?? null,
+            updatedAt: shell?.updatedAt ?? null,
+            isWorktree: shell?.worktreePath != null,
+          },
+        ];
+      }),
+    [allDeployStatuses, shellByKey],
+  );
 
   const deployQueueSummary = useMemo(
     () =>
       summarizeDeployQueue({
         releases,
-        deployStatus,
-        deployNudgeKey,
-        dismissedDeployKey,
-        threadId: props.threadId,
+        readyCandidates: readyDeployCandidates,
+        dismissedDeployKeys,
       }),
-    [deployNudgeKey, deployStatus, dismissedDeployKey, props.threadId, releases],
+    [dismissedDeployKeys, readyDeployCandidates, releases],
   );
 
   const { proactiveCards, quietRecent } = useMemo(() => {
@@ -1731,12 +1844,16 @@ export function CueBrainView(props: CueBrainViewProps) {
           {widgets.deployQueue ? (
             <SidebarDeployQueueSection
               environmentId={props.environmentId}
-              threadId={props.threadId}
               summary={deployQueueSummary}
-              deployStatus={deployStatus}
               onOpenThread={openThread}
               onDismissRelease={dismissRelease}
-              onDismissReadyDeploy={() => setDismissedDeployKey(deployNudgeKey)}
+              onDismissReadyDeploy={(key) => {
+                setDismissedDeployKeys((current) => {
+                  const next = new Set(current);
+                  next.add(key);
+                  return next;
+                });
+              }}
             />
           ) : null}
 

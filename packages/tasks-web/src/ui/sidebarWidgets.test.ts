@@ -1,4 +1,10 @@
-import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import type { ReleaseJob } from "@t3tools/tasks-contracts/v1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ThreadDeployStatus } from "../../../../apps/web/src/product/releaseActions.ts";
@@ -138,9 +144,13 @@ function makeReleaseJob(
   } as ReleaseJob;
 }
 
+const ENV_ID = EnvironmentId.make("env-1");
+
 const READY_DEPLOY_STATUS: ThreadDeployStatus = {
   projectId: "proj-1",
   projectTitle: "Cue",
+  branch: "main",
+  headSha: "sha-cue-1",
   undeployedCommits: 3,
   hasDeployScript: true,
   isSelfApp: true,
@@ -153,17 +163,15 @@ describe("summarizeDeployQueue", () => {
   it("returns totalCount 0 when there are no jobs or undeployed commits", () => {
     const summary = summarizeDeployQueue({
       releases: [],
-      deployStatus: null,
-      deployNudgeKey: null,
-      dismissedDeployKey: null,
-      threadId: ThreadId.make("thread-1"),
+      readyCandidates: [],
+      dismissedDeployKeys: new Set(),
     });
     expect(summary.totalCount).toBe(0);
     expect(summary.activeCount).toBe(0);
-    expect(summary.showReadyToDeploy).toBe(false);
+    expect(summary.readyItems).toEqual([]);
   });
 
-  it("buckets running, queued, restart-ready, and failed jobs and suppresses ready-to-deploy while active", () => {
+  it("buckets running, queued, restart-ready, and failed jobs and suppresses matching ready items while active", () => {
     const running = makeReleaseJob({
       id: TrimmedNonEmptyString.make("rel-run"),
       status: "running",
@@ -194,40 +202,99 @@ describe("summarizeDeployQueue", () => {
 
     const summary = summarizeDeployQueue({
       releases: [running, queued, restart, plainDone, failed],
-      deployStatus: READY_DEPLOY_STATUS,
-      deployNudgeKey: "proj-1:3",
-      dismissedDeployKey: null,
-      threadId: ThreadId.make("thread-1"),
+      readyCandidates: [
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-1"),
+          status: READY_DEPLOY_STATUS,
+          threadTitle: "Cue release",
+          updatedAt: "2026-12-03T00:10:00.000Z",
+        },
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-3"),
+          status: {
+            ...READY_DEPLOY_STATUS,
+            projectId: "proj-3",
+            projectTitle: "Parley",
+            branch: "feat/inbox",
+            headSha: "sha-parley-1",
+            undeployedCommits: 2,
+          },
+          threadTitle: "Inbox polish",
+          updatedAt: "2026-12-03T00:09:00.000Z",
+          isWorktree: true,
+        },
+      ],
+      dismissedDeployKeys: new Set(),
     });
 
     expect(summary.runningJobs.map((j) => j.id)).toEqual(["rel-run"]);
     expect(summary.queuedJobs.map((j) => j.id)).toEqual(["rel-q"]);
     expect(summary.restartJobs.map((j) => j.id)).toEqual(["rel-restart"]);
     expect(summary.failedJobs.map((j) => j.id)).toEqual(["rel-fail"]);
-    expect(summary.showReadyToDeploy).toBe(false);
+    // proj-1 is suppressed while rel-run is active, while proj-3 remains universally visible.
+    expect(summary.readyItems).toHaveLength(1);
+    expect(summary.readyItems[0]?.projectTitle).toBe("Parley");
+    expect(summary.readyItems[0]?.canMergeBranch).toBe(true);
     expect(summary.activeCount).toBe(2);
-    expect(summary.totalCount).toBe(4);
+    expect(summary.totalCount).toBe(5);
   });
 
-  it("shows ready-to-deploy when project has undeployed commits, no active release, and is not dismissed", () => {
+  it("collects ready-to-deploy items across all projects, deduplicates matching SHAs, and honors dismissals", () => {
     const shown = summarizeDeployQueue({
       releases: [],
-      deployStatus: READY_DEPLOY_STATUS,
-      deployNudgeKey: "proj-1:3",
-      dismissedDeployKey: null,
-      threadId: ThreadId.make("thread-1"),
+      readyCandidates: [
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-1"),
+          status: READY_DEPLOY_STATUS,
+          threadTitle: "Cue release A",
+          updatedAt: "2026-12-03T00:10:00.000Z",
+        },
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-1b"),
+          status: READY_DEPLOY_STATUS,
+          threadTitle: "Cue release duplicate",
+          updatedAt: "2026-12-03T00:05:00.000Z",
+        },
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-2"),
+          status: {
+            ...READY_DEPLOY_STATUS,
+            projectId: "proj-2",
+            projectTitle: "Shots",
+            branch: "feat/recording",
+            headSha: "sha-shots-1",
+            undeployedCommits: 1,
+          },
+          threadTitle: "Recording polish",
+          updatedAt: "2026-12-03T00:12:00.000Z",
+          isWorktree: true,
+        },
+      ],
+      dismissedDeployKeys: new Set(),
     });
-    expect(shown.showReadyToDeploy).toBe(true);
-    expect(shown.totalCount).toBe(1);
+    expect(shown.readyItems.map((i) => i.projectTitle)).toEqual(["Shots", "Cue"]);
+    expect(shown.totalCount).toBe(2);
 
+    const cueKey = shown.readyItems.find((i) => i.projectTitle === "Cue")?.key ?? "";
     const dismissed = summarizeDeployQueue({
       releases: [],
-      deployStatus: READY_DEPLOY_STATUS,
-      deployNudgeKey: "proj-1:3",
-      dismissedDeployKey: "proj-1:3",
-      threadId: ThreadId.make("thread-1"),
+      readyCandidates: [
+        {
+          environmentId: ENV_ID,
+          threadId: ThreadId.make("thread-1"),
+          status: READY_DEPLOY_STATUS,
+          threadTitle: "Cue release A",
+          updatedAt: "2026-12-03T00:10:00.000Z",
+        },
+      ],
+      dismissedDeployKeys: new Set([cueKey]),
     });
-    expect(dismissed.showReadyToDeploy).toBe(false);
+    expect(dismissed.readyItems).toEqual([]);
     expect(dismissed.totalCount).toBe(0);
   });
 });

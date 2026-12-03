@@ -11,6 +11,8 @@ export type ReleaseTrigger = (
 export interface ThreadDeployStatus {
   readonly projectId: string | null;
   readonly projectTitle: string;
+  readonly branch?: string | null;
+  readonly headSha?: string | null;
   readonly undeployedCommits: number;
   readonly hasDeployScript: boolean;
   readonly isSelfApp: boolean;
@@ -19,10 +21,17 @@ export interface ThreadDeployStatus {
   readonly deploying: boolean;
 }
 
+export interface TrackedThreadDeployStatus {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly status: ThreadDeployStatus;
+}
+
 let activeReleaseTrigger: ReleaseTrigger | null = null;
 const listeners = new Set<() => void>();
 
-const threadDeployStatuses = new Map<string, ThreadDeployStatus>();
+const threadDeployStatuses = new Map<string, TrackedThreadDeployStatus>();
+let allThreadDeployStatusesSnapshot: ReadonlyArray<TrackedThreadDeployStatus> = [];
 const deployStatusListeners = new Set<() => void>();
 
 function deployStatusKey(environmentId: EnvironmentId, threadId: ThreadId): string {
@@ -33,6 +42,8 @@ function isSameThreadDeployStatus(a: ThreadDeployStatus, b: ThreadDeployStatus):
   return (
     a.projectId === b.projectId &&
     a.projectTitle === b.projectTitle &&
+    (a.branch ?? null) === (b.branch ?? null) &&
+    (a.headSha ?? null) === (b.headSha ?? null) &&
     a.undeployedCommits === b.undeployedCommits &&
     a.hasDeployScript === b.hasDeployScript &&
     a.isSelfApp === b.isSelfApp &&
@@ -43,6 +54,7 @@ function isSameThreadDeployStatus(a: ThreadDeployStatus, b: ThreadDeployStatus):
 }
 
 function notifyDeployStatusListeners(): void {
+  allThreadDeployStatusesSnapshot = Array.from(threadDeployStatuses.values());
   for (const listener of deployStatusListeners) listener();
 }
 
@@ -81,8 +93,8 @@ export function setThreadDeployStatus(
     notifyDeployStatusListeners();
     return;
   }
-  if (current !== undefined && isSameThreadDeployStatus(current, status)) return;
-  threadDeployStatuses.set(key, status);
+  if (current !== undefined && isSameThreadDeployStatus(current.status, status)) return;
+  threadDeployStatuses.set(key, { environmentId, threadId, status });
   notifyDeployStatusListeners();
 }
 
@@ -90,7 +102,11 @@ export function readThreadDeployStatus(
   environmentId: EnvironmentId,
   threadId: ThreadId,
 ): ThreadDeployStatus | null {
-  return threadDeployStatuses.get(deployStatusKey(environmentId, threadId)) ?? null;
+  return threadDeployStatuses.get(deployStatusKey(environmentId, threadId))?.status ?? null;
+}
+
+export function readAllThreadDeployStatuses(): ReadonlyArray<TrackedThreadDeployStatus> {
+  return allThreadDeployStatusesSnapshot;
 }
 
 export function subscribeThreadDeployStatus(listener: () => void): () => void {
@@ -107,11 +123,11 @@ export function updateProjectDeployStatus(
 ): void {
   const keyPrefix = `${environmentId}:`;
   let changed = false;
-  for (const [key, current] of threadDeployStatuses) {
-    if (!key.startsWith(keyPrefix) || current.projectId !== projectId) continue;
-    const next = updater(current);
-    if (isSameThreadDeployStatus(current, next)) continue;
-    threadDeployStatuses.set(key, next);
+  for (const [key, entry] of threadDeployStatuses) {
+    if (!key.startsWith(keyPrefix) || entry.status.projectId !== projectId) continue;
+    const next = updater(entry.status);
+    if (isSameThreadDeployStatus(entry.status, next)) continue;
+    threadDeployStatuses.set(key, { ...entry, status: next });
     changed = true;
   }
   if (changed) notifyDeployStatusListeners();
