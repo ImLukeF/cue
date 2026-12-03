@@ -238,7 +238,7 @@ export function SavedBackendListRow({
     environmentTransportLabel(environment, connectedTarget, messages),
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt("Restarting") : status.text,
-    enabled && versionMismatch ? serverVersion : null,
+    enabled && serverVersion ? serverVersion : null,
   ]
     .filter((value): value is string => value !== null)
     .join(" · ");

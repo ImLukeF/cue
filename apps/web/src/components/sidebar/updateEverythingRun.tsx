@@ -25,6 +25,7 @@ import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAct
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   closeFinishedUpdateRun,
+  collectUpdateEverythingResult,
   getUpdateEverythingToastView,
   isServerUpdateHandedOff,
   type RestoredRetry,
@@ -119,6 +120,7 @@ export function retryFailedUpdateRunServers(
     },
   );
   const pending: Array<{ target: ServerUpdateTarget; providerFailure: string | null }> = [];
+  const settledOutcomes: Array<{ label: string; outcome: ServerUpdateOutcome }> = [];
   for (const { environmentId, target, targetVersion, providerFailure } of failed) {
     // The host rejects a same-version update; a server that came back on the target is done.
     if (
@@ -128,6 +130,12 @@ export function retryFailedUpdateRunServers(
       )
     ) {
       settleUpdateRunMachine(environmentId, providerFailure, { serverUpdated: true });
+      if (target !== "current") {
+        settledOutcomes.push({
+          label: target.serverLabel,
+          outcome: { status: "updated" },
+        });
+      }
     } else if (target !== "current") {
       pending.push({ target, providerFailure });
     }
@@ -147,8 +155,22 @@ export function retryFailedUpdateRunServers(
           startedAt,
         };
   });
-  for (const { target, providerFailure } of pending) {
-    void update(target, { quiet: true }).then((outcome) =>
+  if (pending.length === 0) {
+    if (settledOutcomes.length > 0) {
+      showUpdateEverythingResult(
+        collectUpdateEverythingResult({
+          localVersion: null,
+          localFailures: [],
+          servers: settledOutcomes,
+          providers: [],
+        }),
+      );
+    }
+    return;
+  }
+  void Promise.all(
+    pending.map(async ({ target, providerFailure }) => {
+      const outcome = await update(target, { quiet: true });
       settleUpdateRunMachine(
         target.environmentId,
         outcome.status === "updated" || outcome.status === "current"
@@ -157,9 +179,19 @@ export function retryFailedUpdateRunServers(
             ? outcome.message
             : m(msg("Could not start the update")),
         { serverUpdated: outcome.status === "updated" || outcome.status === "current" },
-      ),
+      );
+      settledOutcomes.push({ label: target.serverLabel, outcome });
+    }),
+  ).then(() => {
+    showUpdateEverythingResult(
+      collectUpdateEverythingResult({
+        localVersion: null,
+        localFailures: [],
+        servers: settledOutcomes,
+        providers: [],
+      }),
     );
-  }
+  });
 }
 
 export function dismissSettledUpdateRunMachines(): void {
@@ -457,13 +489,10 @@ export function startDesktopUpdateLaunchNotice(): () => void {
           type: "error",
           title: m(msg("Update did not apply")),
           description: m(
-            msg(
-              "Cue is still on {current}. Install {version} again from the update button.",
-              {
-                current: APP_VERSION,
-                version: notAppliedVersion,
-              },
-            ),
+            msg("Cue is still on {current}. Install {version} again from the update button.", {
+              current: APP_VERSION,
+              version: notAppliedVersion,
+            }),
           ),
         }),
       );

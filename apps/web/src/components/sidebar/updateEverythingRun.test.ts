@@ -346,4 +346,43 @@ describe("retryFailedUpdateRunServers", () => {
       { result: "failed", failure: "Not back after 32 minutes" },
     ]);
   });
+
+  it("shows a completion toast once retried servers finish updating", async () => {
+    const environmentId = EnvironmentId.make("vmi3164975");
+    using _config = vi.spyOn(serverEnvironment, "configValueAtom").mockImplementation(() =>
+      Atom.make({
+        environment: { serverVersion: "0.1.13-cue.202612021124" },
+      } as unknown as ServerConfig),
+    );
+    using addToast = vi.spyOn(toastManager, "add");
+    const target: ServerUpdateTarget = {
+      environmentId,
+      serverLabel: "vmi3164975",
+      selfUpdate: "boot-service",
+      targetVersion: "0.2.0-beta.11",
+    };
+    setUpdateEverythingRun(() => ({
+      localVersion: null,
+      phase: "servers",
+      restartAt: null,
+      machines: [
+        {
+          environmentId,
+          label: "vmi3164975",
+          updatesProviders: false,
+          server: target,
+          handedOffVersion: null,
+          startedAt: 0,
+          result: "failed",
+          failure: "HTTP 404",
+          providerFailure: null,
+        },
+      ],
+    }));
+
+    retryFailedUpdateRunServers(async () => ({ status: "updated" }));
+    await vi.waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
+    );
+  });
 });
