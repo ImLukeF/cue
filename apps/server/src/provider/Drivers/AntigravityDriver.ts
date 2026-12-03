@@ -13,6 +13,7 @@ import {
   NodeRuntimeUnavailableError,
   nodeRuntimeUnavailableMessage,
 } from "@t3tools/shared/nodeRuntime";
+import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -29,6 +30,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   isAntigravityTextGenerationAvailable,
@@ -43,11 +45,13 @@ import {
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
   buildAntigravityAcpSpawnInput,
+  buildAntigravityUsageSpawnInput,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
   type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
+import { antigravityUsageLimitsFromOutput } from "../antigravityUsageLimits.ts";
 import {
   antigravityModelOptions,
   antigravityServesT3Code,
@@ -571,10 +575,49 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
+    const hostPlatform = yield* HostProcess.Platform;
+    const probeUsage = Effect.fn("AntigravityDriver.probeUsage")(function* () {
+      if (auth.authMethod !== "oauth-personal" || authConfigIssue !== null) return undefined;
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const executable = yield* installation.acquire(settings.binaryPath, processEnvironment);
+          const usageSpawn = buildAntigravityUsageSpawnInput({
+            installation: executable,
+            profileDirectory,
+            path,
+            platform: hostPlatform,
+            baseEnv: processEnvironment,
+            auth,
+          });
+          const child = yield* spawner.spawn(
+            ChildProcess.make(usageSpawn.command, [...usageSpawn.args], {
+              env: usageSpawn.env,
+              extendEnv: false,
+              shell: false,
+              stdin: "ignore",
+            }),
+          );
+          const [stdout, exitCode] = yield* Effect.all(
+            [
+              collectUint8StreamText({ stream: child.stdout, maxBytes: 256 * 1024 }),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (Number(exitCode) !== 0) {
+            return undefined;
+          }
+          return antigravityUsageLimitsFromOutput(stdout.text, checkedAt);
+        }),
+      ).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    });
+
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
       probe,
+      probeUsage: probeUsage(),
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>

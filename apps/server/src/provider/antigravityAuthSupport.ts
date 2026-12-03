@@ -573,6 +573,37 @@ export function buildAntigravityAcpSpawnInput(input: {
   };
 }
 
+export function buildAntigravityUsageSpawnInput(input: {
+  readonly installation: { readonly executablePath: string };
+  readonly profileDirectory: string;
+  readonly path: Path.Path;
+  readonly platform: NodeJS.Platform;
+  readonly baseEnv?: NodeJS.ProcessEnv;
+  readonly auth?: AntigravityAuthConfig;
+}): {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: NodeJS.ProcessEnv;
+} {
+  const baseEnv = input.baseEnv ?? process.env;
+  const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
+  const geminiHome = input.path.resolve(input.profileDirectory);
+  const acpDirectory = input.path.join(geminiHome, "antigravity-acp");
+  const profile: AntigravityProfile = {
+    platform: input.platform,
+    geminiHome,
+    acpDirectory,
+    tokenPath: input.path.join(acpDirectory, "acp_token.json"),
+    tempDirectory: input.path.join(acpDirectory, "tmp"),
+    browserCommand: input.platform === "win32" ? "cmd /c exit 1" : "/usr/bin/false",
+  };
+  return {
+    command: input.installation.executablePath,
+    args: ["usage", "--json"],
+    env: antigravityEnvironment(profile, baseEnv, auth),
+  };
+}
+
 /** Where `agy acp --login` sends Google; the page shows a code the user pastes back. */
 const ANTIGRAVITY_CODE_REDIRECT_URI = "https://antigravity.google/oauth-callback";
 
