@@ -25,6 +25,7 @@ import {
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { useWorkspaceEnvironments } from "../../state/workspace";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import {
   clearIosShareCredentials,
@@ -200,6 +201,7 @@ export function ShareBridgeCoordinator() {
   const projects = useProjects();
   const threads = useAtomValue(steadyNavigationThreadShellsAtom);
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const workspaceEnvironments = useWorkspaceEnvironments();
 
   const lastTargetsJsonRef = useRef<string | null>(null);
   const lastCredentialsJsonRef = useRef<string | null>(null);
@@ -207,16 +209,22 @@ export function ShareBridgeCoordinator() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors active threads and projects to the iOS App Group container for the standalone Share Extension process
   useEffect(() => {
     if (Platform.OS !== "ios") return;
+    const connectedEnvironmentIds = new Set(
+      workspaceEnvironments
+        .filter((env) => env.isEnabled && env.connectionState === "connected")
+        .map((env) => String(env.environmentId)),
+    );
     const payload = buildShareTargetsPayload({
       threads,
       projects,
       savedConnectionsById,
+      connectedEnvironmentIds,
     });
     const encoded = JSON.stringify(payload);
     if (encoded === lastTargetsJsonRef.current) return;
     lastTargetsJsonRef.current = encoded;
     void publishIosShareTargets(encoded);
-  }, [projects, savedConnectionsById, threads]);
+  }, [projects, savedConnectionsById, threads, workspaceEnvironments]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs environment HTTP credentials into the iOS shared Keychain so the Share Extension can send directly
   useEffect(() => {

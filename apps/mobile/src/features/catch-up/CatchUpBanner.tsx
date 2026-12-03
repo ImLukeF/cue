@@ -32,7 +32,10 @@ export function CatchUpBanner(props: {
     <View className="px-4 pb-2 pt-1">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Catch up on {count} threads", { count: props.summary.total })}
+        accessibilityLabel={gt(
+          "{count, plural, one {Catch up on # thread} other {Catch up on # threads}}",
+          { count: props.summary.total },
+        )}
         onPress={props.onPress}
         className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card-alt px-3.5 py-3 active:opacity-80"
       >

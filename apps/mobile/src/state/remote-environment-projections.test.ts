@@ -129,4 +129,31 @@ describe("remote environment projections", () => {
       bearerToken: null,
     });
   });
+
+  it("exposes dpopAccessToken on direct DPoP connections", () => {
+    const harness = makeHarness();
+    harness.registry.set(
+      harness.preparedConnectionAtom(ENVIRONMENT_ID),
+      Option.some({
+        environmentId: ENVIRONMENT_ID,
+        label: `Environment ${ENVIRONMENT_ID}`,
+        httpBaseUrl: "http://127.0.0.1:14369/",
+        socketUrl: "ws://127.0.0.1:14369/ws?token=redacted",
+        httpAuthorization: {
+          _tag: "Dpop",
+          accessToken: "direct-dpop-token",
+          expiresAtEpochMs: 1_800_000_000_000,
+        },
+        target: target(ENVIRONMENT_ID),
+      }),
+    );
+
+    const saved = harness.registry.get(harness.projections.savedConnectionAtom(ENVIRONMENT_ID));
+    expect(saved).toMatchObject({
+      authenticationMethod: "dpop",
+      dpopAccessToken: "direct-dpop-token",
+      bearerToken: null,
+    });
+    expect(saved?.relayManaged).toBeUndefined();
+  });
 });

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CryptoKit
 import ImageIO
 import Intents
@@ -132,6 +133,9 @@ private struct CueShareHandoffPayload: Codable {
 private enum CueShareStorage {
   static let targetsFileName = "cue-share-targets.json"
   static let handoffFileName = "cue-share-handoff.json"
+  #if targetEnvironment(simulator)
+  static let simulatorCredentialsFileName = "cue-share-credentials.sim.json"
+  #endif
   static let handoffFilesDir = "ShareHandoff"
   static let keychainService = "t3.cue.share.credentials"
   static let keychainAccount = "active-environments"
@@ -147,7 +151,7 @@ private enum CueShareStorage {
     return try? JSONDecoder().decode(CueShareTargetsDocument.self, from: data)
   }
 
-  static func loadCredentials() -> CueShareCredentialsDocument? {
+  static func loadCredentials(appGroupId: String) -> CueShareCredentialsDocument? {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: keychainService,
@@ -165,10 +169,21 @@ private enum CueShareStorage {
       query.removeValue(forKey: kSecAttrAccessGroup as String)
       status = SecItemCopyMatching(query as CFDictionary, &item)
     }
-    guard status == errSecSuccess, let data = item as? Data else {
-      return nil
+    if status == errSecSuccess,
+       let data = item as? Data,
+       let decoded = try? JSONDecoder().decode(CueShareCredentialsDocument.self, from: data) {
+      return decoded
     }
-    return try? JSONDecoder().decode(CueShareCredentialsDocument.self, from: data)
+    #if targetEnvironment(simulator)
+    if let container = containerURL(appGroupId: appGroupId) {
+      let simURL = container.appendingPathComponent(simulatorCredentialsFileName)
+      if let data = try? Data(contentsOf: simURL),
+         let decoded = try? JSONDecoder().decode(CueShareCredentialsDocument.self, from: data) {
+        return decoded
+      }
+    }
+    #endif
+    return nil
   }
 
   static func stageHandoff(
@@ -191,7 +206,10 @@ private enum CueShareStorage {
         let safeName = attachment.name.replacingOccurrences(of: "/", with: "_")
         let destURL = dirURL.appendingPathComponent("\(UUID().uuidString)-\(safeName)")
         do {
-          try attachment.data.write(to: destURL, options: [.atomic, .completeFileProtectionUntilFirstUnlock])
+          try attachment.data.write(
+            to: destURL,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+          )
           let relativePath = "\(handoffFilesDir)/\(batchId)/\(destURL.lastPathComponent)"
           let isImage: Bool
           if case .image = attachment.kind { isImage = true } else { isImage = false }
@@ -243,7 +261,10 @@ private enum CueShareStorage {
     guard let encoded = try? JSONEncoder().encode(payload) else { return false }
     let handoffURL = container.appendingPathComponent(handoffFileName)
     do {
-      try encoded.write(to: handoffURL, options: [.atomic, .completeFileProtectionUntilFirstUnlock])
+      try encoded.write(
+        to: handoffURL,
+        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+      )
       return true
     } catch {
       return false
@@ -449,8 +470,14 @@ private final class CueShareDictationController: ObservableObject {
 
   private func start() {
     unavailableMessage = nil
+    let hasMicPermission: Bool
+    if #available(iOS 17.0, *) {
+      hasMicPermission = AVAudioApplication.shared.recordPermission == .granted
+    } else {
+      hasMicPermission = AVAudioSession.sharedInstance().recordPermission == .granted
+    }
     guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-          AVAudioApplication.shared.recordPermission == .granted else {
+          hasMicPermission else {
       unavailableMessage = "Use the keyboard mic or allow Speech & Mic access in Cue."
       return
     }
@@ -581,7 +608,7 @@ private final class CueShareViewModel: ObservableObject {
 
     let loadedTargets = CueShareStorage.loadTargets(appGroupId: appGroupId)
     self.targets = loadedTargets
-    if let creds = CueShareStorage.loadCredentials() {
+    if let creds = CueShareStorage.loadCredentials(appGroupId: appGroupId) {
       for record in creds.credentials {
         self.credentialsByEnvId[record.environmentId] = record
       }
@@ -713,7 +740,7 @@ private final class CueShareViewModel: ObservableObject {
         current.subtitle = url.host
         self.link = current
         if let imageProvider = metadata.imageProvider ?? metadata.iconProvider {
-          imageProvider.loadObject(ofClass: UIImage.self) { image, _ in
+          imageProvider.loadObject(ofClass: UIImage.self) { [weak self] image, _ in
             guard let uiImage = image as? UIImage else { return }
             Task { @MainActor [weak self] in
               guard let self, var updated = self.link, updated.url == url else { return }
@@ -827,7 +854,10 @@ private final class CueShareViewModel: ObservableObject {
     }
   }
 
-  private static func downsampleImage(at url: URL, maxPixelSize: Int) -> (jpegData: Data, thumbnail: UIImage)? {
+  nonisolated private static func downsampleImage(
+    at url: URL,
+    maxPixelSize: Int
+  ) -> (jpegData: Data, thumbnail: UIImage)? {
     let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
     guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
       return nil
@@ -946,7 +976,8 @@ private struct CueShareSheetView: View {
 
   var body: some View {
     ZStack(alignment: .bottom) {
-      Color.black.opacity(0.32)
+      Color.clear
+        .contentShape(Rectangle())
         .ignoresSafeArea()
         .onTapGesture {
           if !isLocked {
@@ -978,15 +1009,25 @@ private struct CueShareSheetView: View {
 
           Spacer()
 
-          HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-              .fill(Color.white.opacity(0.12))
-              .frame(width: 22, height: 22)
-              .overlay(
-                Image(systemName: "terminal.fill")
-                  .font(.system(size: 11, weight: .bold))
-                  .foregroundStyle(.white)
-              )
+          HStack(spacing: 8) {
+            ZStack(alignment: .bottomLeading) {
+              RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(
+                  LinearGradient(
+                    colors: [Color(white: 0.19), Color(white: 0.08)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                  )
+                )
+              RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 0.8)
+              Text("cue")
+                .font(.system(size: 7.5, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.95))
+                .padding(.leading, 3.5)
+                .padding(.bottom, 2.5)
+            }
+            .frame(width: 22, height: 22)
             Text("Cue")
               .font(.system(size: 16, weight: .semibold))
               .foregroundStyle(.white)
@@ -1372,6 +1413,15 @@ final class ShareIntoViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
+    preferredContentSize = CGSize(width: 0, height: 432)
+    if let sheet = sheetPresentationController {
+      sheet.detents = [
+        .custom(identifier: .init("cueShareCompact")) { _ in 432 },
+        .medium(),
+      ]
+      sheet.prefersGrabberVisible = false
+      sheet.preferredCornerRadius = 32
+    }
 
     let intent = extensionContext?.intent as? INSendMessageIntent
     let preferredConversationId = intent?.conversationIdentifier

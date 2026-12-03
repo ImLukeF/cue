@@ -69,6 +69,43 @@ describe("shareBridgeModel", () => {
     expect(payload.threads[0]?.projectTitle).toBe("Cue");
   });
 
+  it("prioritizes connected environments and real projects over disconnected or No project", () => {
+    const offlineEnv = EnvironmentId.make("env-a-offline");
+    const onlineEnv = EnvironmentId.make("env-z-online");
+    const payload = buildShareTargetsPayload({
+      savedConnectionsById: {
+        "env-a-offline": {
+          environmentId: offlineEnv,
+          environmentLabel: "Alpha Offline",
+          pairingUrl: "http://offline.test",
+          displayUrl: "offline.test",
+          httpBaseUrl: "http://offline.test",
+          wsBaseUrl: "ws://offline.test",
+          bearerToken: "tok-1",
+        },
+        "env-z-online": {
+          environmentId: onlineEnv,
+          environmentLabel: "Zeta Online",
+          pairingUrl: "http://online.test",
+          displayUrl: "online.test",
+          httpBaseUrl: "http://online.test",
+          wsBaseUrl: "ws://online.test",
+          bearerToken: "tok-2",
+        },
+      },
+      connectedEnvironmentIds: new Set(["env-z-online"]),
+      projects: [
+        { environmentId: offlineEnv, id: ProjectId.make("p-off"), title: "App" } as never,
+        { environmentId: onlineEnv, id: ProjectId.make("p-none"), title: "No project" } as never,
+        { environmentId: onlineEnv, id: ProjectId.make("p-real"), title: "Server" } as never,
+      ],
+      threads: [],
+    });
+
+    expect(payload.defaultEnvironmentId).toBe("env-z-online");
+    expect(payload.projects.map((p) => p.projectId)).toEqual(["p-real", "p-none", "p-off"]);
+  });
+
   it("serializes both bearer and DPoP credentials for direct share extension send", () => {
     const connections: Record<string, SavedRemoteConnection> = {
       "env-bearer": {

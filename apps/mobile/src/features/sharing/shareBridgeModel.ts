@@ -86,16 +86,26 @@ export function buildShareTargetsPayload(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
+  readonly connectedEnvironmentIds?: ReadonlySet<string>;
   readonly defaultEnvironmentId?: string | null;
 }): ShareTargetsPayload {
+  const isConnected = (environmentId: string) =>
+    input.connectedEnvironmentIds?.has(environmentId) ?? false;
+
   const environments = Object.values(input.savedConnectionsById)
     .map((connection) => ({
       environmentId: String(connection.environmentId),
       label: connection.environmentLabel,
     }))
-    .sort((left, right) => left.label.localeCompare(right.label));
+    .sort((left, right) => {
+      const connectedDiff =
+        Number(isConnected(right.environmentId)) - Number(isConnected(left.environmentId));
+      if (connectedDiff !== 0) return connectedDiff;
+      return left.label.localeCompare(right.label);
+    });
 
   const projectTitleByKey = new Map<string, string>();
+  const isSyntheticNoProject = (title: string) => title.trim().toLowerCase() === "no project";
   const projects = input.projects
     .map((project) => {
       const envId = String(project.environmentId);
@@ -107,7 +117,15 @@ export function buildShareTargetsPayload(input: {
         title: project.title,
       };
     })
-    .sort((left, right) => left.title.localeCompare(right.title));
+    .sort((left, right) => {
+      const connectedDiff =
+        Number(isConnected(right.environmentId)) - Number(isConnected(left.environmentId));
+      if (connectedDiff !== 0) return connectedDiff;
+      const syntheticDiff =
+        Number(isSyntheticNoProject(left.title)) - Number(isSyntheticNoProject(right.title));
+      if (syntheticDiff !== 0) return syntheticDiff;
+      return left.title.localeCompare(right.title);
+    });
 
   const untitledThreadLabel = m(msg("Untitled thread"));
   const threads = input.threads
@@ -128,9 +146,12 @@ export function buildShareTargetsPayload(input: {
         sortMs: toSortableTimestamp(activityIso) ?? 0,
       };
     })
-    .sort(
-      (left, right) => right.sortMs - left.sortMs || left.threadId.localeCompare(right.threadId),
-    )
+    .sort((left, right) => {
+      const connectedDiff =
+        Number(isConnected(right.environmentId)) - Number(isConnected(left.environmentId));
+      if (connectedDiff !== 0) return connectedDiff;
+      return right.sortMs - left.sortMs || left.threadId.localeCompare(right.threadId);
+    })
     .slice(0, MAX_SHARED_THREADS)
     .map(({ sortMs: _sortMs, ...rest }) => rest);
 
