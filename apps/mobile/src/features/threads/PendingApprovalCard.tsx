@@ -185,20 +185,28 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       ) : null}
       {approveOptions.length > 0 ? (
         <View className={cn(approveOptions.length === 2 ? "flex-row gap-2" : "gap-2")}>
-          {approveOptions.map((option) => (
-            <View
-              key={option.decision}
-              className={approveOptions.length === 2 ? "min-w-0 flex-1" : undefined}
-            >
-              <Button
-                label={option.label}
-                tone={resolveApprovalOptionTone(option, approveOptions.length)}
-                disabled={actionsDisabled}
-                onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
-                fullWidth
-              />
-            </View>
-          ))}
+          {approveOptions.map((option) => {
+            const tone = resolveApprovalOptionTone(option, approveOptions.length);
+            return (
+              <View
+                key={option.decision}
+                className={cn(
+                  approveOptions.length === 2 ? "min-w-0 flex-1" : undefined,
+                  tone === "secondary"
+                    ? "overflow-hidden rounded-full border border-border"
+                    : undefined,
+                )}
+              >
+                <Button
+                  label={option.label}
+                  tone={tone}
+                  disabled={actionsDisabled}
+                  onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
+                  fullWidth
+                />
+              </View>
+            );
+          })}
         </View>
       ) : null}
       {canSteerInline && declineOption !== null ? (

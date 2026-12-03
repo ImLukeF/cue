@@ -67,10 +67,10 @@ export function createRemoteEnvironmentProjectionAtoms(input: {
         httpBaseUrl,
         wsBaseUrl,
         bearerToken: authorization?._tag === "Bearer" ? authorization.token : null,
-        ...(relayManaged
+        ...(relayManaged || authorization?._tag === "Dpop"
           ? {
               authenticationMethod: "dpop" as const,
-              relayManaged: true as const,
+              ...(relayManaged ? { relayManaged: true as const } : {}),
               ...(authorization?._tag === "Dpop"
                 ? { dpopAccessToken: authorization.accessToken }
                 : {}),

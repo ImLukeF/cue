@@ -114,17 +114,26 @@ function CatchUpCardContent(props: {
               count: thread.visibleItemCount,
             }));
 
+  const canSettle =
+    props.item.reason !== "approval" &&
+    props.item.reason !== "question" &&
+    props.item.reason !== "plan";
+
   return (
     <View className="flex-1 justify-between rounded-[28px] border border-border bg-card-alt p-5 shadow-lg shadow-black/25">
       <View className="gap-3.5">
         <View className="flex-row items-center justify-between gap-2">
-          <View className="min-w-0 flex-row items-center gap-1.5 rounded-lg bg-subtle px-2.5 py-1">
-            <Text className="font-mono text-xs text-foreground-secondary" numberOfLines={1}>
+          <View className="min-w-0 shrink flex-row items-center gap-1.5 rounded-lg bg-subtle px-2.5 py-1">
+            <Text
+              className="min-w-0 shrink font-mono text-xs text-foreground-secondary"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {props.item.projectTitle ?? gt("Workspace")}
               {thread.branch ? ` · ${thread.branch}` : ""}
             </Text>
           </View>
-          <View className={cn("rounded-full border px-2.5 py-1", badge.className)}>
+          <View className={cn("shrink-0 rounded-full border px-2.5 py-1", badge.className)}>
             <Text className={cn("font-t3-bold text-2xs", badge.textClassName)}>{badge.label}</Text>
           </View>
         </View>
@@ -166,22 +175,29 @@ function CatchUpCardContent(props: {
 
       <View className="gap-2.5 pt-4">
         <View className="flex-row gap-2">
-          <View className="min-w-0 flex-1">
-            <Button label={gt("Settle")} tone="secondary" onPress={props.onSettle} fullWidth />
+          <View className="min-w-0 flex-1 overflow-hidden rounded-full border border-border">
+            <Button
+              label={canSettle ? gt("Settle") : gt("Snooze 1h")}
+              tone="secondary"
+              onPress={canSettle ? props.onSettle : props.onSnooze}
+              fullWidth
+            />
           </View>
           <View className="min-w-0 flex-1">
             <Button label={gt("Open")} tone="primary" onPress={props.onOpen} fullWidth />
           </View>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={props.onSnooze}
-          className="items-center justify-center py-1.5 active:opacity-70"
-        >
-          <Text className="font-t3-medium text-xs text-foreground-muted">
-            {gt("Snooze for 1 hour")}
-          </Text>
-        </Pressable>
+        {canSettle ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={props.onSnooze}
+            className="items-center justify-center py-1.5 active:opacity-70"
+          >
+            <Text className="font-t3-medium text-xs text-foreground-muted">
+              {gt("Snooze for 1 hour")}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -199,7 +215,12 @@ function SwipeableCatchUpCard(props: {
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
 
-  const commitRight = () => props.onSettle(props.item);
+  const canSettle =
+    props.item.reason !== "approval" &&
+    props.item.reason !== "question" &&
+    props.item.reason !== "plan";
+
+  const commitRight = () => (canSettle ? props.onSettle(props.item) : props.onSnooze(props.item));
   const commitLeft = () => props.onOpen(props.item);
 
   // oxlint-disable-next-line react/capitalized-calls -- Gesture.Pan is a gesture factory, not a React component.
@@ -275,7 +296,9 @@ function SwipeableCatchUpCard(props: {
           style={settleBadgeStyle}
           className="absolute left-5 top-5 rounded-full bg-foreground px-3 py-1.5"
         >
-          <Text className="font-t3-bold text-xs text-screen">{gt("Settle →")}</Text>
+          <Text className="font-t3-bold text-xs text-screen">
+            {canSettle ? gt("Settle →") : gt("Snooze 1h →")}
+          </Text>
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -359,19 +382,25 @@ export function CatchUpRouteScreen() {
     }
   };
 
+  const settleableQueue = queue.filter(
+    (item) => item.reason !== "approval" && item.reason !== "question" && item.reason !== "plan",
+  );
+
   const handleSettleAll = async () => {
-    if (settlingAll || queue.length === 0) return;
+    if (settlingAll || settleableQueue.length === 0) return;
     setSettlingAll(true);
     try {
-      const targets: ReadonlyArray<EnvironmentThreadShell> = queue.map((item) => item.thread);
+      const targets: ReadonlyArray<EnvironmentThreadShell> = settleableQueue.map(
+        (item) => item.thread,
+      );
       setDismissedKeys((current) => {
         const next = new Set(current);
-        for (const item of queue) next.add(item.key);
+        for (const item of settleableQueue) next.add(item.key);
         return next;
       });
       setUndoStack((current) => [
         ...current,
-        ...queue.map((item): UndoEntry => ({ item, action: "settled" })),
+        ...settleableQueue.map((item): UndoEntry => ({ item, action: "settled" })),
       ]);
       await Promise.all(targets.map((thread) => settleThread(thread)));
     } finally {
@@ -381,6 +410,11 @@ export function CatchUpRouteScreen() {
 
   const visibleCards = queue.slice(0, 3);
   const frontItem = visibleCards[0] ?? null;
+  const frontCanSettle =
+    frontItem !== null &&
+    frontItem.reason !== "approval" &&
+    frontItem.reason !== "question" &&
+    frontItem.reason !== "plan";
 
   return (
     <ScreenContent surface="screen">
@@ -437,17 +471,21 @@ export function CatchUpRouteScreen() {
               <Text className="font-sans text-xs text-foreground-muted">
                 {gt("← Swipe to open")}
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                disabled={settlingAll}
-                onPress={() => void handleSettleAll()}
-                className="rounded-full border border-border bg-card-alt px-3.5 py-1.5 active:opacity-75"
-              >
-                <Text className="font-t3-medium text-xs text-foreground">
-                  {settlingAll ? gt("Settling…") : gt("Settle All")}
-                </Text>
-              </Pressable>
-              <Text className="font-sans text-xs text-foreground-muted">{gt("Settle →")}</Text>
+              {settleableQueue.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={settlingAll}
+                  onPress={() => void handleSettleAll()}
+                  className="rounded-full border border-border bg-card-alt px-3.5 py-1.5 active:opacity-75"
+                >
+                  <Text className="font-t3-medium text-xs text-foreground">
+                    {settlingAll ? gt("Settling…") : gt("Settle All")}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Text className="font-sans text-xs text-foreground-muted">
+                {frontCanSettle ? gt("Settle →") : gt("Snooze →")}
+              </Text>
             </View>
           </>
         ) : (

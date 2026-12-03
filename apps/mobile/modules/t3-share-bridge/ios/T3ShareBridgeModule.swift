@@ -6,6 +6,9 @@ import Security
 public final class T3ShareBridgeModule: Module {
   private static let targetsFileName = "cue-share-targets.json"
   private static let handoffFileName = "cue-share-handoff.json"
+  #if targetEnvironment(simulator)
+  private static let simulatorCredentialsFileName = "cue-share-credentials.sim.json"
+  #endif
   private static let keychainService = "t3.cue.share.credentials"
   private static let keychainAccount = "active-environments"
 
@@ -51,7 +54,10 @@ public final class T3ShareBridgeModule: Module {
       }
       let targetURL = container.appendingPathComponent(Self.targetsFileName)
       do {
-        try data.write(to: targetURL, options: [.atomic, .completeFileProtectionUntilFirstUnlock])
+        try data.write(
+          to: targetURL,
+          options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )
         return true
       } catch {
         return false
@@ -68,9 +74,20 @@ public final class T3ShareBridgeModule: Module {
       var addQuery = self.keychainBaseQuery()
       addQuery[kSecValueData as String] = data
       addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      #if targetEnvironment(simulator)
+      // Unsigned Simulator builds strip keychain-access-groups entitlements, so mirror credentials
+      // into the Simulator App Group container so the Share Extension can exercise direct HTTP send.
+      if let container = self.containerURL {
+        let simURL = container.appendingPathComponent(Self.simulatorCredentialsFileName)
+        try? data.write(
+          to: simURL,
+          options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )
+      }
+      #endif
       let status = SecItemAdd(addQuery as CFDictionary, nil)
       if status == errSecMissingEntitlement {
-        // Fallback for simulator/personal-team builds without shared keychain-access-groups.
+        // Fallback for personal-team builds without shared keychain-access-groups.
         deleteQuery.removeValue(forKey: kSecAttrAccessGroup as String)
         SecItemDelete(deleteQuery as CFDictionary)
         addQuery.removeValue(forKey: kSecAttrAccessGroup as String)
@@ -82,6 +99,12 @@ public final class T3ShareBridgeModule: Module {
     AsyncFunction("clearShareCredentials") { () -> Bool in
       let query = self.keychainBaseQuery()
       let status = SecItemDelete(query as CFDictionary)
+      #if targetEnvironment(simulator)
+      if let container = self.containerURL {
+        let simURL = container.appendingPathComponent(Self.simulatorCredentialsFileName)
+        try? FileManager.default.removeItem(at: simURL)
+      }
+      #endif
       return status == errSecSuccess || status == errSecItemNotFound
     }
 
