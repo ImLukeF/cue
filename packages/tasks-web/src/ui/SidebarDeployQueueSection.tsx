@@ -500,19 +500,16 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                       ? gt("Merging {project}", { project: job.projectTitle })
                       : gt("Deploying {project}", { project: job.projectTitle })}
                   </span>
+                  {job.branch ? (
+                    <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
+                      · {job.branch}
+                    </span>
+                  ) : null}
                 </div>
                 <ElapsedLabel startedAt={job.startedAt} />
               </div>
-              {job.branch ? (
-                <span className="truncate pl-4.5 font-mono text-[10px] text-muted-foreground">
-                  {job.branch}
-                </span>
-              ) : null}
               <span className="truncate pl-4.5 font-mono text-[11px] text-info-foreground/90">
                 {job.step}
-              </span>
-              <span className="pl-4.5 text-[10px] text-muted-foreground">
-                {gt("Running in background. Wait to finish before restarting.")}
               </span>
             </button>
           ))}
@@ -525,30 +522,28 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 key={`queued:${job.id}`}
                 type="button"
                 onClick={() => props.onOpenThread(props.environmentId, job.threadId)}
-                className="flex w-full flex-col gap-0.5 rounded-md border border-border/70 bg-background/55 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
+                className="flex w-full items-center justify-between gap-2 rounded-md border border-border/70 bg-background/55 px-2 py-1.5 text-left transition-colors hover:bg-accent/55"
               >
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    {job.kind === "merge" ? (
-                      <PullRequestGlyph.merged className="size-3 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <RocketIcon className="size-3 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate text-xs font-medium text-foreground">
-                      {job.kind === "merge"
-                        ? gt("Merge {project}", { project: job.projectTitle })
-                        : gt("Deploy {project}", { project: job.projectTitle })}
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  {job.kind === "merge" ? (
+                    <PullRequestGlyph.merged className="size-3 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <RocketIcon className="size-3 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate text-xs font-medium text-foreground">
+                    {job.kind === "merge"
+                      ? gt("Merge {project}", { project: job.projectTitle })
+                      : gt("Deploy {project}", { project: job.projectTitle })}
+                  </span>
+                  {job.branch ? (
+                    <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
+                      · {job.branch}
                     </span>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                    {gt("Queued #{position}", { position })}
-                  </span>
+                  ) : null}
                 </div>
-                {job.branch ? (
-                  <span className="truncate pl-4.5 font-mono text-[10px] text-muted-foreground">
-                    {job.branch}
-                  </span>
-                ) : null}
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  {gt("Queued #{position}", { position })}
+                </span>
               </button>
             );
           })}

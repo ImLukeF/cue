@@ -39,6 +39,23 @@ import {
 
 const MAX_RELEASES = 24;
 const CMD_TIMEOUT_MS = 15 * 60 * 1000;
+const LIVE_STEP_THROTTLE_MS = 400;
+
+export function parseLiveBuildStepLine(rawLine: string): string | null {
+  const stripped = rawLine
+    .replaceAll(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .replaceAll(/\r/g, "")
+    .trim();
+  if (!stripped || stripped.length < 4) return null;
+  if (/^[-=_*#│┌┐└┘├┤┬┴┼◇▲●•\s]+$/.test(stripped)) return null;
+  const cleaned = stripped
+    .replace(/^(?:==>|[•▸►›→-]+)\s*/, "")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned.length < 4) return null;
+  if (/^(?:warn|warning|notice|info|debug|deprecated)\b/i.test(cleaned)) return null;
+  return cleaned.length > 72 ? `${cleaned.slice(0, 71).trimEnd()}…` : cleaned;
+}
 
 interface CommandResult {
   readonly ok: boolean;
@@ -52,9 +69,10 @@ function runCommand(
   args: ReadonlyArray<string>,
   cwd: string,
   timeoutMs = CMD_TIMEOUT_MS,
+  onProgressLine?: (line: string) => void,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
-    NodeChildProcess.execFile(
+    const child = NodeChildProcess.execFile(
       command,
       args,
       {
@@ -84,11 +102,36 @@ function runCommand(
         });
       },
     );
+
+    if (onProgressLine) {
+      let lastEmittedMs = 0;
+      let lastStep = "";
+      const handleChunk = (chunk: Buffer | string) => {
+        const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+        const lines = text.split(/\r?\n/);
+        for (let i = lines.length - 1; i >= 0; i -= 1) {
+          const parsed = parseLiveBuildStepLine(lines[i] ?? "");
+          if (!parsed) continue;
+          const now = Date.now();
+          if (parsed === lastStep || now - lastEmittedMs < LIVE_STEP_THROTTLE_MS) return;
+          lastStep = parsed;
+          lastEmittedMs = now;
+          onProgressLine(parsed);
+          return;
+        }
+      };
+      child.stdout?.on("data", handleChunk);
+      child.stderr?.on("data", handleChunk);
+    }
   });
 }
 
-function runShell(command: string, cwd: string): Promise<CommandResult> {
-  return runCommand("/bin/bash", ["-lc", command], cwd);
+function runShell(
+  command: string,
+  cwd: string,
+  onProgressLine?: (line: string) => void,
+): Promise<CommandResult> {
+  return runCommand("/bin/bash", ["-lc", command], cwd, CMD_TIMEOUT_MS, onProgressLine);
 }
 
 function conciseError(result: CommandResult, fallback: string): string {
@@ -1354,7 +1397,11 @@ export const ReleaseServiceLive = Layer.effect(
             isAppInstall ? "Building & installing app…" : "Running deploy build…",
           ),
         });
-        const built = yield* Effect.promise(() => runShell(command, runCwd));
+        const built = yield* Effect.promise(() =>
+          runShell(command, runCwd, (liveLine) => {
+            Effect.runFork(updateJob(jobId, { step: TrimmedNonEmptyString.make(liveLine) }));
+          }),
+        );
         if (!built.ok) {
           return yield* Effect.fail(conciseError(built, "Deploy command failed."));
         }
