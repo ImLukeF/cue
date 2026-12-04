@@ -228,17 +228,107 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
   usageLimits: provider.usageLimits,
 });
 
+const OPENCODE_GO_WINDOW_IDS = ["go_rolling", "go_weekly", "go_monthly"] as const;
+const OPENCODE_GO_RESET_TOLERANCE_MS = 5_000;
+
+function openCodeGoResets(
+  driver: ServerProvider["driver"],
+  limits?: ServerProviderUsageLimits,
+): readonly [number, number, number] | null {
+  if (driver !== "opencode" || !limits || limits.unavailable) return null;
+  const resets: number[] = [];
+  let hasUsage = false;
+  for (const id of OPENCODE_GO_WINDOW_IDS) {
+    const window = limits.windows.find((candidate) => candidate.id === id);
+    if (!window?.resetsAt) return null;
+    const ms = Date.parse(window.resetsAt);
+    if (!Number.isFinite(ms)) return null;
+    if (window.usedPercent > 0) hasUsage = true;
+    resets.push(ms);
+  }
+  return hasUsage ? [resets[0]!, resets[1]!, resets[2]!] : null;
+}
+
+function sameOpenCodeGoResets(
+  left: readonly [number, number, number],
+  right: readonly [number, number, number],
+): boolean {
+  return (
+    Math.abs(left[0] - right[0]) <= OPENCODE_GO_RESET_TOLERANCE_MS &&
+    Math.abs(left[1] - right[1]) <= OPENCODE_GO_RESET_TOLERANCE_MS &&
+    Math.abs(left[2] - right[2]) <= OPENCODE_GO_RESET_TOLERANCE_MS
+  );
+}
+
+function isOpenCodeWorkspaceFingerprint(fingerprint: string | undefined): boolean {
+  return Boolean(fingerprint?.startsWith("workspace:"));
+}
+
 // Include every enabled login, even unreadable workspaces.
 function accountKeyResolver(reports: Iterable<AccountReport>) {
+  const reportList = [...reports];
   const workspaces = new Map<string, Set<string>>();
-  for (const report of reports) {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+  // Console OAuth reports `workspace:<id>`, while headless Go API-key reads hash the key
+  // (and older servers omit it). Three matching rolling/weekly/monthly Go reset timestamps
+  // identify the same Go subscription across environments unless explicit workspaces differ.
+  const goGroups: Array<{
+    readonly resets: readonly [number, number, number];
+    email: string | undefined;
+    workspaceFingerprint: string | undefined;
+    canonicalKey: string;
+  }> = [];
+  const findGoGroup = (report: AccountReport, resets: readonly [number, number, number]) => {
+    const email = report.email?.trim().toLowerCase() || undefined;
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    const workspaceFingerprint = isOpenCodeWorkspaceFingerprint(fingerprint)
+      ? fingerprint
+      : undefined;
+    return goGroups.find(
+      (group) =>
+        sameOpenCodeGoResets(group.resets, resets) &&
+        (!group.email || !email || group.email === email) &&
+        (!group.workspaceFingerprint ||
+          !workspaceFingerprint ||
+          group.workspaceFingerprint === workspaceFingerprint),
+    );
+  };
+  for (const report of reportList) {
+    const resets = openCodeGoResets(report.driver, report.usageLimits);
+    if (!resets) continue;
+    const email = report.email?.trim().toLowerCase() || undefined;
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    const workspaceFingerprint = isOpenCodeWorkspaceFingerprint(fingerprint)
+      ? fingerprint
+      : undefined;
+    const match = findGoGroup(report, resets);
+    if (match) {
+      if (!match.email && email) match.email = email;
+      if (!match.workspaceFingerprint && workspaceFingerprint) {
+        match.workspaceFingerprint = workspaceFingerprint;
+        match.canonicalKey = accountKey(report.driver, match.email, report.usageLimits)!;
+      }
+    } else {
+      const canonicalKey =
+        accountKey(report.driver, email, report.usageLimits) ?? `opencode:go:${resets.join(",")}`;
+      goGroups.push({ resets, email, workspaceFingerprint, canonicalKey });
+    }
+  }
+  const baseKeyOf = (report: AccountReport): string | null => {
+    const resets = openCodeGoResets(report.driver, report.usageLimits);
+    if (resets) {
+      const match = findGoGroup(report, resets);
+      if (match) return match.canonicalKey;
+    }
+    return accountKey(report.driver, report.email, report.usageLimits);
+  };
+  for (const report of reportList) {
+    const key = baseKeyOf(report);
     if (key && report.workspaceId) {
       workspaces.set(key, (workspaces.get(key) ?? new Set()).add(report.workspaceId));
     }
   }
   return (report: AccountReport): string | null => {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = baseKeyOf(report);
     if (!key) return null;
     if (report.workspaceId) return `${key}:${report.workspaceId}`;
     const known = workspaces.get(key);
@@ -372,6 +462,13 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       ),
     ];
     const winner = fresher ? next : previous;
+    const loser = fresher ? previous : next;
+    const winnerWindowIds = new Set(winner.limits.windows.map((window) => window.id));
+    const mergedWindows = [
+      ...winner.limits.windows,
+      ...loser.limits.windows.filter((window) => !winnerWindowIds.has(window.id)),
+    ];
+    const externalUsage = winner.limits.externalUsage ?? loser.limits.externalUsage;
     const creditSource = creditSources.get(key);
     // A hub e-mail names the account better than the driver's default instance name.
     const hubEmail = [previous, next].some(
@@ -394,6 +491,8 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
       limits: {
         ...winner.limits,
+        windows: mergedWindows,
+        ...(externalUsage ? { externalUsage } : {}),
         ...(creditSource?.limits.resetCredits
           ? { resetCredits: creditSource.limits.resetCredits }
           : { resetCredits: undefined }),

@@ -399,6 +399,119 @@ describe("pools", () => {
     expect(collectLimitAccounts(input)).toHaveLength(1);
   });
 
+  it("merges OpenCode Go across Console OAuth and API-key environments with matching Go resets while keeping distinct workspaces separate", () => {
+    const goWindows = [
+      {
+        ...window,
+        id: "go_rolling",
+        kind: "session" as const,
+        label: "Go · Session",
+        usedPercent: 100,
+        resetsAt: "2026-09-03T12:27:00.000Z",
+      },
+      {
+        ...window,
+        id: "go_weekly",
+        kind: "weekly" as const,
+        label: "Go · Weekly",
+        usedPercent: 44,
+        resetsAt: "2026-09-06T08:00:00.000Z",
+      },
+      {
+        ...window,
+        id: "go_monthly",
+        kind: "monthly" as const,
+        label: "Go · Monthly",
+        usedPercent: 22,
+        resetsAt: "2026-09-25T13:00:00.000Z",
+      },
+    ];
+    const consoleOAuth = provider({
+      driver: ProviderDriverKind.make("opencode"),
+      instanceId: ProviderInstanceId.make("opencode"),
+      auth: { status: "authenticated" },
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        credentialFingerprint: "workspace:wrk_shared",
+        externalUsage: { label: "Personal", url: "https://opencode.ai/console/wrk_shared" },
+        windows: [
+          ...goWindows,
+          {
+            ...window,
+            id: "budget_1",
+            kind: "other",
+            label: "Console · Shared · All spend",
+            usedPercent: 12,
+          },
+        ],
+      },
+    });
+    const vpsApiKey = provider({
+      driver: ProviderDriverKind.make("opencode"),
+      instanceId: ProviderInstanceId.make("opencode"),
+      auth: { status: "authenticated" },
+      usageLimits: {
+        checkedAt: "2026-09-03T11:05:00.000Z",
+        credentialFingerprint: "a1b2c3d4e5f6-sha256-of-api-key",
+        windows: goWindows.map((entry, idx) =>
+          idx === 0 ? { ...entry, resetsAt: "2026-09-03T12:27:01.000Z" } : entry,
+        ),
+      },
+    });
+    const merged = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [consoleOAuth] } }],
+        [
+          EnvironmentId.make("env-vps"),
+          { entry: { target: { label: "VPS" } }, serverConfig: { providers: [vpsApiKey] } },
+        ],
+      ]),
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.environments).toEqual([
+      { environmentId: "env-mac", label: "Laptop" },
+      { environmentId: "env-vps", label: "VPS" },
+    ]);
+    expect(merged[0]?.limits.externalUsage?.url).toBe("https://opencode.ai/console/wrk_shared");
+    expect(merged[0]?.limits.windows.map((entry) => entry.id)).toContain("budget_1");
+
+    // Two distinct Console workspaces never collapse, even with matching Go timestamps.
+    const otherWorkspace = {
+      ...consoleOAuth,
+      usageLimits: { ...consoleOAuth.usageLimits!, credentialFingerprint: "workspace:wrk_other" },
+    };
+    const distinctWorkspaces = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [consoleOAuth] } }],
+        [
+          EnvironmentId.make("env-vps"),
+          { entry: { target: { label: "VPS" } }, serverConfig: { providers: [otherWorkspace] } },
+        ],
+      ]),
+    );
+    expect(distinctWorkspaces).toHaveLength(2);
+
+    // Two API-key accounts with different Go reset timestamps stay separate.
+    const differentAccount = {
+      ...vpsApiKey,
+      usageLimits: {
+        ...vpsApiKey.usageLimits!,
+        credentialFingerprint: "different-api-key",
+        windows: goWindows.map((entry) => ({ ...entry, resetsAt: "2026-09-04T00:00:00.000Z" })),
+      },
+    };
+    const distinctAccounts = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [vpsApiKey] } }],
+        [
+          EnvironmentId.make("env-vps"),
+          { entry: { target: { label: "VPS" } }, serverConfig: { providers: [differentAccount] } },
+        ],
+      ]),
+    );
+    expect(distinctAccounts).toHaveLength(2);
+  });
+
   it("merges a local Antigravity login with its hub account by Google account fingerprint", () => {
     const antigravity = ProviderDriverKind.make("antigravity");
     const local = provider({
