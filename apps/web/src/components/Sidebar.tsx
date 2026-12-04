@@ -92,7 +92,6 @@ import {
   readSidebarWidgets,
   subscribeSidebarWidgets,
 } from "@t3tools/tasks-web/sidebarWidgets";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 
 import {
   isAtomCommandInterrupted,
@@ -234,7 +233,6 @@ import {
   type SidebarSection,
 } from "./Sidebar.logic";
 import { projectLinksByKey } from "../linkedProjects/projectScope";
-import { SIDEBAR_ICON_SIZE } from "../sidebarMetrics/sidebarMetrics";
 import { SidebarProjectsSection } from "../sidebarProjects/SidebarProjectsSection";
 import {
   SidebarPinnedSectionHeader,
@@ -1441,11 +1439,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readSidebarWidgets,
     () => DEFAULT_SIDEBAR_WIDGETS,
   );
-  const rightMonitorShowingWorking = useRightPanelStore((state) => {
-    if (!rightMonitorWidgets.working) return false;
-    const activeSurface = selectActiveRightPanelSurface(state.byThreadKey, routeThreadRef);
-    return activeSurface?.kind === "feature" && activeSurface.featureSurfaceId === "tasks";
-  });
+  // In Cue, the permanent right-hand Cue Monitor owns Working whenever its Working widget is on,
+  // so the left sidebar stays a pure attention inbox regardless of the active right-panel tab or route.
+  const rightMonitorShowingWorking =
+    productSurface("sidebarProjects") === "cue" && rightMonitorWidgets.working;
 
   const {
     workingShelfEnabled,
