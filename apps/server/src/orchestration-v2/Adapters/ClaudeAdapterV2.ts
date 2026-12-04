@@ -96,6 +96,7 @@ import {
 import {
   type AgentFeedbackMode,
   type ChatAttachment,
+  PROVIDER_DISPLAY_NAMES,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
   TrimmedNonEmptyString,
@@ -5660,14 +5661,22 @@ function providerFailureFromApiRetry(
   message: SDKAPIRetryMessage,
   driver: ProviderDriverKind = CLAUDE_PROVIDER,
 ): OrchestrationV2ProviderFailure {
+  const isClaude = driver === CLAUDE_PROVIDER;
+  const providerLabel = isClaude ? "Claude" : (PROVIDER_DISPLAY_NAMES[driver] ?? driver);
+  const serviceLabel = isClaude ? "Anthropic" : providerLabel;
+  const retryReasons: Record<string, string> = {
+    ...CLAUDE_RETRY_REASONS,
+    overloaded: `${serviceLabel} is overloaded`,
+    server_error: `${serviceLabel} had a server error`,
+  };
   const reason =
-    CLAUDE_RETRY_REASONS[message.error] ??
+    retryReasons[message.error] ??
     (message.error_status === null
       ? "the connection failed"
-      : `Anthropic answered ${Math.trunc(message.error_status)}`);
+      : `${serviceLabel} answered ${Math.trunc(message.error_status)}`);
   return makeProviderFailure({
     driver,
-    message: `Claude's request failed (${reason}), so it is retrying automatically.`,
+    message: `${providerLabel}'s request failed (${reason}), so it is retrying automatically.`,
     code:
       message.error_status === null
         ? message.error

@@ -81,6 +81,7 @@ interface ResolvedOllamaEndpoint {
   readonly baseUrl: string;
   readonly origin: string;
   readonly tagsUrl: string;
+  readonly psUrl: string;
 }
 
 export function resolveOllamaApiKey(settings: Pick<OllamaSettings, "apiKey">): string {
@@ -118,6 +119,7 @@ export function resolveOllamaEndpoint(
       baseUrl,
       origin: parsed.origin,
       tagsUrl: `${baseUrl}/api/tags`,
+      psUrl: `${baseUrl}/api/ps`,
     },
   };
 }
@@ -186,6 +188,46 @@ class OllamaTagsProbeError extends Schema.TaggedError<OllamaTagsProbeError>()(
     detail: Schema.String,
   },
 ) {}
+
+// ollama.com/api/tags is public and ignores bad keys; /api/ps checks Bearer auth passively.
+const verifyOllamaCloudAuth = Effect.fn("OllamaProvider.verifyOllamaCloudAuth")(function* (input: {
+  readonly psUrl: string;
+  readonly apiKey: string;
+}): Effect.fn.Return<void, OllamaTagsProbeError, HttpClient.HttpClient> {
+  const http = yield* HttpClient.HttpClient;
+  const request = HttpClientRequest.bearerToken(HttpClientRequest.get(input.psUrl), input.apiKey);
+  const response = yield* http.execute(request).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+    Effect.mapError(
+      (cause) =>
+        new OllamaTagsProbeError({
+          reason: "unreachable",
+          detail: cause instanceof Error ? cause.message : String(cause),
+        }),
+    ),
+    Effect.timeoutOption(OLLAMA_CLOUD_PROBE_TIMEOUT),
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.fail(
+            new OllamaTagsProbeError({
+              reason: "timeout",
+              detail: `Timed out querying ${input.psUrl}.`,
+            }),
+          ),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
+  if (response.status === 401 || response.status === 403) {
+    return yield* new OllamaTagsProbeError({
+      reason: "unauthorized",
+      status: response.status,
+      detail: `Ollama rejected the API key (HTTP ${response.status}).`,
+    });
+  }
+});
 
 const fetchOllamaModels = Effect.fn("OllamaProvider.fetchOllamaModels")(function* (input: {
   readonly tagsUrl: string;
@@ -460,14 +502,43 @@ export const checkOllamaProviderStatus = Effect.fn("OllamaProvider.checkOllamaPr
         },
       });
     }
+    if (settings.mode === "cloud" && /\s/.test(apiKey)) {
+      return buildServerProvider({
+        presentation: OLLAMA_PRESENTATION,
+        enabled: true,
+        checkedAt,
+        models: fallbackModels,
+        slashCommands: [COMPACT_SLASH_COMMAND],
+        probe: {
+          installed: true,
+          version: parsedVersion,
+          status: "error",
+          auth: { status: "unauthenticated" },
+          message:
+            "Your Ollama Cloud API key contains spaces or line breaks. Clear and re-paste the raw API key from ollama.com/settings/keys.",
+        },
+      });
+    }
 
     const endpoint = resolvedEndpoint.endpoint;
     const authLabel = settings.mode === "cloud" ? "Ollama Cloud" : "Local Ollama";
-    const modelsProbe = yield* fetchOllamaModels({
-      tagsUrl: endpoint.tagsUrl,
-      apiKey,
-      mode: settings.mode,
-    }).pipe(Effect.result);
+    const modelsProbe = yield* (
+      settings.mode === "cloud"
+        ? verifyOllamaCloudAuth({ psUrl: endpoint.psUrl, apiKey }).pipe(
+            Effect.andThen(
+              fetchOllamaModels({
+                tagsUrl: endpoint.tagsUrl,
+                apiKey,
+                mode: settings.mode,
+              }),
+            ),
+          )
+        : fetchOllamaModels({
+            tagsUrl: endpoint.tagsUrl,
+            apiKey,
+            mode: settings.mode,
+          })
+    ).pipe(Effect.result);
 
     if (Result.isFailure(modelsProbe)) {
       const error = modelsProbe.failure;

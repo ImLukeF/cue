@@ -78,6 +78,7 @@ describe("resolveOllamaEndpoint", () => {
         baseUrl: OLLAMA_CLOUD_BASE_URL,
         origin: OLLAMA_CLOUD_BASE_URL,
         tagsUrl: "https://ollama.com/api/tags",
+        psUrl: "https://ollama.com/api/ps",
       },
     });
   });
@@ -89,6 +90,7 @@ describe("resolveOllamaEndpoint", () => {
         baseUrl: OLLAMA_LOCAL_DEFAULT_BASE_URL,
         origin: OLLAMA_LOCAL_DEFAULT_BASE_URL,
         tagsUrl: "http://localhost:11434/api/tags",
+        psUrl: "http://localhost:11434/api/ps",
       },
     });
     expect(resolveOllamaEndpoint({ mode: "local", baseUrl: "http://10.0.0.5:11434/v1/" })).toEqual({
@@ -97,6 +99,7 @@ describe("resolveOllamaEndpoint", () => {
         baseUrl: "http://10.0.0.5:11434",
         origin: "http://10.0.0.5:11434",
         tagsUrl: "http://10.0.0.5:11434/api/tags",
+        psUrl: "http://10.0.0.5:11434/api/ps",
       },
     });
   });
@@ -190,12 +193,34 @@ describe("checkOllamaProviderStatus", () => {
       }),
   );
 
+  it.effect("rejects an Ollama Cloud API key with spaces without making an HTTP request", () =>
+    Effect.gen(function* () {
+      let called = false;
+      const result = yield* checkOllamaProviderStatus(
+        decodeOllamaSettings({ enabled: true, mode: "cloud", apiKey: "not a valid api key" }),
+        { PATH: "/usr/bin" },
+      ).pipe(
+        Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
+        Effect.provide(
+          mockHttpClient(() => {
+            called = true;
+            return { status: 200, body: { models: [] } };
+          }),
+        ),
+      );
+
+      expect(called).toBe(false);
+      expect(result.status).toBe("error");
+      expect(result.auth.status).toBe("unauthenticated");
+      expect(result.message).toContain("spaces or line breaks");
+    }),
+  );
+
   it.effect(
     "discovers Ollama Cloud models via Bearer auth and never includes stock Claude models",
     () =>
       Effect.gen(function* () {
-        let seenAuth: string | undefined;
-        let seenUrl: string | undefined;
+        const seenRequests: Array<{ readonly url: string; readonly auth: string | undefined }> = [];
         const result = yield* checkOllamaProviderStatus(
           decodeOllamaSettings({
             enabled: true,
@@ -208,8 +233,10 @@ describe("checkOllamaProviderStatus", () => {
           Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
             mockHttpClient((request) => {
-              seenUrl = request.url;
-              seenAuth = request.headers.authorization;
+              seenRequests.push({ url: request.url, auth: request.headers.authorization });
+              if (request.url === "https://ollama.com/api/ps") {
+                return { status: 200, body: { models: [] } };
+              }
               return {
                 status: 200,
                 body: {
@@ -223,8 +250,10 @@ describe("checkOllamaProviderStatus", () => {
           ),
         );
 
-        expect(seenUrl).toBe("https://ollama.com/api/tags");
-        expect(seenAuth).toBe("Bearer test-ollama-key");
+        expect(seenRequests).toEqual([
+          { url: "https://ollama.com/api/ps", auth: "Bearer test-ollama-key" },
+          { url: "https://ollama.com/api/tags", auth: "Bearer test-ollama-key" },
+        ]);
         expect(result.status).toBe("ready");
         expect(result.auth).toMatchObject({
           status: "authenticated",
@@ -240,20 +269,28 @@ describe("checkOllamaProviderStatus", () => {
       }),
   );
 
-  it.effect("reports unauthenticated when Ollama Cloud rejects the API key with 401", () =>
-    Effect.gen(function* () {
-      const result = yield* checkOllamaProviderStatus(
-        decodeOllamaSettings({ enabled: true, mode: "cloud", apiKey: "bad-key" }),
-        { PATH: "/usr/bin" },
-      ).pipe(
-        Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
-        Effect.provide(mockHttpClient(() => ({ status: 401, body: { error: "unauthorized" } }))),
-      );
+  it.effect(
+    "reports unauthenticated when /api/ps rejects the API key with 401 even if /api/tags is public",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* checkOllamaProviderStatus(
+          decodeOllamaSettings({ enabled: true, mode: "cloud", apiKey: "bad-key" }),
+          { PATH: "/usr/bin" },
+        ).pipe(
+          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
+          Effect.provide(
+            mockHttpClient((request) =>
+              request.url === "https://ollama.com/api/ps"
+                ? { status: 401, body: { error: "unauthorized" } }
+                : { status: 200, body: { models: [{ name: "glm-5.4" }] } },
+            ),
+          ),
+        );
 
-      expect(result.status).toBe("error");
-      expect(result.auth.status).toBe("unauthenticated");
-      expect(result.message).toContain("rejected the API key");
-    }),
+        expect(result.status).toBe("error");
+        expect(result.auth.status).toBe("unauthenticated");
+        expect(result.message).toContain("rejected the API key");
+      }),
   );
 
   it.effect("discovers local Ollama models without an API key", () =>
