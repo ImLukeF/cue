@@ -222,6 +222,7 @@ export function CueBrainView(props: CueBrainViewProps) {
   );
 
   const [savingAutoDeploy, setSavingAutoDeploy] = useState(false);
+  const [startingReleaseKey, setStartingReleaseKey] = useState<string | null>(null);
   const [respondingKey, setRespondingKey] = useState<string | null>(null);
   const [dismissedDeployKeys, setDismissedDeployKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -749,6 +750,9 @@ export function CueBrainView(props: CueBrainViewProps) {
 
   const runRelease = useCallback(
     async (environmentId: EnvironmentId, threadId: ThreadId, kind: "merge" | "deploy") => {
+      const key = `${environmentId}:${threadId}:${kind}`;
+      if (startingReleaseKey === key) return;
+      setStartingReleaseKey(key);
       try {
         await startThreadRelease(environmentId, threadId, kind);
         toastManager.add(
@@ -768,9 +772,11 @@ export function CueBrainView(props: CueBrainViewProps) {
             description: error instanceof Error ? error.message : gt("Try again."),
           }),
         );
+      } finally {
+        setStartingReleaseKey((current) => (current === key ? null : current));
       }
     },
-    [gt],
+    [gt, startingReleaseKey],
   );
 
   const handleApprovalDecision = useCallback(
@@ -1637,7 +1643,16 @@ export function CueBrainView(props: CueBrainViewProps) {
                   const remoteTag = remoteMachineTag(shell.environmentId);
                   const isCurrent =
                     shell.environmentId === props.environmentId && shell.id === props.threadId;
-                  const canShip = isReadyToShipThread(entry);
+                  const hasActiveThreadRelease =
+                    shell.environmentId === props.environmentId &&
+                    releases.some((r) => {
+                      const status: string = r.status;
+                      return (
+                        (status === "running" || status === "queued") && r.threadId === shell.id
+                      );
+                    });
+                  const releaseActionKey = `${shell.environmentId}:${shell.id}:deploy`;
+                  const canShip = isReadyToShipThread(entry) && !hasActiveThreadRelease;
                   return (
                     <div
                       key={`rec:${shell.environmentId}:${shell.id}`}
@@ -1678,11 +1693,12 @@ export function CueBrainView(props: CueBrainViewProps) {
                               render={
                                 <button
                                   type="button"
+                                  disabled={startingReleaseKey === releaseActionKey}
                                   onClick={() =>
                                     void runRelease(shell.environmentId, shell.id, "deploy")
                                   }
                                   aria-label={gt("Deploy {title}", { title: shell.title })}
-                                  className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
+                                  className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground disabled:opacity-50"
                                 />
                               }
                             >

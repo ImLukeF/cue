@@ -3,10 +3,10 @@ import {
   BOTS_RPC_METHODS,
   TASK_AUTOMATIONS_RPC_METHODS,
   TASKS_RPC_METHODS,
-  type ReleaseJob,
 } from "@t3tools/tasks-contracts/v1";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { createReleaseSubscription, type SubscribeReleases } from "./releaseSubscription.ts";
 import { createTaskChangeSubscription, type SubscribeTaskChanges } from "./taskChanges.ts";
 
 import { TasksWebCapabilityUnavailableError, type TasksWebAccess } from "./capabilityGate.ts";
@@ -46,10 +46,7 @@ export interface TasksWebRpcClient {
     readonly listReleases: RpcUnaryMethod<typeof BOTS_RPC_METHODS.listReleases>;
     readonly dismissRelease: RpcUnaryMethod<typeof BOTS_RPC_METHODS.dismissRelease>;
     readonly restartReleaseApp: RpcUnaryMethod<typeof BOTS_RPC_METHODS.restartReleaseApp>;
-    readonly subscribeReleases: (
-      listener: (releases: ReadonlyArray<ReleaseJob>) => void,
-      onError?: (error: unknown) => void,
-    ) => () => void;
+    readonly subscribeReleases: SubscribeReleases;
     readonly getDeployStatus: RpcUnaryMethod<typeof BOTS_RPC_METHODS.getDeployStatus>;
     readonly setProjectReleasePrefs: RpcUnaryMethod<typeof BOTS_RPC_METHODS.setProjectReleasePrefs>;
   };
@@ -183,6 +180,29 @@ export function createTasksWebRpcClient(
     });
   });
 
+  const subscribeReleases = createReleaseSubscription((signal, listener) => {
+    if (!options.getAccess().canReadAgents) {
+      return Promise.reject(
+        new TasksWebCapabilityUnavailableError({
+          operation: "bots.subscribeReleases",
+          reason: options.getAccess().reason,
+        }),
+      );
+    }
+    return requestRpc((client) => {
+      const aborted = Effect.callback<void>((resume) => {
+        const stop = () => resume(Effect.void);
+        if (signal.aborted) stop();
+        else signal.addEventListener("abort", stop, { once: true });
+        return Effect.sync(() => signal.removeEventListener("abort", stop));
+      });
+      return client[BOTS_RPC_METHODS.subscribeReleases]({}).pipe(
+        Stream.runForEach((snapshot) => Effect.sync(() => listener(snapshot))),
+        Effect.raceFirst(aborted),
+      );
+    });
+  });
+
   return {
     bots: {
       extract: (input) =>
@@ -216,33 +236,7 @@ export function createTasksWebRpcClient(
           BOTS_RPC_METHODS.restartReleaseApp,
           input,
         ),
-      subscribeReleases: (listener, onError) => {
-        if (!options.getAccess().canReadAgents) {
-          onError?.(
-            new TasksWebCapabilityUnavailableError({
-              operation: "bots.subscribeReleases",
-              reason: options.getAccess().reason,
-            }),
-          );
-          return () => {};
-        }
-        const active = new AbortController();
-        void requestRpc((client) => {
-          const aborted = Effect.callback<void>((resume) => {
-            const stop = () => resume(Effect.void);
-            if (active.signal.aborted) stop();
-            else active.signal.addEventListener("abort", stop, { once: true });
-            return Effect.sync(() => active.signal.removeEventListener("abort", stop));
-          });
-          return client[BOTS_RPC_METHODS.subscribeReleases]({}).pipe(
-            Stream.runForEach((snapshot) => Effect.sync(() => listener(snapshot))),
-            Effect.raceFirst(aborted),
-          );
-        }).catch((error) => {
-          if (!active.signal.aborted) onError?.(error);
-        });
-        return () => active.abort();
-      },
+      subscribeReleases,
       getDeployStatus: (input) =>
         request("bots.getDeployStatus", "canReadAgents", BOTS_RPC_METHODS.getDeployStatus, input),
       setProjectReleasePrefs: (input) =>
