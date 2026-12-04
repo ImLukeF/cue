@@ -51,9 +51,9 @@ const LazyBotThreadClaims = lazy(() =>
 const LazySidebarBots = lazy(() =>
   import("./bots/Bots.tsx").then((module) => ({ default: module.SidebarBots })),
 );
-const LazyVoiceBriefingCoordinator = lazy(() =>
-  import("./ui/VoiceBriefingCoordinator.tsx").then((module) => ({
-    default: module.VoiceBriefingCoordinator,
+const LazyReleaseBridgeCoordinator = lazy(() =>
+  import("./ui/ReleaseBridgeCoordinator.tsx").then((module) => ({
+    default: module.ReleaseBridgeCoordinator,
   })),
 );
 // The composer's `@` asks synchronously too; an open composer loads this module and the list.
@@ -149,7 +149,7 @@ function SidebarBots() {
   );
 }
 
-/** App-wide reminders, headless bot-chat thread claims, release bridge, and voice briefings. */
+/** App-wide reminders, headless bot-chat thread claims, and release bridge. */
 function TaskCoordinators() {
   return (
     <>
@@ -160,7 +160,7 @@ function TaskCoordinators() {
         <LazyBotThreadClaims />
       </Suspense>
       <Suspense fallback={null}>
-        <LazyVoiceBriefingCoordinator />
+        <LazyReleaseBridgeCoordinator />
       </Suspense>
     </>
   );

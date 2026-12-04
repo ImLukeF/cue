@@ -25,11 +25,6 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "playwright-core",
   // The computer use MCP client; it imports zod, which stays on disk.
   "@modelcontextprotocol/sdk",
-  // Kokoro local neural TTS loads native onnxruntime bindings and assets from disk.
-  "kokoro-js",
-  "onnxruntime-node",
-  "@huggingface/transformers",
-  "phonemizer",
   "bufferutil",
   "utf-8-validate",
 ] as const;

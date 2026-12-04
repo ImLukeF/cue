@@ -52,15 +52,6 @@ export interface TasksWebRpcClient {
     ) => () => void;
     readonly getDeployStatus: RpcUnaryMethod<typeof BOTS_RPC_METHODS.getDeployStatus>;
     readonly setProjectReleasePrefs: RpcUnaryMethod<typeof BOTS_RPC_METHODS.setProjectReleasePrefs>;
-    readonly synthesizeVoice: RpcUnaryMethod<typeof BOTS_RPC_METHODS.synthesizeVoice>;
-    readonly getVoiceConfig: RpcUnaryMethod<typeof BOTS_RPC_METHODS.getVoiceConfig>;
-    readonly saveVoiceConfig: RpcUnaryMethod<typeof BOTS_RPC_METHODS.saveVoiceConfig>;
-    readonly startLiveVoiceSession: RpcUnaryMethod<typeof BOTS_RPC_METHODS.startLiveVoiceSession>;
-    readonly getLatestScreenshot: RpcUnaryMethod<typeof BOTS_RPC_METHODS.getLatestScreenshot>;
-    readonly subscribeGlobalDictation: (
-      listener: (state: { readonly active: boolean }) => void,
-      onError?: (error: unknown) => void,
-    ) => () => void;
   };
 
   readonly tasks: {
@@ -261,53 +252,6 @@ export function createTasksWebRpcClient(
           BOTS_RPC_METHODS.setProjectReleasePrefs,
           input,
         ),
-      synthesizeVoice: (input) =>
-        request("bots.synthesizeVoice", "canReadAgents", BOTS_RPC_METHODS.synthesizeVoice, input),
-      getVoiceConfig: (input) =>
-        request("bots.getVoiceConfig", "canReadAgents", BOTS_RPC_METHODS.getVoiceConfig, input),
-      saveVoiceConfig: (input) =>
-        request("bots.saveVoiceConfig", "canMutateAgents", BOTS_RPC_METHODS.saveVoiceConfig, input),
-      startLiveVoiceSession: (input) =>
-        request(
-          "bots.startLiveVoiceSession",
-          "canReadAgents",
-          BOTS_RPC_METHODS.startLiveVoiceSession,
-          input,
-        ),
-      getLatestScreenshot: (input) =>
-        request(
-          "bots.getLatestScreenshot",
-          "canReadAgents",
-          BOTS_RPC_METHODS.getLatestScreenshot,
-          input,
-        ),
-      subscribeGlobalDictation: (listener, onError) => {
-        if (!options.getAccess().canReadAgents) {
-          onError?.(
-            new TasksWebCapabilityUnavailableError({
-              operation: "bots.subscribeGlobalDictation",
-              reason: options.getAccess().reason,
-            }),
-          );
-          return () => {};
-        }
-        const active = new AbortController();
-        void requestRpc((client) => {
-          const aborted = Effect.callback<void>((resume) => {
-            const stop = () => resume(Effect.void);
-            if (active.signal.aborted) stop();
-            else active.signal.addEventListener("abort", stop, { once: true });
-            return Effect.sync(() => active.signal.removeEventListener("abort", stop));
-          });
-          return client[BOTS_RPC_METHODS.subscribeGlobalDictation]({}).pipe(
-            Stream.runForEach((state) => Effect.sync(() => listener(state))),
-            Effect.raceFirst(aborted),
-          );
-        }).catch((error) => {
-          if (!active.signal.aborted) onError?.(error);
-        });
-        return () => active.abort();
-      },
     },
     tasks: {
       create: (input) => request("tasks.create", "canMutateTasks", TASKS_RPC_METHODS.create, input),
