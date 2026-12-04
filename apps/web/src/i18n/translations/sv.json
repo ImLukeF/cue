@@ -14652,5 +14652,14 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "06fb51d0c728209b": "Ollama-server-URL. Lämna tom för att använda http://localhost:11434.",
+  "2983ab417e4407dd": "Sökväg till Claude-binär",
+  "2a5acdc8be8451e7": "Ollama Cloud ansluter till ollama.com med en API-nyckel. Lokal Ollama ansluter till en lokal eller egenhostad Ollama-server.",
+  "43f93e7ef890b9ed": "Ollama Cloud-API-nyckel från ollama.com. Lagras separat på värden.",
+  "46633c0e6cb2fbf0": "Ollama Cloud",
+  "470bcdcc9f7a3dee": "Anslutning",
+  "6deeff92ea390654": "Klistra in API-nyckel",
+  "a974c162f1d0cff0": "Lokal Ollama",
+  "cbadbe47e2d1cd78": "Sökväg till Claude CLI-binären som används som isolerad agentmotor. Rör aldrig ~/.claude."
 }

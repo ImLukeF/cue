@@ -87,6 +87,20 @@ describe("ProviderSettingsForm helpers", () => {
     expect(keysFor()).toEqual(["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"]);
   });
 
+  it("shows Ollama API key in cloud mode and server URL in local mode", () => {
+    const ollama = providerClients.get(ProviderDriverKind.make("ollama"));
+    expect(ollama).toBeDefined();
+    const fieldsFor = (value?: unknown) => deriveProviderSettingsFields(ollama!, value);
+    const keysFor = (value?: unknown) => fieldsFor(value).map((field) => field.key);
+
+    expect(keysFor({})).toEqual(["mode", "apiKey", "binaryPath"]);
+    expect(keysFor({ mode: "cloud" })).toEqual(["mode", "apiKey", "binaryPath"]);
+    expect(keysFor({ mode: "local" })).toEqual(["mode", "baseUrl", "binaryPath"]);
+    const apiKeyField = fieldsFor({ mode: "cloud" }).find((field) => field.key === "apiKey");
+    expect(apiKeyField?.secret).toBe(true);
+    expect(apiKeyField?.acceptsSecretReference).toBe(true);
+  });
+
   it("does not store a text value its field's schema rejects", () => {
     const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"));
     expect(claude).toBeDefined();

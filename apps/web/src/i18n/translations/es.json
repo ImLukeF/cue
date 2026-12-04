@@ -14640,5 +14640,14 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "06fb51d0c728209b": "URL del servidor de Ollama. Déjalo vacío para usar http://localhost:11434.",
+  "2983ab417e4407dd": "Ruta del binario de Claude",
+  "2a5acdc8be8451e7": "Ollama Cloud se conecta a ollama.com con una clave de API. Ollama local se conecta a un servidor de Ollama local o autoalojado.",
+  "43f93e7ef890b9ed": "Clave de API de Ollama Cloud de ollama.com. Se guarda por separado en el host.",
+  "46633c0e6cb2fbf0": "Ollama Cloud",
+  "470bcdcc9f7a3dee": "Conexión",
+  "6deeff92ea390654": "Pegar clave de API",
+  "a974c162f1d0cff0": "Ollama local",
+  "cbadbe47e2d1cd78": "Ruta del binario de Claude CLI usado como arnés aislado del agente. Nunca toca ~/.claude."
 }

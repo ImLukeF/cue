@@ -254,6 +254,31 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],
   ["Local command", msg("Local command")],
+  ["Connection", msg("Connection")],
+  ["Ollama Cloud", msg("Ollama Cloud")],
+  ["Local Ollama", msg("Local Ollama")],
+  ["Claude binary path", msg("Claude binary path")],
+  ["Paste API key", msg("Paste API key")],
+  [
+    "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
+    msg(
+      "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
+    ),
+  ],
+  [
+    "Ollama Cloud API key from ollama.com. Stored separately on the host.",
+    msg("Ollama Cloud API key from ollama.com. Stored separately on the host."),
+  ],
+  [
+    "Ollama server URL. Leave empty to use http://localhost:11434.",
+    msg("Ollama server URL. Leave empty to use http://localhost:11434."),
+  ],
+  [
+    "Path to the Claude CLI binary used as an isolated agent harness. Never touches ~/.claude.",
+    msg(
+      "Path to the Claude CLI binary used as an isolated agent harness. Never touches ~/.claude.",
+    ),
+  ],
 ]);
 
 function packageFieldText(text: string, resolve: MessageResolver): string {

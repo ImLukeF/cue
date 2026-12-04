@@ -1269,6 +1269,7 @@ const TELEMETRY_PROVIDERS = [
   "antigravity",
   "muse",
   "pi",
+  "ollama",
   "acpRegistry",
 ] as const;
 const TelemetryProvider = Schema.Literals([...TELEMETRY_PROVIDERS, "other"]);
