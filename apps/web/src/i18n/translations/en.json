@@ -14653,5 +14653,14 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "06fb51d0c728209b": "Ollama server URL. Leave empty to use http://localhost:11434.",
+  "2983ab417e4407dd": "Claude binary path",
+  "2a5acdc8be8451e7": "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
+  "43f93e7ef890b9ed": "Ollama Cloud API key from ollama.com. Stored separately on the host.",
+  "46633c0e6cb2fbf0": "Ollama Cloud",
+  "470bcdcc9f7a3dee": "Connection",
+  "6deeff92ea390654": "Paste API key",
+  "a974c162f1d0cff0": "Local Ollama",
+  "cbadbe47e2d1cd78": "Path to the Claude CLI binary used as an isolated agent harness. Never touches ~/.claude."
 }

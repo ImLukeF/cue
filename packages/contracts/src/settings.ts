@@ -988,6 +988,74 @@ export const AntigravitySettings = makeProviderSettingsSchema(
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
 
+const OLLAMA_CONNECTION_MODES = [
+  { value: "cloud", label: "Ollama Cloud" },
+  { value: "local", label: "Local Ollama" },
+] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
+const OllamaConnectionMode = Schema.Literals(OLLAMA_CONNECTION_MODES.map((mode) => mode.value));
+
+export const OllamaSettings = makeProviderSettingsSchema(
+  {
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    mode: OllamaConnectionMode.pipe(
+      Schema.withDecodingDefault(Effect.succeed("cloud" as const)),
+      Schema.annotateKey({
+        title: "Connection",
+        description:
+          "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
+        providerSettingsForm: {
+          control: "select",
+          options: OLLAMA_CONNECTION_MODES,
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
+    apiKey: SettingsSecretValue.pipe(
+      secretSetting,
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "API key",
+        description: "Ollama Cloud API key from ollama.com. Stored separately on the host.",
+        providerSettingsForm: {
+          control: "password",
+          placeholder: "Paste API key",
+          clearWhenEmpty: "omit",
+          visibleWhen: { field: "mode", values: ["cloud"] },
+        },
+      }),
+    ),
+    baseUrl: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Server URL",
+        description: "Ollama server URL. Leave empty to use http://localhost:11434.",
+        providerSettingsForm: {
+          placeholder: "http://localhost:11434",
+          clearWhenEmpty: "omit",
+          visibleWhen: { field: "mode", values: ["local"] },
+        },
+      }),
+    ),
+    binaryPath: makeBinaryPathSetting("claude").pipe(
+      Schema.annotateKey({
+        title: "Claude binary path",
+        description:
+          "Path to the Claude CLI binary used as an isolated agent harness. Never touches ~/.claude.",
+        providerSettingsForm: { placeholder: "claude", clearWhenEmpty: "omit" },
+      }),
+    ),
+    customModels: Schema.Array(CustomModelSetting).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  { order: ["mode", "apiKey", "baseUrl", "binaryPath"] },
+);
+export type OllamaSettings = typeof OllamaSettings.Type;
+
 export const UsageLimitSourceConfig = Schema.Struct({
   kind: Schema.Literals(["cliproxy", "http"]),
   label: Schema.optional(TrimmedNonEmptyString),
@@ -1720,8 +1788,8 @@ export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | un
 
 // Must match each driver's enabled decoding default.
 const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["cursor", "grok", "fx", "kiro", "muse", "pi", "opencode", "antigravity"].map((driver) =>
-    ProviderDriverKind.make(driver),
+  ["cursor", "grok", "fx", "kiro", "muse", "pi", "opencode", "antigravity", "ollama"].map(
+    (driver) => ProviderDriverKind.make(driver),
   ),
 );
 

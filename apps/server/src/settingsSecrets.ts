@@ -4,6 +4,7 @@ import {
   CloudSpeechCredentials,
   CodexSettings,
   EasDeviceHostConfig,
+  OllamaSettings,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
   type ServerSettings,
@@ -36,6 +37,7 @@ const providerSecretFields = new Map([
   ["codex", secretSettingsFields(CodexSettings)],
   ["claudeAgent", secretSettingsFields(ClaudeSettings)],
   ["antigravity", secretSettingsFields(AntigravitySettings)],
+  ["ollama", secretSettingsFields(OllamaSettings)],
   ...[
     cursorClient,
     grokClient,

@@ -14585,5 +14585,14 @@
   "27d76249d09eb69f": "レビューガイドの準備ができました",
   "faa3bb26abb39c93": "レビューガイドの作成に失敗しました",
   "b7df38b7d8792d78": "ガイドを開く",
-  "9e91e9a77b664e4e": "レビューガイドを開始できませんでした"
+  "9e91e9a77b664e4e": "レビューガイドを開始できませんでした",
+  "06fb51d0c728209b": "Ollama サーバーの URL。空のままにすると http://localhost:11434 を使用します。",
+  "2983ab417e4407dd": "Claude バイナリパス",
+  "2a5acdc8be8451e7": "Ollama Cloud は API キーで ollama.com に接続します。ローカル Ollama はローカルまたはセルフホストの Ollama サーバーに接続します。",
+  "43f93e7ef890b9ed": "ollama.com の Ollama Cloud API キー。ホスト上に別途保存されます。",
+  "46633c0e6cb2fbf0": "Ollama Cloud",
+  "470bcdcc9f7a3dee": "接続",
+  "6deeff92ea390654": "API キーを貼り付け",
+  "a974c162f1d0cff0": "ローカル Ollama",
+  "cbadbe47e2d1cd78": "分離されたエージェントハーネスとして使用する Claude CLI バイナリのパス。~/.claude には一切触れません。"
 }
