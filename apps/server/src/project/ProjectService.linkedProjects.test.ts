@@ -116,6 +116,7 @@ it.layer(TestLayer)("project linked projects", (it) => {
           "1:ProjectionLinkedProjects",
           "2:ProjectionThreadProjectLinksPinned",
           "3:ProjectionThreadsSidebarHiddenIndex",
+          "4:PendingUserMessageRecoveryIndex",
         ],
       );
     }),
