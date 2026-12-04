@@ -1017,6 +1017,10 @@ function preventTabMiddleButtonDefault(event: ReactMouseEvent) {
 }
 
 // Stable handlers and per-tab values let the compiler reuse tabs across parent renders.
+function isProtectedCueMonitorTab(surface: RightPanelSurface): boolean {
+  return surface.kind === "feature" && surface.featureSurfaceId === "tasks";
+}
+
 function RightPanelTab(
   props: RightPanelTabHandlers & {
     surface: RightPanelSurface;
@@ -1065,28 +1069,46 @@ function RightPanelTab(
         ? sideChatShell.title
         : formatSubagentDisplayTitle(sideChatShell.title);
   const sideChatState = sideChatTabState(sideChatShell);
+  const protectedMonitorTab = isProtectedCueMonitorTab(surface);
+  const iconContent = (
+    <>
+      <SurfaceIcon
+        surface={surface}
+        previewUrl={props.previewUrl}
+        previewCapturedUrl={props.previewCapturedUrl}
+        theme={props.theme}
+        environmentId={props.environmentId}
+        pullRequestStatusSeed={props.pullRequestStatusSeed}
+      />
+      {props.pending ? (
+        <span
+          className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
+          aria-hidden
+        />
+      ) : null}
+    </>
+  );
   const content = (
     <>
-      <PanelTabCloseButton
-        label={gt("Close {title}", { title })}
-        onClick={() => onClose(surface)}
-        size="md"
-      >
-        <SurfaceIcon
-          surface={surface}
-          previewUrl={props.previewUrl}
-          previewCapturedUrl={props.previewCapturedUrl}
-          theme={props.theme}
-          environmentId={props.environmentId}
-          pullRequestStatusSeed={props.pullRequestStatusSeed}
-        />
-        {props.pending ? (
-          <span
-            className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
-            aria-hidden
-          />
-        ) : null}
-      </PanelTabCloseButton>
+      {protectedMonitorTab ? (
+        <button
+          type="button"
+          className="cursor-pointer relative flex size-5 shrink-0 items-center justify-center rounded-sm"
+          aria-hidden
+          tabIndex={-1}
+          onClick={() => onActivate(surface)}
+        >
+          <span className="relative flex size-4 items-center justify-center">{iconContent}</span>
+        </button>
+      ) : (
+        <PanelTabCloseButton
+          label={gt("Close {title}", { title })}
+          onClick={() => onClose(surface)}
+          size="md"
+        >
+          {iconContent}
+        </PanelTabCloseButton>
+      )}
       {audio === "none" || !audioRuntimeTabId ? null : (
         <SharedTooltipTrigger
           render={
@@ -1635,6 +1657,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (event.button !== 1) return;
     event.preventDefault();
     event.stopPropagation();
+    if (isProtectedCueMonitorTab(surface)) return;
     props.onCloseSurface(surface);
   };
   const onActivateTab = useStableCallback(props.onActivate);
