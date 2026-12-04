@@ -1699,14 +1699,21 @@ export const ReleaseServiceLive = Layer.effect(
           ? isSelfCueApp({ command: resolvedDeploy.command, projectTitle: job.projectTitle })
           : false;
 
-      // Atomically return an already-running job for the same thread, kind, and commit, or insert the new one.
+      // Atomically return an already-running (or just-succeeded) job for the same commit, or insert the new one.
       const insertion = yield* Ref.modify(state, (current) => {
         for (const existing of current.values()) {
+          if (existing.job.kind !== input.kind || existing.job.headSha !== headSha) continue;
+          const sameThread = existing.job.threadId === input.threadId;
+          const sameProjectCommit =
+            headSha !== null && job.projectId !== null && existing.job.projectId === job.projectId;
+          if (existing.job.status === "running" && (sameThread || sameProjectCommit)) {
+            return [{ existing: existing.job, snapshot: null } as const, current] as const;
+          }
           if (
-            existing.job.status === "running" &&
-            existing.job.threadId === input.threadId &&
-            existing.job.kind === input.kind &&
-            existing.job.headSha === headSha
+            existing.job.status === "succeeded" &&
+            (sameThread || sameProjectCommit) &&
+            existing.job.finishedAt !== null &&
+            startedAtMs - Date.parse(existing.job.finishedAt) < 15_000
           ) {
             return [{ existing: existing.job, snapshot: null } as const, current] as const;
           }
