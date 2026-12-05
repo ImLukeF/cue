@@ -224,3 +224,19 @@ jobs:
               --notes "Cue v$VERSION Linux server archives." \
               "${flags[@]}"
           fi
+
+      - name: Prune older beta pre-releases
+        if: needs.prepare.outputs.is_prerelease == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          old_tags="$(gh api "repos/${{ github.repository }}/releases" --paginate \
+            --jq '.[] | select(.prerelease == true and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[0-9]+$"))) | .tag_name')"
+          while IFS= read -r old_tag; do
+            [[ -z "$old_tag" || "$old_tag" == "$KEEP_TAG" ]] && continue
+            echo "Pruning old beta release: $old_tag"
+            gh release delete "$old_tag" --yes --repo "${{ github.repository }}" || true
+          done <<< "$old_tags"
