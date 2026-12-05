@@ -64,12 +64,12 @@ const PIERRE_LIGHT_THEME: TerminalTheme = {
 };
 
 const PIERRE_DARK_THEME: TerminalTheme = {
-  background: "#0a0a0a",
+  background: "#000000",
   foreground: "#adadb1",
   mutedForeground: "#8E8E95",
   border: "#2e2e30",
   cursorForeground: "#009fff",
-  cursorBackground: "#0a0a0a",
+  cursorBackground: "#000000",
   palette: [
     "#141415",
     "#ff2e3f",

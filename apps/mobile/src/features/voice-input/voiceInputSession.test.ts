@@ -402,4 +402,35 @@ describe("global voice input", () => {
     session.setOwnerFocused("first", false);
     expect(session.getSnapshot().focusedOwners.size).toBe(0);
   });
+
+  it("finish resolves committed only when a transcript commits and cancels if still preparing", async () => {
+    const commitDraft = vi.fn();
+    const { session } = createSession();
+    await session.start(
+      createVoiceInputTarget("first", () => "", commitDraft, { start: 0, end: 0 }),
+    );
+    expect(await session.finish("other")).toBe("discarded");
+    expect(await session.finish("first")).toBe("committed");
+    expect(commitDraft).toHaveBeenCalledWith("spoken text", { start: 11, end: 11 });
+    expect(session.controller.currentState.phase).toBe("idle");
+
+    let resolveConfigure: () => void = () => {};
+    const preparing = createSession({
+      configureRecording: () =>
+        new Promise<void>((resolve) => {
+          resolveConfigure = resolve;
+        }),
+    });
+    const startPromise = preparing.session.start(
+      createVoiceInputTarget("first", () => "", vi.fn(), { start: 0, end: 0 }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(preparing.session.controller.currentState.phase).toBe("preparing");
+    expect(await preparing.session.finish("first")).toBe("discarded");
+    expect(preparing.session.controller.currentState.phase).toBe("idle");
+    resolveConfigure();
+    await startPromise;
+    expect(preparing.recorder.record).not.toHaveBeenCalled();
+  });
 });

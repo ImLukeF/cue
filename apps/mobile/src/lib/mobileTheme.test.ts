@@ -79,7 +79,11 @@ describe("mobile themes", () => {
         themeId === DEFAULT_MOBILE_THEME_ID
           ? readDefaultMobileThemeVariables(appearance)
           : getMobileThemeVariables(themeId, appearance);
-      expect(variables["--color-screen"]).toBe(themeColorToNativeColor(colors.canvas));
+      expect(variables["--color-screen"]).toBe(
+        themeId === DEFAULT_MOBILE_THEME_ID && appearance === "dark"
+          ? "#000000"
+          : themeColorToNativeColor(colors.canvas),
+      );
       expect(variables["--color-thread-canvas"]).toBe(variables["--color-screen"]);
       expect(variables["--color-drawer"]).toBe(themeColorToNativeColor(colors.sidebar));
       expect(variables["--color-thread-hover"]).toBe(
