@@ -116,10 +116,14 @@ import {
   ComposerDictationDraftContent,
   ComposerDictationError,
   ComposerDictationPrimaryAction,
-  ComposerDictationStartAction,
   ComposerDictationStatus,
   ComposerDictationToolbar,
 } from "../voice-input/ComposerDictationControl";
+import { HoldToTalkGesture } from "../voice-input/HoldToTalkGesture";
+import {
+  shouldAutoSendVoiceTranscript,
+  type HoldToTalkMode,
+} from "../voice-input/holdToTalkMachine";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
@@ -459,8 +463,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onChangeDraftMessage: (text) => setComposerDraftText(composerDraftKey, text),
     onChangeSelection: composerMenu.onSelectionChange,
   });
-  const isSubmissionLocked =
-    props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
+  const [holdToTalkMode, setHoldToTalkMode] = useState<HoldToTalkMode>("idle");
+  const holdAutoSendEligibleRef = useRef(false);
+  const isComposerLockedExcludingVoice =
+    props.interactionLocked === true || queuedEdit?.saving === true;
+  const isSubmissionLocked = isComposerLockedExcludingVoice || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     voiceInput.elapsedSeconds,
@@ -551,8 +558,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
-    if (isSubmissionLocked || sendBlockedReason !== null) return;
+  const handleSend = async (
+    followUp?: ActiveTurnComposerAction,
+    options?: { readonly ignoreVoiceLock?: boolean },
+  ) => {
+    const sendLocked =
+      isComposerLockedExcludingVoice || (!options?.ignoreVoiceLock && voiceInput.blocksSubmission);
+    if (sendLocked || sendBlockedReason !== null) return;
     // Sending now would leave a still-converting pasted image out of the turn, so wait for it.
     if (nativeImageSubmit.deferSend(followUp)) return;
     if (pendingPastedTextAttachmentCountRef.current > 0) return;
@@ -599,6 +611,52 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onPasteImages: props.onNativePasteImages,
     onSubmit: (followUp) => void handleSend(followUp),
   });
+
+  const canAutoSendVoiceNow =
+    (props.canOperateThread || props.connectionState !== "connected") &&
+    !contextImports[composerDraftKey] &&
+    !isComposerLockedExcludingVoice &&
+    sendBlockedReason === null &&
+    !modelUnavailable;
+
+  const sendAfterVoiceCommit = useEffectEvent(() => {
+    if (canAutoSendVoiceNow && getComposerDraftSnapshot(composerDraftKey).text.trim().length > 0) {
+      void handleSend(undefined, { ignoreVoiceLock: true });
+    }
+  });
+
+  const handleStartHoldVoice = () => {
+    holdAutoSendEligibleRef.current = shouldAutoSendVoiceTranscript({
+      initialDraftText: getComposerDraftSnapshot(composerDraftKey).text,
+      hasAttachments: hasEditingAttachments,
+      hasQueuedEdit: queuedEdit !== null,
+      isApprovalRedirect: props.redirectsApproval,
+      hasActiveTurn: props.activeThreadBusy,
+    });
+    voiceInput.start();
+  };
+
+  const finishVoiceAndMaybeSend = (autoSend: boolean) => {
+    void voiceInput.finish().then((outcome) => {
+      if (outcome === "committed" && autoSend) {
+        sendAfterVoiceCommit();
+      }
+    });
+  };
+
+  const handleFinishHoldVoice = () => {
+    finishVoiceAndMaybeSend(holdAutoSendEligibleRef.current);
+  };
+
+  const handleLockedSendVoice = () => {
+    finishVoiceAndMaybeSend(true);
+  };
+
+  const canSendFromLockedDictation =
+    canAutoSendVoiceNow &&
+    !props.redirectsApproval &&
+    !props.activeThreadBusy &&
+    queuedEdit === null;
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
@@ -1044,14 +1102,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
-                <ComposerDictationStartAction
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onCancel={voiceInput.cancel}
-                />
+                {voiceInput.isAvailable ? (
+                  <View className="size-[44px] shrink-0" pointerEvents="none" />
+                ) : null}
                 {showStopAction ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
@@ -1108,6 +1161,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   elapsedSeconds={voiceInput.elapsedSeconds}
                   phase={voiceInput.state.phase}
                   presentation={voicePresentation}
+                  holdToTalkMode={holdToTalkMode}
                 />
                 <View className="shrink-0 flex-row items-center">
                   <ComposerDictationPrimaryAction
@@ -1116,8 +1170,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     presentation={voicePresentation}
                     isAvailable={voiceInput.isAvailable}
                     disabled={isSubmissionLocked}
-                    onStart={voiceInput.start}
+                    holdToTalkMode={holdToTalkMode}
+                    onStart={handleStartHoldVoice}
                     onConfirm={voiceInput.stop}
+                    onFinishAndSend={canSendFromLockedDictation ? handleLockedSendVoice : undefined}
                     onCancel={voiceInput.cancel}
                   />
                   {showStopAction ? (
@@ -1151,6 +1207,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             </ComposerDictationToolbar>
           </Animated.View>
         </ComposerSurface>
+        <HoldToTalkGesture
+          size={usesLargeControls ? "large" : "regular"}
+          bottomOffset={surfacePaddingVertical}
+          idleEndOffset={usesLargeControls ? 62 : 44}
+          voiceState={voiceInput.state}
+          isAvailable={voiceInput.isAvailable}
+          disabled={isComposerLockedExcludingVoice}
+          onModeChange={setHoldToTalkMode}
+          onStartRecording={handleStartHoldVoice}
+          onFinishHold={handleFinishHoldVoice}
+          onCancelRecording={voiceInput.cancel}
+        />
 
         {props.connectionState === "connected" && operateDenied ? (
           <Text className="pt-2 text-xs text-foreground-muted">

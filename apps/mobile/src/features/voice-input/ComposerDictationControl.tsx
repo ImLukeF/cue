@@ -18,6 +18,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
+import type { HoldToTalkMode } from "./holdToTalkMachine";
 import type { VoiceComposerPresentation } from "./voiceInputPresentation";
 import { CompactDotMatrixWaveform, DotMatrixVoiceWaveform } from "./DotMatrixWaveform";
 
@@ -262,8 +263,10 @@ export function ComposerDictationStatus(props: {
   readonly elapsedSeconds: number;
   readonly phase: VoiceInputPhase;
   readonly presentation: VoiceComposerPresentation;
+  readonly holdToTalkMode?: HoldToTalkMode;
 }) {
   const recording = props.phase === "recording";
+  const isHolding = props.holdToTalkMode === "holding";
   const waveformStyle = useAnimatedStyle(() => ({
     opacity: withTiming(recording ? 1 : 0, DICTATION_TIMING),
   }));
@@ -284,6 +287,14 @@ export function ComposerDictationStatus(props: {
           className="absolute inset-0 min-w-0 flex-row items-center gap-2 px-1"
           style={waveformStyle}
         >
+          {isHolding ? (
+            <SymbolView
+              name="chevron.left"
+              size={12}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          ) : null}
           <DotMatrixVoiceWaveform audioLevels={props.audioLevels} />
           <DictationElapsedTime className="text-foreground-muted" seconds={props.elapsedSeconds} />
         </Animated.View>
@@ -320,12 +331,45 @@ export function ComposerDictationPrimaryAction(props: {
   readonly presentation: VoiceComposerPresentation;
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
+  readonly holdToTalkMode?: HoldToTalkMode;
   readonly onStart: () => void;
   readonly onConfirm: () => void;
+  readonly onFinishAndSend?: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
+  if (props.holdToTalkMode === "holding" && props.presentation.trailingAction === "confirm") {
+    return (
+      <View pointerEvents="none" style={{ width: props.size === "large" ? 106 : 88, height: 44 }} />
+    );
+  }
   if (props.presentation.trailingAction === "confirm") {
+    if (props.holdToTalkMode === "locked" && props.onFinishAndSend) {
+      return (
+        <View className="shrink-0 flex-row items-center">
+          <VoiceActionButton
+            size={props.size}
+            accessibilityLabel={gt("Insert dictation into draft")}
+            disabled={!props.presentation.confirmationEnabled}
+            icon="checkmark"
+            onPress={props.onConfirm}
+          />
+          <VoiceActionButton
+            size={props.size}
+            accessibilityLabel={
+              props.presentation.confirmationEnabled
+                ? gt("Finish dictation and send")
+                : (props.presentation.statusLabel ?? gt("Preparing voice input"))
+            }
+            disabled={!props.presentation.confirmationEnabled}
+            icon="arrow.up"
+            loading={!props.presentation.confirmationEnabled}
+            onPress={props.onFinishAndSend}
+            variant="primary"
+          />
+        </View>
+      );
+    }
     return (
       <VoiceActionButton
         size={props.size}

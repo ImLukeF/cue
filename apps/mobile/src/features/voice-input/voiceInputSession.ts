@@ -72,6 +72,7 @@ export class VoiceInputSession {
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
   private startText: string | null = null;
+  private commitGeneration = 0;
   private snapshot: VoiceInputSnapshot = {
     state: IDLE_STATE,
     ownerKey: null,
@@ -95,7 +96,10 @@ export class VoiceInputSession {
         const draft = this.target?.readDraft() ?? null;
         return draft?.text === this.startText ? draft : null;
       },
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      commitDraft: (text, selection) => {
+        this.commitGeneration += 1;
+        this.target?.commitDraft(text, selection);
+      },
     });
   }
 
@@ -124,6 +128,19 @@ export class VoiceInputSession {
 
   cancel(ownerKey: string | null): void {
     if (ownerKey !== null && this.ownerKey === ownerKey) this.controller.cancel();
+  }
+
+  async finish(ownerKey: string | null): Promise<"committed" | "discarded"> {
+    if (ownerKey === null || this.ownerKey !== ownerKey) return "discarded";
+    const phase = this.controller.currentState.phase;
+    if (phase === "preparing") {
+      this.controller.cancel();
+      return "discarded";
+    }
+    if (phase !== "recording") return "discarded";
+    const generationBefore = this.commitGeneration;
+    await this.controller.stop();
+    return this.commitGeneration !== generationBefore ? "committed" : "discarded";
   }
 
   retry(): Promise<void> {

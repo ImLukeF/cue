@@ -448,12 +448,21 @@ export function createMobileThemeVariables(
   };
 }
 
+const DEFAULT_DARK_OLED_OVERRIDES = {
+  canvas: "#000000",
+  chrome: "#000000",
+  toolbar: "#000000",
+  terminalBackground: "#000000",
+} as const;
+
 export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
 ): ThemeColors {
   if (themeId === DEFAULT_MOBILE_THEME_ID) {
-    return appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
+    return appearance === "dark"
+      ? { ...T3_CODE_DARK_THEME_COLORS, ...DEFAULT_DARK_OLED_OVERRIDES }
+      : T3_CODE_LIGHT_THEME_COLORS;
   }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
