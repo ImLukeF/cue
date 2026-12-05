@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useRelativeTimeState } from "../../../../apps/web/src/hooks/useRelativeTimeState.ts";
 import { Button } from "../../../../apps/web/src/components/ui/button.tsx";
 import { SharedTooltipTrigger } from "../../../../apps/web/src/components/ui/shared-tooltip.tsx";
 import { Spinner } from "../../../../apps/web/src/components/ui/spinner.tsx";
@@ -147,12 +148,19 @@ function StatusDot(props: { readonly active: boolean; readonly className?: strin
   );
 }
 
+function CompactRelativeTime(props: { readonly timestamp: string }) {
+  const relative = useRelativeTimeState(props.timestamp);
+  if (relative.status !== "relative") return null;
+  return relative.value;
+}
+
 function InstructionRow(props: {
   readonly title: string;
   readonly subtitle?: string | undefined;
   readonly active: boolean;
   readonly selected: boolean;
   readonly trailing: string;
+  readonly updatedAt?: string | null | undefined;
   readonly missing?: boolean | undefined;
   readonly badge?: string | undefined;
   readonly onClick: () => void;
@@ -192,13 +200,23 @@ function InstructionRow(props: {
       </div>
       <span
         className={cn(
-          "mt-[2px] shrink-0 text-[11px] tabular-nums",
+          "mt-[2px] flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums",
           props.missing
             ? "text-muted-foreground/65 group-hover:text-foreground"
             : "text-muted-foreground/75",
         )}
       >
-        {props.trailing}
+        <span>{props.trailing}</span>
+        {props.updatedAt ? (
+          <>
+            <span aria-hidden="true" className="opacity-45">
+              ·
+            </span>
+            <span className="text-muted-foreground/65">
+              <CompactRelativeTime timestamp={props.updatedAt} />
+            </span>
+          </>
+        ) : null}
       </span>
     </button>
   );
@@ -242,6 +260,7 @@ function SkillSection(props: {
               active={entry.exists}
               selected={props.selectedId === entry.id}
               trailing={formatByteSize(entry.sizeBytes)}
+              updatedAt={entry.updatedAt}
               onClick={() => props.onSelect(entry)}
             />
           ))}
@@ -664,7 +683,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
     <div
       className={cn(
         "flex min-h-0 flex-col bg-background",
-        wide ? "w-64 shrink-0 border-r border-border/60" : "min-w-0 flex-1",
+        wide ? "w-72 shrink-0 border-r border-border/60" : "min-w-0 flex-1",
       )}
     >
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
@@ -801,6 +820,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                       selected={selectedId === entry.id}
                       missing={!entry.exists}
                       trailing={entry.exists ? formatByteSize(entry.sizeBytes) : gt("Not set")}
+                      updatedAt={entry.exists ? entry.updatedAt : null}
                       onClick={() => void selectDoc({ kind: "file", entry })}
                     />
                   ))}
@@ -837,6 +857,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                       selected={selectedId === entry.id}
                       missing={!entry.exists}
                       trailing={entry.exists ? formatByteSize(entry.sizeBytes) : gt("Not set")}
+                      updatedAt={entry.exists ? entry.updatedAt : null}
                       onClick={() => void selectDoc({ kind: "file", entry })}
                     />
                   ))}

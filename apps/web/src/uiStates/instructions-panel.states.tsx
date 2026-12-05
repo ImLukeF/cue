@@ -6,6 +6,11 @@ import { userEvent } from "vite-plus/test/browser";
 import InstructionsPanel from "../../../../packages/tasks-web/src/instructions/InstructionsPanel";
 import { captureUiStateSheet, type UiState } from "./uiStateSheet";
 
+const NOW_MS = Date.now();
+const minsAgo = (minutes: number) => new Date(NOW_MS - minutes * 60_000).toISOString();
+const hoursAgo = (hours: number) => new Date(NOW_MS - hours * 3_600_000).toISOString();
+const daysAgo = (days: number) => new Date(NOW_MS - days * 86_400_000).toISOString();
+
 const FILES: ReadonlyArray<InstructionFileEntry> = [
   {
     id: "global:claude",
@@ -16,8 +21,8 @@ const FILES: ReadonlyArray<InstructionFileEntry> = [
     displayPath: "~/.claude/CLAUDE.md",
     exists: true,
     pinned: true,
-    sizeBytes: 640,
-    updatedAt: "2026-12-05T00:00:00.000Z",
+    sizeBytes: 1131,
+    updatedAt: minsAgo(42),
   },
   {
     id: "global:codex",
@@ -41,7 +46,7 @@ const FILES: ReadonlyArray<InstructionFileEntry> = [
     exists: true,
     pinned: true,
     sizeBytes: 11,
-    updatedAt: "2026-12-05T00:00:00.000Z",
+    updatedAt: daysAgo(4),
   },
   {
     id: "project:AGENTS.md",
@@ -53,7 +58,7 @@ const FILES: ReadonlyArray<InstructionFileEntry> = [
     exists: true,
     pinned: true,
     sizeBytes: 18415,
-    updatedAt: "2026-12-05T00:00:00.000Z",
+    updatedAt: hoursAgo(3),
   },
   {
     id: "project:.agents/skills/test-t3-app/SKILL.md",
@@ -65,7 +70,7 @@ const FILES: ReadonlyArray<InstructionFileEntry> = [
     exists: true,
     pinned: false,
     sizeBytes: 3420,
-    updatedAt: "2026-12-05T00:00:00.000Z",
+    updatedAt: daysAgo(2),
   },
   {
     id: "project:.agents/skills/launch-video/SKILL.md",
@@ -77,7 +82,7 @@ const FILES: ReadonlyArray<InstructionFileEntry> = [
     exists: true,
     pinned: false,
     sizeBytes: 2890,
-    updatedAt: "2026-12-05T00:00:00.000Z",
+    updatedAt: daysAgo(6),
   },
 ];
 
