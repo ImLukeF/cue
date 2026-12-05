@@ -9,17 +9,24 @@
 <p align="center">Mission control for coding agents, background bots, tasks, and local deploys.</p>
 
 <p align="center">
-  <a href="https://heyparley.app/open-source/cue"><strong>Overview</strong></a> ·
-  <a href="https://github.com/ImLukeF/cue/releases">Releases</a> ·
+  <a href="https://github.com/ImLukeF/cue/releases/latest"><strong>Download for macOS (Apple Silicon)</strong></a> ·
+  <a href="https://heyparley.app/open-source/cue">Overview</a> ·
+  <a href="https://cue.heyparley.app">Hosted Web</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="https://github.com/ImLukeF/cue/issues">Issues</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ImLukeF/cue/releases/latest">
+    <img src="./apps/marketing/public/screenshots/cue-deploy-1600.jpg" alt="Cue running parallel coding agents across repos with live status, voice briefings, and one-click merge and deploy" width="960" />
+  </a>
 </p>
 
 > **Unofficial open-source fork:** Cue is an independent, unofficial fork derived from the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code. Cue is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 
 Cue runs the coding agents already installed on your machine (and on your linked remote servers or VPSes) and gives them one fast interface — plus a persistent automation layer for tasks, scheduled bots, voice briefings, and local merge-and-deploy workflows.
 
-It works with **Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx**, and any [ACP](./docs/user/providers-acp.md) agent. Bring your own subscriptions; Cue does not resell tokens.
+It works with **Claude Code, Codex, Cursor, OpenCode, Ollama (local & Cloud), Grok Build, Antigravity, Kiro, Pi, Muse Code, fx**, and any [ACP](./docs/user/providers-acp.md) agent. Bring your own subscriptions or local models; Cue does not resell tokens.
 
 ## What Cue does
 
@@ -70,7 +77,8 @@ Cue stays close to upstream T3 Code's architecture and periodically merges upstr
 | **Background bots & scheduled automations** | Single-run threads & workflows | Persistent **Bots**, **Tasks**, **Planner**, and trigger-driven background runs        |
 | **Local merge & deploy**                    | Git commit / push / PR         | Built-in local merge-to-base, temp-worktree **Deploy**, and undeployed commit tracking |
 | **Voice briefings & hands-free control**    | Voice dictation                | Optional live voice briefings and spoken thread control                                |
-| **Workspace & themes**                      | Standard T3 themes             | Custom Cue themes, colour-coded multi-machine activity feed, and side-panel bot tabs   |
+| **Local models & providers**                | Cloud CLI & ACP agents         | Everything upstream plus isolated **Ollama & Ollama Cloud** support                    |
+| **Workspace & themes**                      | Standard T3 themes             | Custom Cue themes, Instructions tab, colour-coded activity feed, and side-panel bots   |
 | **State directory & identity**              | `~/.t3`                        | Isolated `~/.cue` and `app.cue.desktop` so Cue and T3 Code can live side by side       |
 
 ## Build and run from source
