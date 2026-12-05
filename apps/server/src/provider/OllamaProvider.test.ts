@@ -15,6 +15,7 @@ import {
   OLLAMA_CLOUD_BASE_URL,
   OLLAMA_LOCAL_DEFAULT_BASE_URL,
   resolveOllamaEndpoint,
+  toLocalOllamaCloudSlug,
 } from "./OllamaProvider.ts";
 
 const decodeOllamaSettings = Schema.decodeSync(OllamaSettings);
@@ -37,6 +38,7 @@ const mockSpawner = (stdout: string, exitCode = 0) =>
 
 const mockHttpClient = (
   handler: (request: {
+    readonly method: string;
     readonly url: string;
     readonly headers: Readonly<Record<string, string>>;
   }) => { readonly status: number; readonly body: unknown } | Error,
@@ -45,6 +47,7 @@ const mockHttpClient = (
     HttpClient.HttpClient,
     HttpClient.make((request) => {
       const result = handler({
+        method: request.method,
         url: request.url,
         headers: request.headers as Record<string, string>,
       });
@@ -70,6 +73,15 @@ const mockHttpClient = (
     }),
   );
 
+describe("toLocalOllamaCloudSlug", () => {
+  it("appends :cloud for tagless slugs and -cloud for tagged slugs", () => {
+    expect(toLocalOllamaCloudSlug("muse-spark-open")).toBe("muse-spark-open:cloud");
+    expect(toLocalOllamaCloudSlug("gemma4:31b")).toBe("gemma4:31b-cloud");
+    expect(toLocalOllamaCloudSlug("glm-5.4:cloud")).toBe("glm-5.4:cloud");
+    expect(toLocalOllamaCloudSlug("gemma4:31b-cloud")).toBe("gemma4:31b-cloud");
+  });
+});
+
 describe("resolveOllamaEndpoint", () => {
   it("uses ollama.com in cloud mode regardless of baseUrl", () => {
     expect(resolveOllamaEndpoint({ mode: "cloud", baseUrl: "http://127.0.0.1:9999" })).toEqual({
@@ -78,7 +90,7 @@ describe("resolveOllamaEndpoint", () => {
         baseUrl: OLLAMA_CLOUD_BASE_URL,
         origin: OLLAMA_CLOUD_BASE_URL,
         tagsUrl: "https://ollama.com/api/tags",
-        psUrl: "https://ollama.com/api/ps",
+        meUrl: "https://ollama.com/api/me",
       },
     });
   });
@@ -90,7 +102,7 @@ describe("resolveOllamaEndpoint", () => {
         baseUrl: OLLAMA_LOCAL_DEFAULT_BASE_URL,
         origin: OLLAMA_LOCAL_DEFAULT_BASE_URL,
         tagsUrl: "http://localhost:11434/api/tags",
-        psUrl: "http://localhost:11434/api/ps",
+        meUrl: "http://localhost:11434/api/me",
       },
     });
     expect(resolveOllamaEndpoint({ mode: "local", baseUrl: "http://10.0.0.5:11434/v1/" })).toEqual({
@@ -99,7 +111,7 @@ describe("resolveOllamaEndpoint", () => {
         baseUrl: "http://10.0.0.5:11434",
         origin: "http://10.0.0.5:11434",
         tagsUrl: "http://10.0.0.5:11434/api/tags",
-        psUrl: "http://10.0.0.5:11434/api/ps",
+        meUrl: "http://10.0.0.5:11434/api/me",
       },
     });
   });
@@ -149,25 +161,184 @@ describe("buildOllamaClaudeEnvironment", () => {
     }),
   );
 
-  it.effect("uses placeholder 'ollama' auth token in local mode when no key is configured", () =>
-    Effect.gen(function* () {
-      const env = yield* buildOllamaClaudeEnvironment({
-        configDir: "/tmp/cue-state/provider/ollama/ollama",
-        endpointBaseUrl: OLLAMA_LOCAL_DEFAULT_BASE_URL,
-        mode: "local",
-        apiKey: "",
-        instanceEnvironment: undefined,
-        hostEnvironment: { PATH: "/usr/bin" },
-      });
+  it.effect(
+    "uses placeholder 'ollama' auth token in local mode and never sends a saved cloud API key",
+    () =>
+      Effect.gen(function* () {
+        const env = yield* buildOllamaClaudeEnvironment({
+          configDir: "/tmp/cue-state/provider/ollama/ollama",
+          endpointBaseUrl: OLLAMA_LOCAL_DEFAULT_BASE_URL,
+          mode: "local",
+          apiKey: "leftover-cloud-api-key",
+          instanceEnvironment: undefined,
+          hostEnvironment: { PATH: "/usr/bin" },
+        });
 
-      expect(env.ANTHROPIC_BASE_URL).toBe("http://localhost:11434");
-      expect(env.ANTHROPIC_AUTH_TOKEN).toBe("ollama");
-      expect(env.ANTHROPIC_API_KEY).toBe("");
-    }),
+        expect(env.ANTHROPIC_BASE_URL).toBe("http://localhost:11434");
+        expect(env.ANTHROPIC_AUTH_TOKEN).toBe("ollama");
+        expect(env.ANTHROPIC_API_KEY).toBe("");
+      }),
   );
 });
 
 describe("checkOllamaProviderStatus", () => {
+  it.effect(
+    "defaults to local Ollama app, uses its signed-in account, and merges cloud models without an API key",
+    () =>
+      Effect.gen(function* () {
+        const seenRequests: Array<{
+          readonly method: string;
+          readonly url: string;
+          readonly auth: string | undefined;
+        }> = [];
+        const result = yield* checkOllamaProviderStatus(
+          decodeOllamaSettings({
+            enabled: true,
+            apiKey: "leftover-cloud-key-must-not-be-sent",
+            baseUrl: "http://127.0.0.1:11434",
+          }),
+          { PATH: "/usr/bin" },
+        ).pipe(
+          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
+          Effect.provide(
+            mockHttpClient((request) => {
+              seenRequests.push({
+                method: request.method,
+                url: request.url,
+                auth: request.headers.authorization,
+              });
+              if (request.url === "http://127.0.0.1:11434/api/tags") {
+                return {
+                  status: 200,
+                  body: {
+                    models: [
+                      { name: "qwen3-coder:latest" },
+                      {
+                        name: "deepseek-v4.1-flash:cloud",
+                        model: "deepseek-v4.1-flash:cloud",
+                        remote_model: "deepseek-v4.1-flash:1017",
+                      },
+                    ],
+                  },
+                };
+              }
+              if (request.url === "http://127.0.0.1:11434/api/me") {
+                return {
+                  status: 200,
+                  body: {
+                    id: "user-1",
+                    email: "luke@example.com",
+                    name: "luke",
+                    plan: "max",
+                  },
+                };
+              }
+              if (request.url === "https://ollama.com/api/tags") {
+                return {
+                  status: 200,
+                  body: {
+                    models: [
+                      { name: "deepseek-v4.1-flash" },
+                      { name: "deepseek-v4.1-flash:1017" },
+                      { name: "gemma4:31b" },
+                      { name: "muse-spark-open" },
+                    ],
+                  },
+                };
+              }
+              return new Error(`Unexpected request: ${request.method} ${request.url}`);
+            }),
+          ),
+        );
+
+        expect(seenRequests).toEqual([
+          { method: "GET", url: "http://127.0.0.1:11434/api/tags", auth: undefined },
+          { method: "POST", url: "http://127.0.0.1:11434/api/me", auth: undefined },
+          { method: "GET", url: "https://ollama.com/api/tags", auth: undefined },
+        ]);
+        expect(result.status).toBe("ready");
+        expect(result.auth).toMatchObject({
+          status: "authenticated",
+          type: "customEndpoint",
+          label: "Ollama app",
+          email: "luke@example.com",
+          endpoint: "http://127.0.0.1:11434",
+        });
+        expect(result.models.map((model) => model.slug)).toEqual([
+          "deepseek-v4.1-flash:cloud",
+          "gemma4:31b-cloud",
+          "muse-spark-open:cloud",
+          "qwen3-coder:latest",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "stays ready with local models when local Ollama is signed out and skips cloud catalog",
+    () =>
+      Effect.gen(function* () {
+        const seenUrls: Array<string> = [];
+        const result = yield* checkOllamaProviderStatus(
+          decodeOllamaSettings({ enabled: true, mode: "local", baseUrl: "http://127.0.0.1:11434" }),
+          { PATH: "/usr/bin" },
+        ).pipe(
+          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
+          Effect.provide(
+            mockHttpClient((request) => {
+              seenUrls.push(request.url);
+              if (request.url === "http://127.0.0.1:11434/api/tags") {
+                return { status: 200, body: { models: [{ name: "qwen3-coder:latest" }] } };
+              }
+              if (request.url === "http://127.0.0.1:11434/api/me") {
+                return { status: 401, body: { error: "unauthorized" } };
+              }
+              return new Error(`Unexpected URL ${request.url}`);
+            }),
+          ),
+        );
+
+        expect(seenUrls).toEqual([
+          "http://127.0.0.1:11434/api/tags",
+          "http://127.0.0.1:11434/api/me",
+        ]);
+        expect(result.status).toBe("ready");
+        expect(result.auth).toMatchObject({
+          status: "authenticated",
+          label: "Local Ollama",
+          endpoint: "http://127.0.0.1:11434",
+        });
+        expect(result.auth.email).toBeUndefined();
+        expect(result.models.map((model) => model.slug)).toEqual(["qwen3-coder:latest"]);
+      }),
+  );
+
+  it.effect(
+    "stays ready with local models when signed-in Ollama app cannot reach ollama.com catalog offline",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* checkOllamaProviderStatus(
+          decodeOllamaSettings({ enabled: true, mode: "local" }),
+          { PATH: "/usr/bin" },
+        ).pipe(
+          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
+          Effect.provide(
+            mockHttpClient((request) => {
+              if (request.url === "http://localhost:11434/api/tags") {
+                return { status: 200, body: { models: [{ name: "laya:latest" }] } };
+              }
+              if (request.url === "http://localhost:11434/api/me") {
+                return { status: 200, body: { id: "u1", email: "luke@example.com" } };
+              }
+              return new Error("offline");
+            }),
+          ),
+        );
+
+        expect(result.status).toBe("ready");
+        expect(result.models.map((model) => model.slug)).toEqual(["laya:latest"]);
+      }),
+  );
+
   it.effect(
     "reports unauthenticated without making an HTTP request when Ollama Cloud has no API key",
     () =>
@@ -217,10 +388,14 @@ describe("checkOllamaProviderStatus", () => {
   );
 
   it.effect(
-    "discovers Ollama Cloud models via Bearer auth and never includes stock Claude models",
+    "verifies Ollama Cloud API key via POST /api/me and discovers models via /api/tags",
     () =>
       Effect.gen(function* () {
-        const seenRequests: Array<{ readonly url: string; readonly auth: string | undefined }> = [];
+        const seenRequests: Array<{
+          readonly method: string;
+          readonly url: string;
+          readonly auth: string | undefined;
+        }> = [];
         const result = yield* checkOllamaProviderStatus(
           decodeOllamaSettings({
             enabled: true,
@@ -233,9 +408,16 @@ describe("checkOllamaProviderStatus", () => {
           Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
             mockHttpClient((request) => {
-              seenRequests.push({ url: request.url, auth: request.headers.authorization });
-              if (request.url === "https://ollama.com/api/ps") {
-                return { status: 200, body: { models: [] } };
+              seenRequests.push({
+                method: request.method,
+                url: request.url,
+                auth: request.headers.authorization,
+              });
+              if (request.url === "https://ollama.com/api/me") {
+                return {
+                  status: 200,
+                  body: { ID: "user-1", Email: "cloud@example.com", Name: "cloud-user" },
+                };
               }
               return {
                 status: 200,
@@ -251,14 +433,15 @@ describe("checkOllamaProviderStatus", () => {
         );
 
         expect(seenRequests).toEqual([
-          { url: "https://ollama.com/api/ps", auth: "Bearer test-ollama-key" },
-          { url: "https://ollama.com/api/tags", auth: "Bearer test-ollama-key" },
+          { method: "POST", url: "https://ollama.com/api/me", auth: "Bearer test-ollama-key" },
+          { method: "GET", url: "https://ollama.com/api/tags", auth: "Bearer test-ollama-key" },
         ]);
         expect(result.status).toBe("ready");
         expect(result.auth).toMatchObject({
           status: "authenticated",
           type: "customEndpoint",
           label: "Ollama Cloud",
+          email: "cloud@example.com",
           endpoint: "https://ollama.com",
         });
         expect(result.models.map((model) => model.slug)).toEqual([
@@ -270,7 +453,7 @@ describe("checkOllamaProviderStatus", () => {
   );
 
   it.effect(
-    "reports unauthenticated when /api/ps rejects the API key with 401 even if /api/tags is public",
+    "reports unauthenticated when POST /api/me rejects the API key with 401 even if /api/tags is public",
     () =>
       Effect.gen(function* () {
         const result = yield* checkOllamaProviderStatus(
@@ -280,8 +463,8 @@ describe("checkOllamaProviderStatus", () => {
           Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
             mockHttpClient((request) =>
-              request.url === "https://ollama.com/api/ps"
-                ? { status: 401, body: { error: "unauthorized" } }
+              request.url === "https://ollama.com/api/me"
+                ? { status: 401, body: { error: "invalid credentials" } }
                 : { status: 200, body: { models: [{ name: "glm-5.4" }] } },
             ),
           ),
@@ -291,36 +474,6 @@ describe("checkOllamaProviderStatus", () => {
         expect(result.auth.status).toBe("unauthenticated");
         expect(result.message).toContain("rejected the API key");
       }),
-  );
-
-  it.effect("discovers local Ollama models without an API key", () =>
-    Effect.gen(function* () {
-      let seenAuth: string | undefined;
-      const result = yield* checkOllamaProviderStatus(
-        decodeOllamaSettings({ enabled: true, mode: "local", baseUrl: "http://127.0.0.1:11434" }),
-        { PATH: "/usr/bin" },
-      ).pipe(
-        Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
-        Effect.provide(
-          mockHttpClient((request) => {
-            seenAuth = request.headers.authorization;
-            return {
-              status: 200,
-              body: { models: [{ name: "qwen3-coder:latest" }] },
-            };
-          }),
-        ),
-      );
-
-      expect(seenAuth).toBeUndefined();
-      expect(result.status).toBe("ready");
-      expect(result.auth).toMatchObject({
-        status: "authenticated",
-        label: "Local Ollama",
-        endpoint: "http://127.0.0.1:11434",
-      });
-      expect(result.models.map((model) => model.slug)).toEqual(["qwen3-coder:latest"]);
-    }),
   );
 });
 

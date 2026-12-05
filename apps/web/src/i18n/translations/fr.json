@@ -14647,11 +14647,11 @@
   "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
   "06fb51d0c728209b": "URL du serveur Ollama. Laissez vide pour utiliser http://localhost:11434.",
   "2983ab417e4407dd": "Chemin du binaire Claude",
-  "2a5acdc8be8451e7": "Ollama Cloud se connecte à ollama.com avec une clé API. Ollama local se connecte à un serveur Ollama local ou auto-hébergé.",
   "43f93e7ef890b9ed": "Clé API Ollama Cloud provenant de ollama.com. Stockée séparément sur l’hôte.",
-  "46633c0e6cb2fbf0": "Ollama Cloud",
   "470bcdcc9f7a3dee": "Connexion",
   "6deeff92ea390654": "Coller la clé API",
-  "a974c162f1d0cff0": "Ollama local",
-  "cbadbe47e2d1cd78": "Chemin vers le binaire Claude CLI utilisé comme harnais d’agent isolé. Ne touche jamais à ~/.claude."
+  "cbadbe47e2d1cd78": "Chemin vers le binaire Claude CLI utilisé comme harnais d’agent isolé. Ne touche jamais à ~/.claude.",
+  "aaa4b74dc294aea7": "Application Ollama",
+  "76ea109a4c8f252e": "Ollama Cloud (clé API)",
+  "48e5a19fdbcda2cf": "L’application Ollama utilise votre application Ollama locale (modèles locaux et modèles Ollama Cloud connectés, sans clé API). Ollama Cloud (clé API) se connecte directement à ollama.com."
 }

@@ -14662,11 +14662,11 @@
   "9e91e9a77b664e4e": "无法开始生成审查导览",
   "06fb51d0c728209b": "Ollama 服务器 URL。留空则使用 http://localhost:11434。",
   "2983ab417e4407dd": "Claude 可执行文件路径",
-  "2a5acdc8be8451e7": "Ollama Cloud 使用 API 密钥连接到 ollama.com。本地 Ollama 连接到本地或自托管的 Ollama 服务器。",
   "43f93e7ef890b9ed": "来自 ollama.com 的 Ollama Cloud API 密钥，单独保存在主机上。",
-  "46633c0e6cb2fbf0": "Ollama Cloud",
   "470bcdcc9f7a3dee": "连接方式",
   "6deeff92ea390654": "粘贴 API 密钥",
-  "a974c162f1d0cff0": "本地 Ollama",
-  "cbadbe47e2d1cd78": "用作隔离代理运行环境的 Claude CLI 路径，绝不会触碰 ~/.claude。"
+  "cbadbe47e2d1cd78": "用作隔离代理运行环境的 Claude CLI 路径，绝不会触碰 ~/.claude。",
+  "aaa4b74dc294aea7": "Ollama 应用",
+  "76ea109a4c8f252e": "Ollama Cloud（API 密钥）",
+  "48e5a19fdbcda2cf": "Ollama 应用使用本地 Ollama 应用（支持本地模型和已登录的 Ollama Cloud 模型，无需 API 密钥）。Ollama Cloud（API 密钥）直接连接到 ollama.com。"
 }

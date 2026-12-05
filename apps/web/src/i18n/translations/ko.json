@@ -14584,11 +14584,11 @@
   "9e91e9a77b664e4e": "검토 가이드를 시작할 수 없습니다",
   "06fb51d0c728209b": "Ollama 서버 URL입니다. 비워 두면 http://localhost:11434를 사용합니다.",
   "2983ab417e4407dd": "Claude 바이너리 경로",
-  "2a5acdc8be8451e7": "Ollama Cloud는 API 키로 ollama.com에 연결합니다. 로컬 Ollama는 로컬 또는 자체 호스팅 Ollama 서버에 연결합니다.",
   "43f93e7ef890b9ed": "ollama.com에서 발급한 Ollama Cloud API 키입니다. 호스트에 별도로 저장됩니다.",
-  "46633c0e6cb2fbf0": "Ollama Cloud",
   "470bcdcc9f7a3dee": "연결",
   "6deeff92ea390654": "API 키 붙여넣기",
-  "a974c162f1d0cff0": "로컬 Ollama",
-  "cbadbe47e2d1cd78": "격리된 에이전트 하네스로 사용되는 Claude CLI 바이너리 경로입니다. ~/.claude를 건드리지 않습니다."
+  "cbadbe47e2d1cd78": "격리된 에이전트 하네스로 사용되는 Claude CLI 바이너리 경로입니다. ~/.claude를 건드리지 않습니다.",
+  "aaa4b74dc294aea7": "Ollama 앱",
+  "76ea109a4c8f252e": "Ollama Cloud (API 키)",
+  "48e5a19fdbcda2cf": "Ollama 앱은 로컬 Ollama 앱을 사용합니다(API 키 없이 로컬 모델과 로그인된 Ollama Cloud 모델 모두 지원). Ollama Cloud (API 키)는 ollama.com에 직접 연결합니다."
 }

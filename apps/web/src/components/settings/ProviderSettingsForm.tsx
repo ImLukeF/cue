@@ -255,14 +255,14 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["Gemini API key", msg("Gemini API key")],
   ["Local command", msg("Local command")],
   ["Connection", msg("Connection")],
-  ["Ollama Cloud", msg("Ollama Cloud")],
-  ["Local Ollama", msg("Local Ollama")],
+  ["Ollama app", msg("Ollama app")],
+  ["Ollama Cloud (API key)", msg("Ollama Cloud (API key)")],
   ["Claude binary path", msg("Claude binary path")],
   ["Paste API key", msg("Paste API key")],
   [
-    "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
+    "Ollama app uses your local Ollama app (local models and signed-in Ollama Cloud models, no API key needed). Ollama Cloud (API key) connects directly to ollama.com.",
     msg(
-      "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
+      "Ollama app uses your local Ollama app (local models and signed-in Ollama Cloud models, no API key needed). Ollama Cloud (API key) connects directly to ollama.com.",
     ),
   ],
   [
