@@ -230,6 +230,17 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
 
 const OPENCODE_GO_WINDOW_IDS = ["go_rolling", "go_weekly", "go_monthly"] as const;
 const OPENCODE_GO_RESET_TOLERANCE_MS = 5_000;
+const ANTIGRAVITY_RESET_TOLERANCE_MS = 5_000;
+
+interface AntigravityResetEntry {
+  readonly kind: ServerProviderUsageWindow["kind"];
+  readonly resetMs: number;
+}
+
+interface AntigravityResets {
+  checkedAtMs: number;
+  readonly windows: Map<string, AntigravityResetEntry>;
+}
 
 function openCodeGoResets(
   driver: ServerProvider["driver"],
@@ -260,6 +271,45 @@ function sameOpenCodeGoResets(
   );
 }
 
+function antigravityResets(
+  driver: ServerProvider["driver"],
+  limits?: ServerProviderUsageLimits,
+): AntigravityResets | null {
+  if (driver !== "antigravity" || !limits || limits.unavailable) return null;
+  const windows = new Map<string, AntigravityResetEntry>();
+  for (const window of limits.windows) {
+    if (!window.resetsAt) continue;
+    const resetMs = Date.parse(window.resetsAt);
+    if (!Number.isFinite(resetMs) || resetMs <= 0) continue;
+    windows.set(window.id, { kind: window.kind, resetMs });
+  }
+  if (windows.size === 0) return null;
+  return { checkedAtMs: Date.parse(limits.checkedAt), windows };
+}
+
+function sameAntigravityResets(left: AntigravityResets, right: AntigravityResets): boolean {
+  const cutoffMs =
+    Number.isFinite(left.checkedAtMs) && Number.isFinite(right.checkedAtMs)
+      ? Math.max(left.checkedAtMs, right.checkedAtMs)
+      : Number.NEGATIVE_INFINITY;
+  let matches = 0;
+  let weeklyMatches = 0;
+  for (const [id, leftEntry] of left.windows) {
+    const rightEntry = right.windows.get(id);
+    if (!rightEntry) continue;
+    if (Math.abs(leftEntry.resetMs - rightEntry.resetMs) <= ANTIGRAVITY_RESET_TOLERANCE_MS) {
+      matches += 1;
+      if (leftEntry.kind === "weekly" || rightEntry.kind === "weekly") weeklyMatches += 1;
+      continue;
+    }
+    // A differing reset is only a rollover if the earlier window elapsed before the fresher read.
+    if (Math.min(leftEntry.resetMs, rightEntry.resetMs) > cutoffMs) {
+      return false;
+    }
+  }
+  return weeklyMatches >= 1 || matches >= 2;
+}
+
 function isOpenCodeWorkspaceFingerprint(fingerprint: string | undefined): boolean {
   return Boolean(fingerprint?.startsWith("workspace:"));
 }
@@ -277,6 +327,14 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
     workspaceFingerprint: string | undefined;
     canonicalKey: string;
   }> = [];
+  // `agy usage --json` exposes no email or account ID, so match active Antigravity quotas
+  // across environments by their exact-second reset timestamps unless explicit identities differ.
+  const antigravityGroups: Array<{
+    readonly resets: AntigravityResets;
+    email: string | undefined;
+    credentialFingerprint: string | undefined;
+    canonicalKey: string;
+  }> = [];
   const findGoGroup = (report: AccountReport, resets: readonly [number, number, number]) => {
     const email = report.email?.trim().toLowerCase() || undefined;
     const fingerprint = report.usageLimits?.credentialFingerprint;
@@ -292,31 +350,96 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
           group.workspaceFingerprint === workspaceFingerprint),
     );
   };
-  for (const report of reportList) {
-    const resets = openCodeGoResets(report.driver, report.usageLimits);
-    if (!resets) continue;
+  const findAntigravityGroup = (report: AccountReport, resets: AntigravityResets) => {
     const email = report.email?.trim().toLowerCase() || undefined;
     const fingerprint = report.usageLimits?.credentialFingerprint;
-    const workspaceFingerprint = isOpenCodeWorkspaceFingerprint(fingerprint)
-      ? fingerprint
-      : undefined;
-    const match = findGoGroup(report, resets);
+    return antigravityGroups.find((group) => {
+      if (group.email && email) return group.email === email;
+      if (
+        group.credentialFingerprint &&
+        fingerprint &&
+        group.credentialFingerprint !== fingerprint
+      ) {
+        return false;
+      }
+      if (group.credentialFingerprint && group.credentialFingerprint === fingerprint) {
+        return true;
+      }
+      return sameAntigravityResets(group.resets, resets);
+    });
+  };
+  for (const report of reportList) {
+    const resets = openCodeGoResets(report.driver, report.usageLimits);
+    if (resets) {
+      const email = report.email?.trim().toLowerCase() || undefined;
+      const fingerprint = report.usageLimits?.credentialFingerprint;
+      const workspaceFingerprint = isOpenCodeWorkspaceFingerprint(fingerprint)
+        ? fingerprint
+        : undefined;
+      const match = findGoGroup(report, resets);
+      if (match) {
+        if (!match.email && email) match.email = email;
+        if (!match.workspaceFingerprint && workspaceFingerprint) {
+          match.workspaceFingerprint = workspaceFingerprint;
+          match.canonicalKey = accountKey(report.driver, match.email, report.usageLimits)!;
+        }
+      } else {
+        const canonicalKey =
+          accountKey(report.driver, email, report.usageLimits) ?? `opencode:go:${resets.join(",")}`;
+        goGroups.push({ resets, email, workspaceFingerprint, canonicalKey });
+      }
+      continue;
+    }
+    const agyResets = antigravityResets(report.driver, report.usageLimits);
+    if (!agyResets) continue;
+    const email = report.email?.trim().toLowerCase() || undefined;
+    const fingerprint = report.usageLimits?.credentialFingerprint;
+    const match = findAntigravityGroup(report, agyResets);
     if (match) {
-      if (!match.email && email) match.email = email;
-      if (!match.workspaceFingerprint && workspaceFingerprint) {
-        match.workspaceFingerprint = workspaceFingerprint;
+      if (!match.email && email) {
+        match.email = email;
         match.canonicalKey = accountKey(report.driver, match.email, report.usageLimits)!;
+      } else if (!match.email && !match.credentialFingerprint && fingerprint) {
+        match.credentialFingerprint = fingerprint;
+        match.canonicalKey = accountKey(report.driver, undefined, report.usageLimits)!;
+      } else if (!match.credentialFingerprint && fingerprint) {
+        match.credentialFingerprint = fingerprint;
+      }
+      const fresher =
+        Number.isFinite(agyResets.checkedAtMs) &&
+        (!Number.isFinite(match.resets.checkedAtMs) ||
+          agyResets.checkedAtMs > match.resets.checkedAtMs);
+      if (fresher) match.resets.checkedAtMs = agyResets.checkedAtMs;
+      for (const [id, entry] of agyResets.windows) {
+        if (fresher || !match.resets.windows.has(id)) {
+          match.resets.windows.set(id, entry);
+        }
       }
     } else {
+      const resetSignature = [...agyResets.windows]
+        .map(([id, entry]) => `${id}=${entry.resetMs}`)
+        .sort()
+        .join(",");
       const canonicalKey =
-        accountKey(report.driver, email, report.usageLimits) ?? `opencode:go:${resets.join(",")}`;
-      goGroups.push({ resets, email, workspaceFingerprint, canonicalKey });
+        accountKey(report.driver, email, report.usageLimits) ??
+        `antigravity:resets:${resetSignature}`;
+      antigravityGroups.push({
+        resets: agyResets,
+        email,
+        credentialFingerprint: fingerprint,
+        canonicalKey,
+      });
     }
   }
   const baseKeyOf = (report: AccountReport): string | null => {
     const resets = openCodeGoResets(report.driver, report.usageLimits);
     if (resets) {
       const match = findGoGroup(report, resets);
+      if (match) return match.canonicalKey;
+    }
+    const agyResets = antigravityResets(report.driver, report.usageLimits);
+    if (agyResets) {
+      const match = findAntigravityGroup(report, agyResets);
       if (match) return match.canonicalKey;
     }
     return accountKey(report.driver, report.email, report.usageLimits);

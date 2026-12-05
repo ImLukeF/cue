@@ -551,6 +551,180 @@ describe("pools", () => {
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(30);
   });
 
+  it("merges Antigravity limits across environments with matching reset timestamps while keeping distinct or untouched accounts separate", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const agyWindows = [
+      {
+        ...window,
+        id: "gemini-weekly",
+        kind: "weekly" as const,
+        label: "Weekly · Gemini",
+        usedPercent: 0.5,
+        resetsAt: "2026-09-10T22:00:17.000Z",
+      },
+      {
+        ...window,
+        id: "gemini-5h",
+        kind: "session" as const,
+        label: "5h · Gemini",
+        usedPercent: 2.2,
+        resetsAt: "2026-09-03T15:00:17.000Z",
+      },
+      {
+        ...window,
+        id: "3p-weekly",
+        kind: "weekly" as const,
+        label: "Weekly · Claude & GPT",
+        usedPercent: 22.3,
+        resetsAt: "2026-09-03T18:03:18.000Z",
+      },
+      {
+        ...window,
+        id: "3p-5h",
+        kind: "session" as const,
+        label: "5h · Claude & GPT",
+        usedPercent: 3.2,
+        resetsAt: "2026-09-03T13:33:50.000Z",
+      },
+    ];
+    const macAgy = provider({
+      driver: antigravity,
+      instanceId: ProviderInstanceId.make("antigravity"),
+      auth: { status: "authenticated", type: "oauth-personal", label: "Google account" },
+      usageLimits: {
+        checkedAt: "2026-09-03T11:30:00.000Z",
+        windows: agyWindows,
+      },
+    });
+    const vpsMatching = provider({
+      driver: antigravity,
+      instanceId: ProviderInstanceId.make("antigravity"),
+      auth: { status: "authenticated", type: "oauth-personal", label: "Google account" },
+      usageLimits: {
+        checkedAt: "2026-09-03T11:31:00.000Z",
+        windows: agyWindows.map((entry, idx) =>
+          idx === 2 ? { ...entry, usedPercent: 24, resetsAt: "2026-09-03T18:03:19.000Z" } : entry,
+        ),
+      },
+    });
+    const merged = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [macAgy] } }],
+        [
+          EnvironmentId.make("env-vps"),
+          { entry: { target: { label: "VPS" } }, serverConfig: { providers: [vpsMatching] } },
+        ],
+      ]),
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.environments).toEqual([
+      { environmentId: "env-mac", label: "Laptop" },
+      { environmentId: "env-vps", label: "VPS" },
+    ]);
+    expect(merged[0]?.limits.windows.find((entry) => entry.id === "3p-weekly")?.usedPercent).toBe(
+      24,
+    );
+    const [pool] = collectLimitPools(merged, Date.parse("2026-09-03T11:31:00.000Z"));
+    expect(pool?.accounts).toHaveLength(1);
+    expect(pool?.windows.every((entry) => entry.members.length === 1)).toBe(true);
+
+    // Still merges across a 5h window rollover when the weekly reset matches.
+    const rolledOverVps = {
+      ...macAgy,
+      usageLimits: {
+        checkedAt: "2026-09-03T13:40:00.000Z",
+        windows: agyWindows.map((entry) =>
+          entry.id === "3p-5h"
+            ? { ...entry, usedPercent: 1, resetsAt: "2026-09-03T18:40:00.000Z" }
+            : entry,
+        ),
+      },
+    };
+    const mergedAcrossRollover = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [macAgy] } }],
+        [
+          EnvironmentId.make("env-vps"),
+          { entry: { target: { label: "VPS" } }, serverConfig: { providers: [rolledOverVps] } },
+        ],
+      ]),
+    );
+    expect(mergedAcrossRollover).toHaveLength(1);
+
+    // Two distinct Google accounts with different active resets stay separate.
+    const otherAccount = {
+      ...macAgy,
+      usageLimits: {
+        checkedAt: "2026-09-03T11:31:00.000Z",
+        windows: agyWindows.map((entry) => ({
+          ...entry,
+          resetsAt: "2026-09-09T09:00:00.000Z",
+        })),
+      },
+    };
+    expect(
+      collectLimitAccounts(
+        new Map([
+          [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [macAgy] } }],
+          [
+            EnvironmentId.make("env-vps"),
+            { entry: { target: { label: "VPS" } }, serverConfig: { providers: [otherAccount] } },
+          ],
+        ]),
+      ),
+    ).toHaveLength(2);
+
+    // Two untouched accounts (no active resetsAt) never merge blindly.
+    const untouched = {
+      ...macAgy,
+      usageLimits: {
+        checkedAt: "2026-09-03T11:30:00.000Z",
+        windows: agyWindows.map(({ resetsAt: _omitted, ...rest }) => ({ ...rest, usedPercent: 0 })),
+      },
+    };
+    expect(
+      collectLimitAccounts(
+        new Map([
+          [EnvironmentId.make("env-mac"), { ...laptop, serverConfig: { providers: [untouched] } }],
+          [
+            EnvironmentId.make("env-vps"),
+            { entry: { target: { label: "VPS" } }, serverConfig: { providers: [untouched] } },
+          ],
+        ]),
+      ),
+    ).toHaveLength(2);
+
+    // Conflicting explicit identities never collapse even with identical resets.
+    expect(
+      collectLimitAccounts(
+        new Map([
+          [
+            EnvironmentId.make("env-mac"),
+            {
+              ...laptop,
+              serverConfig: {
+                providers: [
+                  { ...macAgy, auth: { status: "authenticated", email: "a@example.com" } },
+                ],
+              },
+            },
+          ],
+          [
+            EnvironmentId.make("env-vps"),
+            {
+              entry: { target: { label: "VPS" } },
+              serverConfig: {
+                providers: [
+                  { ...macAgy, auth: { status: "authenticated", email: "b@example.com" } },
+                ],
+              },
+            },
+          ],
+        ]),
+      ),
+    ).toHaveLength(2);
+  });
+
   it("takes windows from a fresher hub read but credits and redeem from the native instance", () => {
     const native = provider({
       driver: claude,
