@@ -585,6 +585,7 @@ export function CueBrainView(props: CueBrainViewProps) {
       if (shell.archivedAt !== null || shell.settledAt !== null) continue;
       if (isBotThreadId(shell.id) || isSubagentThread(shell)) continue;
       const key = `${shell.environmentId}:${shell.id}`;
+      if (workingThreadKeys.has(key)) continue;
       if (seen.has(key)) continue;
       seen.add(key);
       candidates.push({
@@ -595,7 +596,13 @@ export function CueBrainView(props: CueBrainViewProps) {
     }
     candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return candidates.slice(0, MAX_DEPLOY_PROBE_THREADS);
-  }, [allShells, envAccess.canReadAgents, props.environmentId, widgets.deployQueue]);
+  }, [
+    allShells,
+    envAccess.canReadAgents,
+    props.environmentId,
+    widgets.deployQueue,
+    workingThreadKeys,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes unsettled threads' deploy status across projects when threads update or a release finishes so the universal queue stays current
   useEffect(() => {
@@ -654,7 +661,9 @@ export function CueBrainView(props: CueBrainViewProps) {
     () =>
       allDeployStatuses.flatMap((entry) => {
         if (entry.environmentId !== props.environmentId) return [];
-        const shell = shellByKey.get(`${entry.environmentId}:${entry.threadId}`);
+        const threadKey = `${entry.environmentId}:${entry.threadId}`;
+        if (workingThreadKeys.has(threadKey)) return [];
+        const shell = shellByKey.get(threadKey);
         if (!shell || shell.archivedAt !== null || shell.settledAt !== null) return [];
         const deploying = releases.some((r) => {
           const jobStatus: string = r.status;
@@ -675,7 +684,7 @@ export function CueBrainView(props: CueBrainViewProps) {
           },
         ];
       }),
-    [allDeployStatuses, props.environmentId, releases, shellByKey],
+    [allDeployStatuses, props.environmentId, releases, shellByKey, workingThreadKeys],
   );
 
   const deployQueueSummary = useMemo(

@@ -595,6 +595,16 @@ it.effect("counts undeployed commits accurately since lastDeployedSha in a real 
     expect(afterCommits.lastDeployedSha).toBe(initial.headSha);
     expect(afterCommits.undeployedCommits).toBe(2);
     expect(afterCommits.headSha).not.toBe(initial.headSha);
+
+    // Dirty tracked files suppress "commits ready" until committed so Deploy doesn't immediately fail.
+    NodeFS.writeFileSync(NodePath.join(repoDir, "b.txt"), "two-dirty\n");
+    const whileDirty = yield* releases.getDeployStatus({ threadId });
+    expect(whileDirty.undeployedCommits).toBe(0);
+
+    NodeChildProcess.execFileSync("git", ["add", "b.txt"], { cwd: repoDir });
+    NodeChildProcess.execFileSync("git", ["commit", "-m", "commit 3"], { cwd: repoDir });
+    const afterCleanCommit = yield* releases.getDeployStatus({ threadId });
+    expect(afterCleanCommit.undeployedCommits).toBe(3);
   }).pipe(
     Effect.ensuring(
       Effect.sync(() => {
