@@ -529,7 +529,3 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
     forbids: ["runs-on: blacksmith-"],
   },
 ];
-
-/** SHA-256 of V1's Cue PostHog project key, so a merge cannot swap it silently. */
-export const CUE_POSTHOG_PROJECT_KEY_SHA256 =
-  "ce0556183b3576c308c7bbfb98609c2490a01cdd7ec27053bf2771ac6330a4ae";

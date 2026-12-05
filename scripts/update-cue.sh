@@ -74,9 +74,11 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
   if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     RELEASE_TAG="core-v$VERSION"
     RELEASE_FLAGS=()
+    TELEMETRY_CHANNEL="stable"
   else
     RELEASE_TAG="v$VERSION"
     RELEASE_FLAGS=(--prerelease)
+    TELEMETRY_CHANNEL="preview"
   fi
   echo "==> Building Cue release v$VERSION (tag: $RELEASE_TAG)..."
   rm -rf release
@@ -112,6 +114,7 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
   fi
 
   T3CODE_DESKTOP_UPDATE_REPOSITORY="$UPDATE_REPO" \
+    T3CODE_TELEMETRY_CHANNEL="$TELEMETRY_CHANNEL" \
     node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --output-dir release --build-version "$VERSION" "${RELEASE_BUILD_FLAGS[@]}" --verbose
   if [[ -d release/mac-arm64/Cue.app ]]; then
     rm -rf /Applications/Cue.app

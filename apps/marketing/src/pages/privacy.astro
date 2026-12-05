@@ -14,8 +14,13 @@ import Layout from "../layouts/Layout.astro";
       Cue stores your projects, chats and settings on your computer. When an agent works, it sends
       what it needs to the AI provider you picked, under that provider's terms.
     </p>
-    <h2>No usage tracking</h2>
-    <p>Cue doesn't send usage analytics.</p>
+    <h2>Minimal anonymous install ping</h2>
+    <p>
+      Packaged Cue builds send a minimal daily ping containing only a random hashed install ID,
+      app version, OS, and architecture so we can count active installs. We do not track what you do
+      in the app, store your IP address, or collect prompts, projects, or usage behavior. You can
+      turn this off at any time in Settings or with <code>CUE_TELEMETRY_ENABLED=false</code>.
+    </p>
     <h2>Cue Connect</h2>
     <p>
       Cue Connect lets your phone reach your computer. Signing in stores your email and account ID.

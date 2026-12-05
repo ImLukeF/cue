@@ -1,0 +1,15 @@
+{
+  "name": "cue-stats",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "stats.cue.heyparley.app", "custom_domain": true }],
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cue-stats",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
+}
