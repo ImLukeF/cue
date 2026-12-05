@@ -8,7 +8,7 @@
     {
       "binding": "DB",
       "database_name": "cue-stats",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "426792e6-0288-4fd1-8c12-84b33a982697",
       "migrations_dir": "migrations",
     },
   ],
