@@ -1,6 +1,7 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
+import { SidebarPointerSensor } from "../Sidebar.pointer";
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
 
 export const THREAD_CONTEXT_DROP_EVENT = "t3-thread-context-drop";
@@ -103,4 +104,56 @@ export function dropThreadContext(
 
 export function threadContextDropTargetProps() {
   return { [DROP_TARGET_ATTRIBUTE]: "true" } as const;
+}
+
+function isVisibleDropTarget(element: HTMLElement): boolean {
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+export function insertThreadContextInActiveComposer(
+  threads: ReadonlyArray<ThreadContextDropRef>,
+): boolean {
+  if (threads.length === 0) return false;
+  const activeElement = document.activeElement;
+  const activeTarget =
+    activeElement instanceof HTMLElement
+      ? activeElement.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`)
+      : null;
+  const target =
+    (activeTarget && isVisibleDropTarget(activeTarget) ? activeTarget : null) ??
+    Array.from(document.querySelectorAll<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`)).find(
+      isVisibleDropTarget,
+    ) ??
+    null;
+  if (!target) return false;
+  target.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));
+  return true;
+}
+
+export function startThreadContextPointerDrag(
+  event: PointerEvent,
+  thread: ScopedThreadRef,
+  title: string,
+  options?: { readonly onStart?: () => void },
+) {
+  if (!event.isPrimary || event.button !== 0 || event.pointerType === "touch") return;
+  return new SidebarPointerSensor({
+    event,
+    active: `${thread.environmentId}:${thread.threadId}`,
+    options: {
+      distance: 6,
+      onAttach: () => {},
+      onFinish: endThreadContextDrag,
+      onDrop: (point) => dropThreadContext(point, [{ ...thread, title }]),
+    },
+    onStart: () => {
+      options?.onStart?.();
+    },
+    onMove: (point) => moveThreadContextDrag(point, { title, count: 1 }),
+    onPending: () => {},
+    onAbort: () => {},
+    onCancel: () => {},
+    onEnd: () => {},
+  });
 }

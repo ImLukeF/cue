@@ -12,6 +12,7 @@ import { useGT, useMessages } from "gt-react";
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
+  AtSignIcon,
   CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -44,6 +45,10 @@ import {
   TooltipTrigger,
 } from "../../../../apps/web/src/components/ui/tooltip.tsx";
 import { cn } from "../../../../apps/web/src/lib/utils.ts";
+import {
+  insertThreadContextInActiveComposer,
+  startThreadContextPointerDrag,
+} from "../../../../apps/web/src/components/chat/threadContextDrag.ts";
 import { useComposerDraftStore } from "../../../../apps/web/src/composerDraftStore.ts";
 import {
   readAllThreadDeployStatuses,
@@ -1128,6 +1133,16 @@ export function CueBrainView(props: CueBrainViewProps) {
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
+                            onPointerDown={(event) =>
+                              startThreadContextPointerDrag(
+                                event.nativeEvent,
+                                {
+                                  environmentId: card.shell.environmentId,
+                                  threadId: card.shell.id,
+                                },
+                                card.shell.title,
+                              )
+                            }
                             onClick={() => openThread(card.shell.environmentId, card.shell.id)}
                             className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                           >
@@ -1206,6 +1221,16 @@ export function CueBrainView(props: CueBrainViewProps) {
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
+                            onPointerDown={(event) =>
+                              startThreadContextPointerDrag(
+                                event.nativeEvent,
+                                {
+                                  environmentId: card.shell.environmentId,
+                                  threadId: card.shell.id,
+                                },
+                                card.shell.title,
+                              )
+                            }
                             onClick={() => openThread(card.shell.environmentId, card.shell.id)}
                             className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                           >
@@ -1247,6 +1272,16 @@ export function CueBrainView(props: CueBrainViewProps) {
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
+                            onPointerDown={(event) =>
+                              startThreadContextPointerDrag(
+                                event.nativeEvent,
+                                {
+                                  environmentId: card.shell.environmentId,
+                                  threadId: card.shell.id,
+                                },
+                                card.shell.title,
+                              )
+                            }
                             onClick={() => openThread(card.shell.environmentId, card.shell.id)}
                             className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                           >
@@ -1303,6 +1338,18 @@ export function CueBrainView(props: CueBrainViewProps) {
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
+                          onPointerDown={(event) => {
+                            if (card.task.threadId) {
+                              startThreadContextPointerDrag(
+                                event.nativeEvent,
+                                {
+                                  environmentId: props.environmentId,
+                                  threadId: card.task.threadId,
+                                },
+                                card.task.title,
+                              );
+                            }
+                          }}
                           onClick={() => {
                             if (card.task.threadId)
                               openThread(props.environmentId, card.task.threadId);
@@ -1416,6 +1463,15 @@ export function CueBrainView(props: CueBrainViewProps) {
                     <button
                       key={`run-sched:${task.id}`}
                       type="button"
+                      onPointerDown={(event) => {
+                        if (task.threadId) {
+                          startThreadContextPointerDrag(
+                            event.nativeEvent,
+                            { environmentId: props.environmentId, threadId: task.threadId },
+                            task.title,
+                          );
+                        }
+                      }}
                       onClick={() => {
                         if (task.threadId) openThread(props.environmentId, task.threadId);
                       }}
@@ -1468,62 +1524,98 @@ export function CueBrainView(props: CueBrainViewProps) {
                     <div
                       key={threadKey}
                       className={cn(
-                        "flex flex-col rounded-lg border border-border bg-card px-2.5 py-1.5 transition-colors",
+                        "group flex flex-col rounded-lg border border-border bg-card px-2.5 py-1.5 transition-colors",
                         isCurrent ? "ring-1 ring-border" : "hover:bg-accent/35",
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => openThread(shell.environmentId, shell.id)}
-                        className="flex w-full flex-col gap-0.5 text-left"
-                      >
-                        <div className="flex min-w-0 items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
-                            <span
-                              className={cn(
-                                "size-1.5 shrink-0 rounded-full",
-                                dotClassForTone(state.tone),
-                              )}
+                      <div className="flex min-w-0 items-start justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onPointerDown={(event) =>
+                            startThreadContextPointerDrag(
+                              event.nativeEvent,
+                              { environmentId: shell.environmentId, threadId: shell.id },
+                              shell.title,
+                            )
+                          }
+                          onClick={() => openThread(shell.environmentId, shell.id)}
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                        >
+                          <div className="flex min-w-0 items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  dotClassForTone(state.tone),
+                                )}
+                              />
+                              <span className="truncate text-[13px] leading-snug font-medium text-foreground">
+                                {shell.title}
+                              </span>
+                            </div>
+                            <ElapsedLabel
+                              startedAt={
+                                state.startedAt ??
+                                shell.runtime?.activityStartedAt ??
+                                shell.latestRun?.startedAt
+                              }
                             />
-                            <span className="truncate text-[13px] leading-snug font-medium text-foreground">
-                              {shell.title}
-                            </span>
                           </div>
-                          <ElapsedLabel
-                            startedAt={
-                              state.startedAt ??
-                              shell.runtime?.activityStartedAt ??
-                              shell.latestRun?.startedAt
-                            }
-                          />
-                        </div>
-                        {projectTitle || subagentCountLabel || remoteTag || stepLabel ? (
-                          <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
-                            {projectTitle ? (
-                              <span className="max-w-[45%] shrink-0 truncate">{projectTitle}</span>
-                            ) : null}
-                            {projectTitle && subagentCountLabel ? (
-                              <span aria-hidden="true" className="shrink-0 opacity-50">
-                                ·
-                              </span>
-                            ) : null}
-                            {subagentCountLabel ? (
-                              <span className="shrink-0">{subagentCountLabel}</span>
-                            ) : null}
-                            {remoteTag}
-                            {(projectTitle || subagentCountLabel || remoteTag) && stepLabel ? (
-                              <span aria-hidden="true" className="shrink-0 opacity-50">
-                                ·
-                              </span>
-                            ) : null}
-                            {stepLabel ? (
-                              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-info-foreground/90">
-                                {stepLabel}
-                              </span>
-                            ) : null}
-                          </div>
+                          {projectTitle || subagentCountLabel || remoteTag || stepLabel ? (
+                            <div className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-muted-foreground">
+                              {projectTitle ? (
+                                <span className="max-w-[45%] shrink-0 truncate">
+                                  {projectTitle}
+                                </span>
+                              ) : null}
+                              {projectTitle && subagentCountLabel ? (
+                                <span aria-hidden="true" className="shrink-0 opacity-50">
+                                  ·
+                                </span>
+                              ) : null}
+                              {subagentCountLabel ? (
+                                <span className="shrink-0">{subagentCountLabel}</span>
+                              ) : null}
+                              {remoteTag}
+                              {(projectTitle || subagentCountLabel || remoteTag) && stepLabel ? (
+                                <span aria-hidden="true" className="shrink-0 opacity-50">
+                                  ·
+                                </span>
+                              ) : null}
+                              {stepLabel ? (
+                                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-info-foreground/90">
+                                  {stepLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </button>
+                        {!isCurrent ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    insertThreadContextInActiveComposer([
+                                      {
+                                        environmentId: shell.environmentId,
+                                        threadId: shell.id,
+                                        title: shell.title,
+                                      },
+                                    ]);
+                                  }}
+                                  aria-label={gt("Mention {title} in chat", { title: shell.title })}
+                                  className="mt-0.5 shrink-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
+                                />
+                              }
+                            >
+                              <AtSignIcon className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">{gt("Mention in chat")}</TooltipPopup>
+                          </Tooltip>
                         ) : null}
-                      </button>
+                      </div>
 
                       {activeChildren.length > 0 ? (
                         <div className="mt-1.5 flex flex-col gap-1 border-t border-border/50 pt-1.5 pl-3.5">
@@ -1531,6 +1623,15 @@ export function CueBrainView(props: CueBrainViewProps) {
                             <button
                               key={`inline-sub:${child.key}`}
                               type="button"
+                              onPointerDown={(event) => {
+                                if (child.id) {
+                                  startThreadContextPointerDrag(
+                                    event.nativeEvent,
+                                    { environmentId: child.environmentId, threadId: child.id },
+                                    child.title,
+                                  );
+                                }
+                              }}
                               onClick={() => openThread(child.environmentId, child.id ?? shell.id)}
                               className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-accent/55"
                             >
@@ -1573,6 +1674,13 @@ export function CueBrainView(props: CueBrainViewProps) {
                         <button
                           key={`sub:${shell.environmentId}:${shell.id}`}
                           type="button"
+                          onPointerDown={(event) =>
+                            startThreadContextPointerDrag(
+                              event.nativeEvent,
+                              { environmentId: shell.environmentId, threadId: shell.id },
+                              displayTitle,
+                            )
+                          }
                           onClick={() => openThread(shell.environmentId, shell.id)}
                           className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
                         >
@@ -1674,6 +1782,13 @@ export function CueBrainView(props: CueBrainViewProps) {
                     >
                       <button
                         type="button"
+                        onPointerDown={(event) =>
+                          startThreadContextPointerDrag(
+                            event.nativeEvent,
+                            { environmentId: shell.environmentId, threadId: shell.id },
+                            shell.title,
+                          )
+                        }
                         onClick={() => openThread(shell.environmentId, shell.id)}
                         className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                       >
@@ -1696,6 +1811,31 @@ export function CueBrainView(props: CueBrainViewProps) {
                         ) : null}
                       </button>
                       <div className="flex shrink-0 items-center gap-0.5">
+                        {!isCurrent ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    insertThreadContextInActiveComposer([
+                                      {
+                                        environmentId: shell.environmentId,
+                                        threadId: shell.id,
+                                        title: shell.title,
+                                      },
+                                    ]);
+                                  }}
+                                  aria-label={gt("Mention {title} in chat", { title: shell.title })}
+                                  className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
+                                />
+                              }
+                            >
+                              <AtSignIcon className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">{gt("Mention in chat")}</TooltipPopup>
+                          </Tooltip>
+                        ) : null}
                         {canShip ? (
                           <Tooltip>
                             <TooltipTrigger
