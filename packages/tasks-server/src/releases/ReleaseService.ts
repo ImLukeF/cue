@@ -1800,16 +1800,18 @@ export const ReleaseServiceLive = Layer.effect(
         projectTitle,
       });
 
-      const [branchResult, shaResult] = cwd
+      const [branchResult, shaResult, dirtyFiles] = cwd
         ? yield* Effect.promise(() =>
             Promise.all([
               runCommand("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd, 5_000),
               runCommand("git", ["rev-parse", "HEAD"], cwd, 5_000),
+              listDirtyTrackedFiles(cwd),
             ]),
           )
         : [
             { ok: false, stdout: "", stderr: "", code: 1 },
             { ok: false, stdout: "", stderr: "", code: 1 },
+            [] as ReadonlyArray<string>,
           ];
       const branch =
         branchResult.ok && branchResult.stdout ? branchResult.stdout : (shell.branch ?? "HEAD");
@@ -1824,7 +1826,8 @@ export const ReleaseServiceLive = Layer.effect(
       let lastDeployedSha = record?.lastDeployedSha ?? null;
       let undeployedCommits = 0;
 
-      if (hasDeployScript && headSha && cwd) {
+      // A dirty worktree cannot start a deploy yet, so do not advertise commits as ready to deploy.
+      if (hasDeployScript && headSha && cwd && dirtyFiles.length === 0) {
         if (record?.lastDeployedSha) {
           undeployedCommits =
             record.lastDeployedSha === headSha
