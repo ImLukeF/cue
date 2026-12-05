@@ -453,6 +453,20 @@ const DEFAULT_DARK_OLED_OVERRIDES = {
   chrome: "#000000",
   toolbar: "#000000",
   terminalBackground: "#000000",
+  surface: "#111113",
+  surfaceRaised: "#141416",
+  surfaceOverlay: "#141416",
+  border: "#1f1f23",
+  sidebarRowActive: "#1c1c1e",
+  sidebarRowSelected: "#1c1c1e",
+  messageSurface: "#1c1c1e",
+  messageForeground: "#f5f5f7",
+  messageAction: "#ffffff",
+  messageActionForeground: "#000000",
+  messageActionHover: "#e5e5ea",
+  accent: "#ffffff",
+  accentForeground: "#000000",
+  focus: "#ffffff",
 } as const;
 
 export function getMobileThemeColors(

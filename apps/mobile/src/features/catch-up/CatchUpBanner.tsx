@@ -29,7 +29,7 @@ export function CatchUpBanner(props: {
   }
 
   return (
-    <View className="px-4 pb-2 pt-1">
+    <View className="px-4 pb-2 pt-0.5">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt(
@@ -37,31 +37,38 @@ export function CatchUpBanner(props: {
           { count: props.summary.total },
         )}
         onPress={props.onPress}
-        className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card-alt px-3.5 py-3 active:opacity-80"
+        className="flex-row items-center justify-between gap-2.5 rounded-2xl bg-card-alt px-3.5 py-2.5 active:opacity-80"
       >
-        <View className="min-w-0 flex-1 flex-row items-center gap-3">
-          <View className="size-9 items-center justify-center rounded-xl bg-primary">
-            <SystemText
-              className="text-sm font-bold text-primary-foreground"
-              style={{ fontVariant: ["tabular-nums"] }}
-            >
-              {props.summary.total}
-            </SystemText>
-          </View>
-          <View className="min-w-0 flex-1">
-            <Text className="font-t3-bold text-sm text-foreground">{gt("Catch Up")}</Text>
-            <Text className="font-sans text-xs text-foreground-muted" numberOfLines={1}>
-              {subtitleParts.join(" · ")}
+        <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+          <SymbolView
+            name="bolt.circle"
+            size={18}
+            weight="medium"
+            tintColorClassName="accent-foreground"
+            type="monochrome"
+          />
+          <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
+            <Text className="shrink-0 font-t3-medium text-sm text-foreground">
+              {gt("Catch Up")}
             </Text>
+            {subtitleParts.length > 0 ? (
+              <Text
+                className="min-w-0 flex-1 font-sans text-xs text-foreground-muted"
+                numberOfLines={1}
+              >
+                {subtitleParts.join(" · ")}
+              </Text>
+            ) : null}
           </View>
         </View>
-        <SymbolView
-          name="chevron.right"
-          size={14}
-          weight="semibold"
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-        />
+        <View className="min-w-[26px] items-center justify-center rounded-full bg-primary px-2 py-0.5">
+          <SystemText
+            className="text-xs font-semibold text-primary-foreground"
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {props.summary.total}
+          </SystemText>
+        </View>
       </Pressable>
     </View>
   );

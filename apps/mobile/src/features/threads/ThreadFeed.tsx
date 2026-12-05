@@ -1934,7 +1934,7 @@ function RunFoldButton({
         <Text
           key={rowSizing.textSizeKey}
           numberOfLines={1}
-          className="shrink font-t3-medium text-sm tabular-nums text-foreground-muted"
+          className="shrink font-sans text-xs tabular-nums text-foreground-muted"
         >
           {entry.label}
           {error ? ` · ${error}` : ""}
@@ -1942,7 +1942,7 @@ function RunFoldButton({
         <ThreadDisclosureChevron
           expanded={entry.expanded}
           collapsedDirection="right"
-          size={15}
+          size={13}
           tintColor={iconColor}
         />
       </Pressable>
@@ -2456,7 +2456,7 @@ function renderFeedEntry(
           ) : null}
           {hasBubble ? (
             <View
-              className="min-w-0 rounded-[20px]"
+              className="min-w-0 rounded-[14px]"
               style={{
                 backgroundColor: userBubbleColor,
                 maxWidth: props.duoColumns ? "85%" : props.userBubbleMaxWidth,

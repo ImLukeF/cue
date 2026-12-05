@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  BUILT_IN_THEME_IDS,
-  BUILT_IN_THEMES,
-  T3_CHAT_THEME,
-  T3_CODE_LIGHT_THEME_COLORS,
-  T3_CODE_DARK_THEME_COLORS,
-  MOBILE_THEME_IDS,
-  getThemeColorsForAppearance,
-} from "@t3tools/shared/themePalettes";
+import { BUILT_IN_THEME_IDS, T3_CHAT_THEME, MOBILE_THEME_IDS } from "@t3tools/shared/themePalettes";
 import {
   readDefaultMobileThemeVariables,
   readGeneratedMobileThemeVariables,
@@ -19,6 +11,7 @@ import {
   createMobileThemeVariables,
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
+  getMobileThemeColors,
   getMobileThemeVariables,
   resolveMobileThemeIds,
   themeColorWithAlpha,
@@ -69,21 +62,12 @@ describe("mobile themes", () => {
 
   it.each(MOBILE_THEME_IDS)("uses the web color roles for %s in both appearances", (themeId) => {
     for (const appearance of ["light", "dark"] as const) {
-      const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId);
-      const colors = theme
-        ? getThemeColorsForAppearance(theme, appearance)!
-        : appearance === "dark"
-          ? T3_CODE_DARK_THEME_COLORS
-          : T3_CODE_LIGHT_THEME_COLORS;
+      const colors = getMobileThemeColors(themeId, appearance);
       const variables =
         themeId === DEFAULT_MOBILE_THEME_ID
           ? readDefaultMobileThemeVariables(appearance)
           : getMobileThemeVariables(themeId, appearance);
-      expect(variables["--color-screen"]).toBe(
-        themeId === DEFAULT_MOBILE_THEME_ID && appearance === "dark"
-          ? "#000000"
-          : themeColorToNativeColor(colors.canvas),
-      );
+      expect(variables["--color-screen"]).toBe(themeColorToNativeColor(colors.canvas));
       expect(variables["--color-thread-canvas"]).toBe(variables["--color-screen"]);
       expect(variables["--color-drawer"]).toBe(themeColorToNativeColor(colors.sidebar));
       expect(variables["--color-thread-hover"]).toBe(
