@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { GrokIcon } from "./ui/GrokIcon.tsx";
 import { lazy, Suspense, useCallback, useSyncExternalStore } from "react";
 import {
+  BookOpenTextIcon,
   BotIcon,
   CalendarClockIcon,
   CpuIcon,
@@ -218,6 +219,14 @@ export const TASKS_WEB_FEATURE = defineExperimentalWebFeature({
       shortcut: "K",
       icon: CpuIcon,
       load: () => import("./ui/TasksPanel.tsx"),
+    },
+    {
+      id: "instructions",
+      label: msg("Instructions"),
+      description: msg("Universal and project CLAUDE.md, AGENTS.md, skills, and Cue rules."),
+      shortcut: "C",
+      icon: BookOpenTextIcon,
+      load: () => import("./instructions/InstructionsPanel.tsx"),
     },
     {
       id: "grok-bot",

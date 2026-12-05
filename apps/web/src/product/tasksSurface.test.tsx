@@ -404,8 +404,11 @@ describe("the Tasks surface in the right panel", () => {
     const onAddFeatureSurface = vi.fn();
     renderPanel([], onAddFeatureSurface);
 
-    expect(launcherKeys()).toBe("BTFDPLMKIYWAR");
+    expect(launcherKeys()).toBe("BTFDPLMKCIYWAR");
     expect(document.querySelector("[data-surface-launcher-keys]")?.textContent).toContain("Cue");
+    expect(document.querySelector("[data-surface-launcher-keys]")?.textContent).toContain(
+      "Instructions",
+    );
 
     pressKey(document.body, "k");
     expect(onAddFeatureSurface).toHaveBeenCalledExactlyOnceWith("tasks");
@@ -435,6 +438,7 @@ describe("the Tasks surface in the right panel", () => {
       "DeviceM",
       "Pull requestP",
       "Linked itemsL",
+      "InstructionsC",
       "CueK",
       "Side chatS",
       "Grok BotI",
@@ -579,6 +583,7 @@ describe("the Tasks surface in the right panel", () => {
       document.querySelector<HTMLElement>(`[aria-label="Show ${label} in the panel menu"]`)!;
     expect(paletteTitles()).toEqual([
       "Open Cue in the panel",
+      "Open Instructions in the panel",
       "Open Grok Bot in the panel",
       "Open My tasks in the panel",
       "Open Worker tasks in the panel",
@@ -590,6 +595,7 @@ describe("the Tasks surface in the right panel", () => {
     act(() => panelSwitch("My routines").click());
     expect(panelSwitch("Cue").getAttribute("aria-checked")).toBe("false");
     expect(paletteTitles()).toEqual([
+      "Open Instructions in the panel",
       "Open Grok Bot in the panel",
       "Open My tasks in the panel",
       "Open Worker tasks in the panel",

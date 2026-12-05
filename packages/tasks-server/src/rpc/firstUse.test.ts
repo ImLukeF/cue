@@ -26,6 +26,7 @@ import { TaskPromptSettingsStore } from "../persistence/TaskPromptSettingsStore.
 import { TaskRepositoryLive } from "../persistence/TaskRepositoryLive.ts";
 import { TaskScheduleService } from "../schedule/TaskScheduleService.ts";
 import { TASK_RPC_CONTRIBUTIONS } from "./contributions.ts";
+import { InstructionFilesService } from "../instructions/InstructionFilesService.ts";
 import { InstructionUpdatesService } from "../instructionUpdates/InstructionUpdatesService.ts";
 
 const project = ProjectId.make("project-1");
@@ -49,6 +50,7 @@ const layer = Layer.mergeAll(
     scheduleAgentChanged: () => Effect.void,
   } as never),
   Layer.succeed(TaskScheduleService, {} as never),
+  Layer.succeed(InstructionFilesService, {} as never),
   Layer.succeed(InstructionUpdatesService, {} as never),
   Layer.succeed(TaskPromptSettingsStore, {} as never),
   Layer.mock(AnalyticsService)({

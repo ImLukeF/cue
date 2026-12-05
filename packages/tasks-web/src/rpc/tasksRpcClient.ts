@@ -96,6 +96,9 @@ export interface TasksWebRpcClient {
     >;
     readonly checkMachineTools: RpcUnaryMethod<typeof TASKS_RPC_METHODS.checkMachineTools>;
     readonly updateMachineTools: RpcUnaryMethod<typeof TASKS_RPC_METHODS.updateMachineTools>;
+    readonly listInstructionFiles: RpcUnaryMethod<typeof TASKS_RPC_METHODS.listInstructionFiles>;
+    readonly readInstructionFile: RpcUnaryMethod<typeof TASKS_RPC_METHODS.readInstructionFile>;
+    readonly writeInstructionFile: RpcUnaryMethod<typeof TASKS_RPC_METHODS.writeInstructionFile>;
   };
   readonly agents: {
     readonly upsert: RpcUnaryMethod<typeof TASK_AGENTS_RPC_METHODS.upsert>;
@@ -371,6 +374,27 @@ export function createTasksWebRpcClient(
           "tasks.updateMachineTools",
           "canMutateTasks",
           TASKS_RPC_METHODS.updateMachineTools,
+          input,
+        ),
+      listInstructionFiles: (input) =>
+        request(
+          "tasks.listInstructionFiles",
+          "canReadTasks",
+          TASKS_RPC_METHODS.listInstructionFiles,
+          input,
+        ),
+      readInstructionFile: (input) =>
+        request(
+          "tasks.readInstructionFile",
+          "canReadTasks",
+          TASKS_RPC_METHODS.readInstructionFile,
+          input,
+        ),
+      writeInstructionFile: (input) =>
+        request(
+          "tasks.writeInstructionFile",
+          "canMutateTasks",
+          TASKS_RPC_METHODS.writeInstructionFile,
           input,
         ),
     },

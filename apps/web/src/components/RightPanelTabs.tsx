@@ -1346,11 +1346,16 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       }
     : null;
   const cueAction = shownFeatureSurfaces.find((action) => action.id === "tasks") ?? null;
+  const instructionsAction =
+    shownFeatureSurfaces.find((action) => action.id === "instructions") ?? null;
   const grokBotAction = shownFeatureSurfaces.find((action) => action.id === "grok-bot") ?? null;
   const planningActions = shownFeatureSurfaces.filter((action) => action.id.startsWith("tasks."));
   const otherFeatureActions = shownFeatureSurfaces.filter(
     (action) =>
-      action.id !== "tasks" && action.id !== "grok-bot" && !action.id.startsWith("tasks."),
+      action.id !== "tasks" &&
+      action.id !== "instructions" &&
+      action.id !== "grok-bot" &&
+      !action.id.startsWith("tasks."),
   );
   const addSurfaceShortcutActions = [
     ...workspaceCoreActions,
@@ -1471,11 +1476,16 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   };
 
   const addSurfaceMenuGroups = [
-    workspaceCoreActions.length > 0
+    workspaceCoreActions.length > 0 || instructionsAction
       ? {
           id: "workspace",
           label: gt("Workspace"),
-          content: workspaceCoreActions.map(renderCoreMenuAction),
+          content: (
+            <>
+              {workspaceCoreActions.map(renderCoreMenuAction)}
+              {instructionsAction ? renderFeatureMenuAction(instructionsAction) : null}
+            </>
+          ),
         }
       : null,
     cueAction || sideChatAction

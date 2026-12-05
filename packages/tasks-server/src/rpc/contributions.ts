@@ -19,6 +19,8 @@ import {
   type TaskAutomation,
 } from "@t3tools/tasks-contracts/v1";
 import {
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -44,6 +46,7 @@ import {
 import { BotService } from "../bots/BotService.ts";
 import { InboxProject } from "../inbox/InboxProject.ts";
 import { checkMachineTools, updateMachineTools } from "../machineTools/MachineTools.ts";
+import { InstructionFilesService } from "../instructions/InstructionFilesService.ts";
 import { InstructionUpdatesService } from "../instructionUpdates/InstructionUpdatesService.ts";
 import { TaskRepository } from "../persistence/TaskRepository.ts";
 import { TaskScheduleService } from "../schedule/TaskScheduleService.ts";
@@ -119,6 +122,9 @@ export const TASKS_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
     // Updating tools changes the machine, like updating a provider.
     [TASKS_RPC_METHODS.checkMachineTools]: read,
     [TASKS_RPC_METHODS.updateMachineTools]: AuthProvidersManageScope,
+    [TASKS_RPC_METHODS.listInstructionFiles]: AuthFilesystemReadScope,
+    [TASKS_RPC_METHODS.readInstructionFile]: AuthFilesystemReadScope,
+    [TASKS_RPC_METHODS.writeInstructionFile]: AuthFilesystemWriteScope,
   },
   handlers: () =>
     TasksRpcGroup.toLayer(
@@ -415,6 +421,12 @@ export const TASKS_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
           asTaskRpc(Effect.flatMap(InstructionUpdatesService, (updates) => updates.update(input))),
         [TASKS_RPC_METHODS.checkMachineTools]: () => checkMachineTools(),
         [TASKS_RPC_METHODS.updateMachineTools]: (input) => updateMachineTools(input.names),
+        [TASKS_RPC_METHODS.listInstructionFiles]: (input) =>
+          asTaskRpc(Effect.flatMap(InstructionFilesService, (service) => service.list(input))),
+        [TASKS_RPC_METHODS.readInstructionFile]: (input) =>
+          asTaskRpc(Effect.flatMap(InstructionFilesService, (service) => service.read(input))),
+        [TASKS_RPC_METHODS.writeInstructionFile]: (input) =>
+          asTaskRpc(Effect.flatMap(InstructionFilesService, (service) => service.write(input))),
       }),
     ),
 });

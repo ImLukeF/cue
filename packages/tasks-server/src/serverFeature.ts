@@ -13,6 +13,7 @@ import { TaskSourceWakeLive } from "./agents/TaskSourceWake.ts";
 import { TaskAutomationServiceLive } from "./automations/TaskAutomationService.ts";
 import { TaskToolContextResolverLive } from "./context/TaskToolContextResolver.ts";
 import { InboxProjectLive } from "./inbox/InboxProject.ts";
+import { InstructionFilesServiceLive } from "./instructions/InstructionFilesService.ts";
 import {
   InstructionUpdatesService,
   InstructionUpdatesServiceLive,
@@ -55,6 +56,7 @@ export const TaskServicesLive = TaskToolServiceLive.pipe(
       TaskScheduleServiceLive,
       ReleaseServiceLive,
       BotMentions.layer.pipe(Layer.provideMerge(Bots.layer)),
+      InstructionFilesServiceLive,
       InstructionUpdatesServiceLive,
     ),
   ),

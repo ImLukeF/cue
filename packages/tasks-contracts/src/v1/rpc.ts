@@ -23,6 +23,14 @@ import {
   TaskAutomationUpsertInput,
 } from "./automations.ts";
 import {
+  InstructionFileReadInput,
+  InstructionFileReadResult,
+  InstructionFilesListInput,
+  InstructionFilesListResult,
+  InstructionFileWriteInput,
+  InstructionFileWriteResult,
+} from "./instructionFiles.ts";
+import {
   InstructionUpdates,
   InstructionUpdatesGetInput,
   InstructionUpdatesUpdateInput,
@@ -96,13 +104,10 @@ import {
 } from "./machineTools.ts";
 
 /**
- * 14: markThreadsSeen; threadRunCounts leaves out finished runs already seen.
- * 15: statusCounts, lastRun on page, list settings and listSettingsChanged.
- * 16: workflowVersion on list settings.
- * 17: instruction updates (getInstructionUpdates, updateInstructionUpdates, instructionUpdatesChanged).
- * 18: machine tools (checkMachineTools, updateMachineTools).
+ * 17: instruction updates. 18: machine tools.
+ * 19: instruction files (listInstructionFiles, readInstructionFile, writeInstructionFile).
  */
-export const TASKS_RPC_CONTRACT_VERSION = 18 as const;
+export const TASKS_RPC_CONTRACT_VERSION = 19 as const;
 export const TASKS_RPC_NAMESPACE = "cue.tasks.v1" as const;
 export const TASKS_RPC_CAPABILITY_ID = "cue.tasks.rpc.v1" as const;
 export const TASKS_RPC_CAPABILITY = {
@@ -169,6 +174,9 @@ export const TASKS_RPC_METHODS = {
   updateInstructionUpdates: `${TASKS_RPC_NAMESPACE}.updateInstructionUpdates`,
   checkMachineTools: `${TASKS_RPC_NAMESPACE}.checkMachineTools`,
   updateMachineTools: `${TASKS_RPC_NAMESPACE}.updateMachineTools`,
+  listInstructionFiles: `${TASKS_RPC_NAMESPACE}.listInstructionFiles`,
+  readInstructionFile: `${TASKS_RPC_NAMESPACE}.readInstructionFile`,
+  writeInstructionFile: `${TASKS_RPC_NAMESPACE}.writeInstructionFile`,
 } as const;
 
 export const TASK_AGENTS_RPC_METHODS = {
@@ -400,6 +408,22 @@ export const TasksUpdateMachineToolsRpc = Rpc.make(TASKS_RPC_METHODS.updateMachi
   error: TaskError,
 });
 
+export const TasksListInstructionFilesRpc = Rpc.make(TASKS_RPC_METHODS.listInstructionFiles, {
+  payload: InstructionFilesListInput,
+  success: InstructionFilesListResult,
+  error: TaskError,
+});
+export const TasksReadInstructionFileRpc = Rpc.make(TASKS_RPC_METHODS.readInstructionFile, {
+  payload: InstructionFileReadInput,
+  success: InstructionFileReadResult,
+  error: TaskError,
+});
+export const TasksWriteInstructionFileRpc = Rpc.make(TASKS_RPC_METHODS.writeInstructionFile, {
+  payload: InstructionFileWriteInput,
+  success: InstructionFileWriteResult,
+  error: TaskError,
+});
+
 export const TasksRpcGroup = RpcGroup.make(
   TasksRunCountsRpc,
   TasksThreadRunCountsRpc,
@@ -441,6 +465,9 @@ export const TasksRpcGroup = RpcGroup.make(
   TasksUpdateInstructionUpdatesRpc,
   TasksCheckMachineToolsRpc,
   TasksUpdateMachineToolsRpc,
+  TasksListInstructionFilesRpc,
+  TasksReadInstructionFileRpc,
+  TasksWriteInstructionFileRpc,
 );
 
 export const TaskAgentsUpsertRpc = Rpc.make(TASK_AGENTS_RPC_METHODS.upsert, {
