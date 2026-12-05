@@ -14647,11 +14647,11 @@
   "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
   "06fb51d0c728209b": "Ollama-Server-URL. Leer lassen für http://localhost:11434.",
   "2983ab417e4407dd": "Claude-Binärpfad",
-  "2a5acdc8be8451e7": "Ollama Cloud verbindet sich mit einem API-Schlüssel mit ollama.com. Lokales Ollama verbindet sich mit einem lokalen oder selbst gehosteten Ollama-Server.",
   "43f93e7ef890b9ed": "Ollama-Cloud-API-Schlüssel von ollama.com. Wird getrennt auf dem Host gespeichert.",
-  "46633c0e6cb2fbf0": "Ollama Cloud",
   "470bcdcc9f7a3dee": "Verbindung",
   "6deeff92ea390654": "API-Schlüssel einfügen",
-  "a974c162f1d0cff0": "Lokales Ollama",
-  "cbadbe47e2d1cd78": "Pfad zur Claude-CLI-Binärdatei, die als isolierter Agent-Harness verwendet wird. Greift nie auf ~/.claude zu."
+  "cbadbe47e2d1cd78": "Pfad zur Claude-CLI-Binärdatei, die als isolierter Agent-Harness verwendet wird. Greift nie auf ~/.claude zu.",
+  "aaa4b74dc294aea7": "Ollama-App",
+  "76ea109a4c8f252e": "Ollama Cloud (API-Schlüssel)",
+  "48e5a19fdbcda2cf": "Die Ollama-App nutzt deine lokale Ollama-App (lokale Modelle und angemeldete Ollama-Cloud-Modelle ohne API-Schlüssel). Ollama Cloud (API-Schlüssel) verbindet sich direkt mit ollama.com."
 }

@@ -14656,11 +14656,11 @@
   "9e91e9a77b664e4e": "Could not start a review guide",
   "06fb51d0c728209b": "Ollama server URL. Leave empty to use http://localhost:11434.",
   "2983ab417e4407dd": "Claude binary path",
-  "2a5acdc8be8451e7": "Ollama Cloud connects to ollama.com with an API key. Local Ollama connects to a local or self-hosted Ollama server.",
   "43f93e7ef890b9ed": "Ollama Cloud API key from ollama.com. Stored separately on the host.",
-  "46633c0e6cb2fbf0": "Ollama Cloud",
   "470bcdcc9f7a3dee": "Connection",
   "6deeff92ea390654": "Paste API key",
-  "a974c162f1d0cff0": "Local Ollama",
-  "cbadbe47e2d1cd78": "Path to the Claude CLI binary used as an isolated agent harness. Never touches ~/.claude."
+  "cbadbe47e2d1cd78": "Path to the Claude CLI binary used as an isolated agent harness. Never touches ~/.claude.",
+  "aaa4b74dc294aea7": "Ollama app",
+  "76ea109a4c8f252e": "Ollama Cloud (API key)",
+  "48e5a19fdbcda2cf": "Ollama app uses your local Ollama app (local models and signed-in Ollama Cloud models, no API key needed). Ollama Cloud (API key) connects directly to ollama.com."
 }
