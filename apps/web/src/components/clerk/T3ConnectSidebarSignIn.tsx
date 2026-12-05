@@ -3,10 +3,10 @@ import { T, useMessages } from "gt-react";
 import { LogInIcon, RotateCwIcon } from "lucide-react";
 
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { openCueConnectSplash } from "../cloud/cueConnectSplashStore";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
 import { T3_CONNECT_ACCOUNT_PAGES } from "./T3ConnectAccountPages";
-import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
 
 export function T3ConnectSidebarSignIn() {
   if (!hasCloudPublicConfig()) return null;
@@ -53,7 +53,6 @@ function ConfiguredT3ConnectSidebarAvatar() {
 function ConfiguredT3ConnectSidebarSignIn() {
   const { isLoaded, isSignedIn } = useAuth();
   const loadFailed = useClerkLoadFailed();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
 
   if (loadFailed) {
     return (
@@ -74,7 +73,7 @@ function ConfiguredT3ConnectSidebarSignIn() {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <SidebarMenuButton onClick={openAuthPrompt}>
+        <SidebarMenuButton onClick={openCueConnectSplash}>
           <LogInIcon />
           <span>
             <T>Sign in to Cue Connect</T>

@@ -70,6 +70,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  GlobeIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -88,6 +89,8 @@ import {
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { openCueIntroSplash } from "./onboarding/cueIntroSplashStore";
+import { openCueConnectSplash } from "./cloud/cueConnectSplashStore";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -1870,6 +1873,29 @@ function OpenCommandPaletteDialog(props: {
       openCueIntroSplash();
     },
   });
+
+  if (hasCloudPublicConfig()) {
+    actionItems.push({
+      kind: "action",
+      value: "action:about-cue-connect",
+      searchTerms: [
+        "cue connect",
+        "connect",
+        "remote",
+        "tunnel",
+        "push",
+        "splash",
+        "overview",
+        "sign in",
+      ],
+      title: gt("About Cue Connect"),
+      description: gt("Remote access, push alerts, multi-machine sync, and offline webhooks"),
+      icon: <GlobeIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openCueConnectSplash();
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

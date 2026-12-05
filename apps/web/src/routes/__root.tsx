@@ -26,6 +26,7 @@ import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutAp
 import { DevReplayHost } from "../components/DevReplayHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { CueIntroSplashHost } from "../components/onboarding/CueIntroSplashDialog";
+import { CueConnectSplashHost } from "../components/cloud/CueConnectSplashDialog";
 import { BootSplash } from "../components/BootSplash";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { ConnectSignIn } from "../connectSignIn/ConnectSignIn";
@@ -232,6 +233,7 @@ function RootRouteBranch() {
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       <CueIntroSplashHost autoOpen={!isWelcome} />
+      <CueConnectSplashHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );

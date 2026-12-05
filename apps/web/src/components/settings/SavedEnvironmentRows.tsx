@@ -52,6 +52,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { openCueConnectSplash } from "../cloud/cueConnectSplashStore";
 import { useT3ConnectTurnOn } from "~/cloud/useT3ConnectTurnOn";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
@@ -631,9 +632,14 @@ function ConfiguredCloudLinkRow({
   // a fresh sign-in offers both linking and publishing.
   const signedOut = isSignedIn === false;
   const signInButton = (
-    <Button size="sm" variant="outline" onClick={openAuthPrompt}>
-      <T>Sign in</T>
-    </Button>
+    <div className="flex items-center gap-2">
+      <Button size="sm" variant="ghost" onClick={openCueConnectSplash}>
+        <T>Learn more</T>
+      </Button>
+      <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+        <T>Sign in</T>
+      </Button>
+    </div>
   );
   const refreshLinkState = useEffectEvent(cloudLinkState.refresh);
   // The server rechecks reachability when the tunnel's 30 s readiness poll changes.
