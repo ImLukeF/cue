@@ -164,7 +164,7 @@ describe("InstructionsPanel", () => {
     await expect.element(screen.getByText("~/.codex/AGENTS.md")).toBeVisible();
     await expect.element(screen.getByText("All chats")).toBeVisible();
 
-    const projectAgentsRow = screen.getByRole("button", { name: /^AGENTS\.md\s+2\.0 KB$/ });
+    const projectAgentsRow = screen.getByRole("button", { name: /^AGENTS\.md\s+2\.0 KB/ });
     await userEvent.click(projectAgentsRow);
 
     await userEvent.click(screen.getByRole("tab", { name: "Raw" }));
