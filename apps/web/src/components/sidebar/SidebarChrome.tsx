@@ -21,7 +21,6 @@ import {
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
-import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { productSurface } from "../../product/productFlags";
 import { T3Wordmark } from "../T3Wordmark";
 import {
@@ -40,9 +39,6 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { readIssueListPreferences } from "../issue/issueListPreferences";
-import { IssueGlyph } from "../issue/issuePresentation";
 import { useShownPathname } from "../../hooks/useShownPathname";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarFooterNotices } from "./SidebarFooterNotices.cue";
@@ -50,7 +46,6 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { APP_BASE_NAME } from "~/branding";
 import { observeResize } from "~/lib/observeResize";
 import { ProductSidebarFooterNavigation } from "~/product/ProductSlots";
@@ -261,24 +256,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   // this sidebar, rather than a path whose page is still loading.
   const locationPathname = useLocation({ select: (location) => location.pathname });
   const isOnUtilityPage = isSidebarUtilityPage(useShownPathname() ?? locationPathname);
-  const pullRequestsSupported = usePullRequestsSupported();
-  const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
     }
-  };
-  const handlePullRequestsClick = () => {
-    closeMobileSidebar();
-    void navigate({
-      to: "/pull-requests",
-      search: readPullRequestListPreferences(),
-    });
-  };
-  const handleIssuesClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/issues", search: readIssueListPreferences() });
   };
   const handleScheduledTasksClick = () => {
     closeMobileSidebar();
@@ -327,22 +309,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             track="sidebar.scheduled_tasks"
             onClick={handleScheduledTasksClick}
           />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              track="sidebar.pull_requests"
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              track="sidebar.issues"
-              onClick={handleIssuesClick}
-            />
-          ) : null}
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
@@ -363,16 +329,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   return (
     <SidebarFooter ref={observeSidebarFooterHeight}>
-      {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
-      <div className="-mb-1 flex flex-col gap-2 empty:hidden">
-        <SidebarHostPressureWarning />
-        <SidebarProviderUpdatePill />
-        {productSurface("sidebarNotifications") === "cue" ? (
-          <SidebarFooterNotices />
-        ) : (
-          <SidebarUpdateArchitectureWarning />
-        )}
-      </div>
+      <SidebarHostPressureWarning />
+      <SidebarProviderUpdatePill />
+      {productSurface("sidebarNotifications") === "cue" ? (
+        <SidebarFooterNotices />
+      ) : (
+        <SidebarUpdateArchitectureWarning />
+      )}
       <SidebarUtilityMenu />
     </SidebarFooter>
   );
