@@ -30,7 +30,7 @@ export function KeybindingsConfigWarning({
 
   return (
     <>
-      {message}
+      <div className="max-h-40 overflow-y-auto break-words">{message}</div>
       <span className="mt-2 flex justify-end">
         <Button
           size="xs"

@@ -514,4 +514,30 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.equal(persistedRaw, "{ not-json");
     }).pipe(Effect.provide(layerKeybindings())),
   );
+
+  it.effect("prunes retired Cue V1 keybindings on startup without raising config issues", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          { key: "mod+alt+j", command: "thread.nextNeedsYou", when: "!terminalFocus" },
+          { key: "mod+j", command: "terminal.toggle" },
+        ]),
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const state = yield* keybindings.loadConfigState;
+      assert.deepEqual(state.issues, []);
+
+      const persisted = JSON.parse(yield* fs.readFileString(keybindingsConfigPath)) as Array<{
+        command: string;
+      }>;
+      assert.isFalse(persisted.some((entry) => entry.command === "thread.nextNeedsYou"));
+      assert.isTrue(persisted.some((entry) => entry.command === "terminal.toggle"));
+      assert.isTrue(persisted.some((entry) => entry.command === "composer.sendAndNextThread"));
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
 });
