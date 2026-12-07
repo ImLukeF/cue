@@ -40,7 +40,7 @@
   }
 }
 
-/* Cue semantic tokens (Warm Cream & Forest light, Anti-halation Soft Slate dark).
+/* Cue semantic tokens (Warm Linen & Botanical Jade light, Anti-Halation Charcoal & Sage Jade dark).
  * Palette roles alias packages/shared/src/cueTheme.ts so the theme editor stays
  * the one place to change them; the rest are set per mode below. */
 html[data-theme-id="cue"] {
@@ -48,7 +48,7 @@ html[data-theme-id="cue"] {
   --bg-sidebar: var(--app-theme-sidebar);
   --bg-elevated: var(--app-theme-surface);
   --bg-hover: var(--app-theme-accent-surface);
-  --bg-selected: var(--app-theme-code-background);
+  --bg-inline-code: color-mix(in srgb, var(--app-theme-text) 8%, transparent);
   --sidebar-bg: var(--app-theme-sidebar);
   --sidebar-hover: var(--app-theme-sidebar-row-hover);
   --sidebar-selected: var(--app-theme-sidebar-row-selected);
@@ -69,13 +69,13 @@ html[data-theme-id="cue"] {
 }
 
 html[data-theme-id="cue"]:not(.dark) {
-  --bg-right-panel: #f4f4f6;
-  --status-active: #2563eb;
-  --status-done: #15803d;
-  --link: #18181b;
-  --alert-border: #fca5a5;
-  --scrollbar-thumb: #d4d4d8;
-  --scrollbar-thumb-hover: #a1a1aa;
+  --bg-right-panel: #e1dcd2;
+  --status-active: #2a5984;
+  --status-done: #326134;
+  --link: #29557f;
+  --alert-border: #d6afa4;
+  --scrollbar-thumb: #c5beb2;
+  --scrollbar-thumb-hover: #a19a8e;
 
   /* Tailwind's white and black stay aligned to Cue's neutral paper and ink. */
   --color-white: var(--bg-elevated);
@@ -83,22 +83,22 @@ html[data-theme-id="cue"]:not(.dark) {
 }
 
 html[data-theme-id="cue"].dark {
-  --bg-right-panel: #0e0f12;
-  --status-active: #60a5fa;
-  --status-done: #4ade80;
-  --link: #e8eaed;
-  --alert-border: #5c2629;
-  --scrollbar-thumb: #2e3036;
-  --scrollbar-thumb-hover: #484b54;
+  --bg-right-panel: #1c1c1f;
+  --status-active: #85aedb;
+  --status-done: #93c08c;
+  --link: #95b9e2;
+  --alert-border: #5d3d38;
+  --scrollbar-thumb: #43454c;
+  --scrollbar-thumb-hover: #5c5f68;
 
   /* In dark, white is soft anti-halation off-white ink. */
-  --color-white: #e8eaed;
+  --color-white: #d8dadf;
   --color-black: var(--bg-sidebar);
 }
 
 /* Status colours: the Tailwind greens and blues that badges, dots and labels
  * use become the theme's done and active tones, so no stock hue shows. */
-html[data-theme-id="cue"] {
+html:root[data-theme-id="cue"] {
   --appearance-contrast-target: var(--text-primary);
   --info: var(--status-active);
   --info-foreground: var(--link);
@@ -124,7 +124,7 @@ html[data-theme-id="cue"] [data-slot="alert"][data-variant="error"] {
 
 /* Inline code and filename pills sit on the subtle highlight. */
 html[data-theme-id="cue"] .chat-markdown :not(pre) > code {
-  background: var(--bg-selected);
+  background: var(--bg-inline-code);
 }
 
 /* Side panels sit one step below the canvas, so panes separate by tone. */
@@ -152,10 +152,22 @@ html[data-theme-id="cue"] {
   }
 }
 
-/* Keep reading line-height relaxed without altering global font sizes across themes. */
+/* Keep reading copy at 15px / 1.6 without changing compact chrome or other themes. */
 html[data-theme-id="cue"] {
+  --font-size-prompt-default: 0.9375rem;
+
   & .chat-markdown.text-sm {
     line-height: 1.6;
+  }
+  & [data-timeline-row-id] .chat-markdown.text-sm {
+    font-size: 0.9375rem;
+
+    & h3 {
+      font-size: 1.0625rem;
+    }
+    & :is(h4, h5, h6) {
+      font-size: 0.9375rem;
+    }
   }
   & .chat-markdown :not(pre) > code {
     font-size: 0.9em;
@@ -183,9 +195,9 @@ html[data-theme-id="cue"] {
   --sidebar-icon-color: var(--sidebar-text-muted);
 
   @variant dark {
-    --sidebar-foreground: rgb(232 234 237 / 94%);
-    --sidebar-muted-foreground: rgb(232 234 237 / 68%);
-    --sidebar-icon-color: rgb(232 234 237 / 62%);
+    --sidebar-foreground: rgb(216 218 223 / 96%);
+    --sidebar-muted-foreground: rgb(216 218 223 / 78%);
+    --sidebar-icon-color: rgb(216 218 223 / 70%);
   }
 }
 
@@ -194,8 +206,8 @@ html[data-theme-id="cue"] {
  * `sidebarVibrancy/sidebarVibrancy.ts` marks the document there. Only with Cue,
  * and only while the sidebar is mounted, html and body drop their opaque chrome
  * (set inline by the boot script and theme, hence `!important`): light keeps
- * its opaque stone sidebar, while dark tints the native material with
- * `--background` scaled by `--glass-opacity` (17% at 40%, 34% at default 80%,
+ * its opaque linen sidebar, while dark tints the native material with
+ * `--sidebar-bg` scaled by `--glass-opacity` (17% at 40%, 34% at default 80%,
  * solid 100% at 100%). Another theme drops the whole block so the page paints
  * opaque again at once, and coming back restores it. */
 html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]:has([data-app-sidebar]),
@@ -212,12 +224,12 @@ html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"] [data-app-sidebar]
   border-color: var(--sidebar-divider);
 
   @variant dark {
-    --sidebar-border: rgb(214 216 222 / 8%);
-    --sidebar-row-hover: rgb(214 216 222 / 7%);
-    --sidebar-row-active: var(--sidebar-row-hover);
-    --sidebar-row-selected: var(--sidebar-row-hover);
-    --sidebar-control-surface: var(--sidebar-row-hover);
-    border-color: rgb(214 216 222 / 4%);
+    --sidebar-border: rgb(216 218 223 / 10%);
+    --sidebar-row-hover: rgb(216 218 223 / 6%);
+    --sidebar-row-active: rgb(116 184 161 / 18%);
+    --sidebar-row-selected: rgb(116 184 161 / 18%);
+    --sidebar-control-surface: rgb(216 218 223 / 6%);
+    border-color: rgb(216 218 223 / 8%);
   }
 }
 
@@ -227,13 +239,13 @@ html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"] [data-app-sidebar]
 html.electron[data-cue-sidebar-vibrancy][data-theme-id="cue"]
   [data-app-sidebar]
   [data-slot="sidebar-inner"] {
-  /* Light keeps the opaque stone sidebar. */
+  /* Light keeps the opaque linen sidebar. */
   background-color: var(--sidebar-bg);
 
   @variant dark {
     background-color: color-mix(
       in srgb,
-      var(--background)
+      var(--sidebar-bg)
         clamp(
           0%,
           max(
@@ -311,4 +323,9 @@ html[data-theme-id="cue"]
  * Components that carry the attribute register with observeVisibleAnimation. */
 [data-visible-animation] {
   animation-play-state: var(--visible-animation-state, paused);
+}
+
+html[data-theme-id="cue"].dark
+  :is(.bg-destructive, .bg-destructive\/90, .bg-info, .bg-success).text-white {
+  color: var(--bg-sidebar);
 }

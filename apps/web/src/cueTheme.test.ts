@@ -133,38 +133,38 @@ describe("Cue theme", () => {
     expect(themeAllowsSidebarArtwork(CUE_THEME.id)).toBe(false);
   });
 
-  it("keeps the neutral monochrome Alabaster & Obsidian surfaces in light and dark", () => {
+  it("keeps the Warm Linen & Botanical Jade light and Anti-Halation Charcoal & Sage Jade dark surfaces", () => {
     const light = CUE_THEME.colors;
     const dark = CUE_THEME.variants!.dark!;
     const expectations = [
       [
         light,
         {
-          canvas: "#fbfbfc",
-          sidebar: "#f4f4f6",
-          surface: "#fefefe",
-          sidebarRowHover: "#ebebef",
-          sidebarRowSelected: "#e4e4e9",
-          codeBackground: "#f0f0f3",
-          border: "#e4e4e7",
-          text: "#0f1012",
-          messageAction: "#18181b",
-          messageSurface: "#f1f1f4",
+          canvas: "#ede9e1",
+          sidebar: "#e1dcd2",
+          surface: "#f8f5ef",
+          sidebarRowHover: "#d8d3c8",
+          sidebarRowSelected: "#c5d0c7",
+          codeBackground: "#f5f2ec",
+          border: "#d0cabf",
+          text: "#232a26",
+          messageAction: "#17604c",
+          messageSurface: "#d9e0d8",
         },
       ],
       [
         dark,
         {
-          canvas: "#111214",
-          sidebar: "#0c0d0f",
-          surface: "#18191c",
-          sidebarBorder: "#23252a",
-          sidebarRowHover: "#1b1d21",
-          sidebarRowSelected: "#24262c",
-          codeBackground: "#1a1c20",
-          text: "#e8eaed",
-          messageAction: "#f0f1f4",
-          sidebarMutedForeground: "#989ca5",
+          canvas: "#212224",
+          sidebar: "#1c1c1f",
+          surface: "#2a2b2e",
+          sidebarBorder: "#303136",
+          sidebarRowHover: "#27282b",
+          sidebarRowSelected: "#2f3a37",
+          codeBackground: "#1c1c1f",
+          text: "#d8dadf",
+          messageAction: "#74b8a1",
+          sidebarMutedForeground: "#a3a7af",
         },
       ],
     ] as const;

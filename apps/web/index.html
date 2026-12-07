@@ -57,16 +57,16 @@
         const BUILT_IN_THEME_PALETTES = {
           cue: {
             light: {
-              background: "oklch(0.919239 0.014083 88.688)",
-              foreground: "oklch(0.253876 0.015854 160.714)",
-              accent: "oklch(0.41873 0.059948 162.613)",
-              chrome: "oklch(0.919239 0.014083 88.688)",
+              background: "oklch(0.934927 0.011537 84.579)",
+              foreground: "oklch(0.276689 0.012284 160.471)",
+              accent: "oklch(0.439573 0.077555 170.288)",
+              chrome: "oklch(0.934927 0.011537 84.579)",
             },
             dark: {
-              background: "oklch(0.231 0.0045 255)",
-              foreground: "oklch(0.878 0.006 255)",
-              accent: "oklch(0.532 0.095 262)",
-              chrome: "oklch(0.231 0.0045 255)",
+              background: "oklch(0.251719 0.004038 264.495)",
+              foreground: "oklch(0.888273 0.007159 268.542)",
+              accent: "oklch(0.73051 0.077321 170.649)",
+              chrome: "oklch(0.251719 0.004038 264.495)",
             },
           },
           "t3-chat": {
@@ -254,9 +254,7 @@
             const cueV1Theme = window.localStorage.getItem("cue:theme");
             if (
               window.localStorage.getItem("t3code:theme") === null &&
-              (cueV1Theme === "light" ||
-                cueV1Theme === "dark" ||
-                cueV1Theme === "system")
+              (cueV1Theme === "light" || cueV1Theme === "dark" || cueV1Theme === "system")
             ) {
               window.localStorage.setItem("t3code:theme", DEFAULT_THEME_ID);
               window.localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, cueV1Theme);
