@@ -420,7 +420,7 @@ it("a question that opens while a stashed file is checked keeps a machine stash"
   const question = asking.items.at(-1);
   if (!request || !question) throw new Error("threadWithQuestion has no question");
   using _environment = installFakeEnvironment([thread]);
-  using _assetUrls = holdRpc(
+  using assetUrls = holdRpc(
     WS_METHODS.assetsCreateUrl,
     Effect.succeed({ relativeUrl: "/api/assets/fake", expiresAt: 4_102_444_800_000 }),
   );

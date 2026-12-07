@@ -1,4 +1,4 @@
-import { T, Var, msg, useGT, type Msg } from "gt-react";
+import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
