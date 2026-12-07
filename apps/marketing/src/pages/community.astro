@@ -1,0 +1,465 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { COMMUNITY_PANELS, COMMUNITY_THEMES } from "../data/community";
+---
+
+<Layout
+  title="Cue Community · Themes & Custom Panels"
+  description="Browse community-made Cue app themes and hot-reloading custom right-sidebar panels. Drop into Cue or ask an agent to build your own."
+>
+  <section class="hero">
+    <p class="eyebrow">Cue Community</p>
+    <h1>Themes &amp; Custom Panels</h1>
+    <p class="lede">
+      Make Cue yours. Drop any theme JSON into <strong>Settings → Appearance → Add theme</strong>,
+      or drop a panel into <code>~/.cue/panels/</code> and watch it hot-reload.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#themes">Browse themes</a>
+      <a class="btn" href="#panels">Custom panels</a>
+      <a
+        class="btn"
+        href="https://github.com/ImLukeF/cue/issues/new?title=Community+submission%3A+&labels=community"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Submit on GitHub
+      </a>
+    </div>
+  </section>
+
+  <section class="section" id="themes">
+    <div class="section-head">
+      <div>
+        <h2>App Themes</h2>
+        <p class="section-sub">
+          Compatible with Cue &amp; T3 Code JSON themes. You can also search thousands of Open VSX
+          themes directly inside Cue, or ask any Cue agent to design a custom theme live.
+        </p>
+      </div>
+      <span class="count-pill">{COMMUNITY_THEMES.length} themes</span>
+    </div>
+
+    <div class="grid">
+      {COMMUNITY_THEMES.map((theme) => {
+        const serialized = JSON.stringify(theme.json, null, 2);
+        return (
+          <article class="card">
+            <div
+              class="preview"
+              style={`background:${theme.preview.canvas};border-color:${theme.preview.border};color:${theme.preview.text};`}
+            >
+              <div
+                class="preview-sidebar"
+                style={`background:${theme.preview.sidebar};border-right:1px solid ${theme.preview.border};`}
+              >
+                <span class="bar" style={`background:${theme.preview.text};opacity:0.75;width:68%;`} />
+                <span class="bar" style={`background:${theme.preview.muted};opacity:0.45;width:82%;`} />
+                <span class="bar" style={`background:${theme.preview.muted};opacity:0.35;width:54%;`} />
+              </div>
+              <div class="preview-main">
+                <div
+                  class="preview-bubble"
+                  style={`background:${theme.preview.surface};border:1px solid ${theme.preview.border};`}
+                >
+                  <span class="bar" style={`background:${theme.preview.text};opacity:0.8;width:72%;`} />
+                  <span class="bar" style={`background:${theme.preview.muted};opacity:0.5;width:48%;`} />
+                </div>
+                <div class="preview-composer" style={`background:${theme.preview.surface};border:1px solid ${theme.preview.border};`}>
+                  <span class="bar" style={`background:${theme.preview.muted};opacity:0.4;width:56%;`} />
+                  <span class="dot" style={`background:${theme.preview.accent};`} />
+                </div>
+              </div>
+            </div>
+
+            <div class="card-body">
+              <div class="card-top">
+                <h3>{theme.name}</h3>
+                <span class="badge">{theme.appearance}</span>
+              </div>
+              <p class="card-desc">{theme.description}</p>
+              <div class="card-actions">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  data-download-name={`${theme.id}.json`}
+                  data-download-content={serialized}
+                >
+                  Download .json
+                </button>
+                <button type="button" class="btn btn-sm" data-copy-content={serialized}>
+                  Copy JSON
+                </button>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  </section>
+
+  <section class="section" id="panels">
+    <div class="section-head">
+      <div>
+        <h2>Custom Right-Sidebar Panels</h2>
+        <p class="section-sub">
+          Panels live in <code>~/.cue/panels/&lt;id&gt;/</code> with a <code>panel.json</code> and
+          <code>index.html</code>. Copy an agent recipe prompt straight into Cue to build or remix
+          one live.
+        </p>
+      </div>
+      <span class="count-pill">{COMMUNITY_PANELS.length} recipes</span>
+    </div>
+
+    <div class="grid">
+      {COMMUNITY_PANELS.map((panel) => (
+        <article class="card">
+          <div class="card-body">
+            <div class="card-top">
+              <h3>{panel.title}</h3>
+              <span class="badge mono">{panel.id}</span>
+            </div>
+            <p class="card-desc">{panel.description}</p>
+            <div class="recipe-box">
+              <p class="recipe-label">Agent recipe prompt</p>
+              <p class="recipe-text">{panel.recipePrompt}</p>
+            </div>
+            <div class="card-actions">
+              <button type="button" class="btn btn-sm btn-primary" data-copy-content={panel.recipePrompt}>
+                Copy recipe prompt
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-download-name={`${panel.id}.index.html`}
+                data-download-content={panel.html}
+              >
+                Download HTML
+              </button>
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <section class="section share-band">
+    <h2>Build &amp; share with the community</h2>
+    <p class="section-sub">
+      Tag your repository with <code>cue-theme</code> or <code>cue-panel</code> on GitHub, or open a
+      pull request adding your theme or panel to <code>apps/marketing/src/data/community.ts</code>.
+      Pressed a bad CSS tweak? Hit <code>Cmd+Option+Shift+Esc</code> inside Cue to instantly reset.
+    </p>
+    <div class="hero-actions">
+      <a
+        class="btn btn-primary"
+        href="https://github.com/ImLukeF/cue"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Open ImLukeF/cue on GitHub
+      </a>
+      <a class="btn" href="/download">Get Cue</a>
+    </div>
+  </section>
+</Layout>
+
+<script is:inline>
+  document.addEventListener("click", async (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLButtonElement)) return;
+    const copyContent = target.dataset.copyContent;
+    if (copyContent) {
+      try {
+        await navigator.clipboard.writeText(copyContent);
+        const prev = target.textContent;
+        target.textContent = "Copied!";
+        setTimeout(() => {
+          target.textContent = prev;
+        }, 1400);
+      } catch {}
+      return;
+    }
+    const downloadName = target.dataset.downloadName;
+    const downloadContent = target.dataset.downloadContent;
+    if (downloadName && downloadContent) {
+      const blob = new Blob([downloadContent], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = downloadName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+  });
+</script>
+
+<style>
+  .hero {
+    width: min(1040px, 100%);
+    margin: 0 auto;
+    padding: 132px 24px 56px;
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--fg-dim);
+  }
+
+  .hero h1 {
+    margin-top: 10px;
+    font-size: clamp(36px, 5vw, 56px);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1.04;
+  }
+
+  .lede {
+    max-width: 620px;
+    margin-top: 16px;
+    font-size: 18px;
+    line-height: 1.55;
+    color: var(--fg-muted);
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 24px;
+  }
+
+  .section {
+    width: min(1040px, 100%);
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .section h2 {
+    font-size: clamp(24px, 3vw, 32px);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+
+  .section-sub {
+    max-width: 640px;
+    margin-top: 6px;
+    color: var(--fg-muted);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  .count-pill {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--fg-dim);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    background: var(--bg-elev);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 18px;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    overflow: hidden;
+  }
+
+  .preview {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    height: 132px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .preview-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 12px;
+  }
+
+  .preview-main {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .preview-bubble {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 8px;
+  }
+
+  .preview-composer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 8px;
+  }
+
+  .bar {
+    display: block;
+    height: 6px;
+    border-radius: 999px;
+  }
+
+  .dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    flex: none;
+  }
+
+  .card-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px;
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .card-top h3 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .badge {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--fg-dim);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 8px;
+    background: var(--bg);
+  }
+
+  .badge.mono {
+    font-family: var(--font-mono);
+    text-transform: none;
+  }
+
+  .card-desc {
+    color: var(--fg-muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .recipe-box {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    padding: 10px 12px;
+  }
+
+  .recipe-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-dim);
+    margin-bottom: 4px;
+  }
+
+  .recipe-text {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--fg-muted);
+  }
+
+  .card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 6px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 15px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .btn:hover {
+    background: var(--bg-card);
+  }
+
+  .btn-primary {
+    background: var(--fg);
+    color: var(--bg);
+    border-color: var(--fg);
+  }
+
+  .btn-primary:hover {
+    opacity: 0.9;
+    background: var(--fg);
+  }
+
+  .btn-sm {
+    padding: 6px 11px;
+    font-size: 12.5px;
+  }
+
+  .share-band {
+    margin-top: 24px;
+    margin-bottom: 64px;
+    padding: 36px 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: var(--bg-card);
+    padding: 1px 5px;
+    border-radius: 5px;
+  }
+</style>

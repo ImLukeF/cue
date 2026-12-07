@@ -50,6 +50,7 @@ import {
   insertThreadContextInActiveComposer,
   startThreadContextPointerDrag,
 } from "../../../../apps/web/src/components/chat/threadContextDrag.ts";
+import { openSubagentPeek } from "../../../../apps/web/src/components/cue/subagentPeekStore.ts";
 import { useComposerDraftStore } from "../../../../apps/web/src/composerDraftStore.ts";
 import {
   readAllThreadDeployStatuses,
@@ -1606,22 +1607,38 @@ export function CueBrainView(props: CueBrainViewProps) {
                       {activeChildren.length > 0 ? (
                         <div className="mt-1.5 flex flex-col gap-1 border-t border-border/50 pt-1.5 pl-3.5">
                           {activeChildren.map((child) => (
-                            <button
+                            <div
                               key={`inline-sub:${child.key}`}
-                              type="button"
-                              onPointerDown={(event) => {
-                                if (child.id) {
-                                  startThreadContextPointerDrag(
-                                    event.nativeEvent,
-                                    { environmentId: child.environmentId, threadId: child.id },
-                                    child.title,
-                                  );
-                                }
-                              }}
-                              onClick={() => openThread(child.environmentId, child.id ?? shell.id)}
-                              className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-accent/55"
+                              className="group flex w-full min-w-0 items-center justify-between gap-1 rounded-md transition-colors hover:bg-accent/55"
                             >
-                              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onPointerDown={(event) => {
+                                  if (child.id) {
+                                    startThreadContextPointerDrag(
+                                      event.nativeEvent,
+                                      { environmentId: child.environmentId, threadId: child.id },
+                                      child.title,
+                                    );
+                                  }
+                                }}
+                                onClick={() => {
+                                  if (child.id) {
+                                    openSubagentPeek({
+                                      environmentId: child.environmentId,
+                                      threadId: child.id,
+                                      title: child.title,
+                                      parentRef: scopeThreadRef(
+                                        props.environmentId,
+                                        props.threadId,
+                                      ),
+                                    });
+                                  } else {
+                                    openThread(child.environmentId, shell.id);
+                                  }
+                                }}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-0.5 text-left"
+                              >
                                 <span
                                   className={cn(
                                     "size-1.5 shrink-0 rounded-full",
@@ -1641,9 +1658,18 @@ export function CueBrainView(props: CueBrainViewProps) {
                                     · {child.detail}
                                   </span>
                                 ) : null}
-                              </div>
-                              <ArrowUpRightIcon className="size-3 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" />
-                            </button>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={gt`Open ${{ title: child.title }} in full thread`}
+                                onClick={() =>
+                                  openThread(child.environmentId, child.id ?? shell.id)
+                                }
+                                className="shrink-0 rounded p-1 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+                              >
+                                <ArrowUpRightIcon className="size-3" />
+                              </button>
+                            </div>
                           ))}
                         </div>
                       ) : null}
@@ -1657,20 +1683,29 @@ export function CueBrainView(props: CueBrainViewProps) {
                     {orphanSubagentThreads.map(({ shell, state }) => {
                       const displayTitle = formatSubagentDisplayTitle(shell.title);
                       return (
-                        <button
+                        <div
                           key={`sub:${shell.environmentId}:${shell.id}`}
-                          type="button"
-                          onPointerDown={(event) =>
-                            startThreadContextPointerDrag(
-                              event.nativeEvent,
-                              { environmentId: shell.environmentId, threadId: shell.id },
-                              displayTitle,
-                            )
-                          }
-                          onClick={() => openThread(shell.environmentId, shell.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent/55"
+                          className="flex w-full items-center justify-between gap-1 rounded-md text-xs transition-colors hover:bg-accent/55"
                         >
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <button
+                            type="button"
+                            onPointerDown={(event) =>
+                              startThreadContextPointerDrag(
+                                event.nativeEvent,
+                                { environmentId: shell.environmentId, threadId: shell.id },
+                                displayTitle,
+                              )
+                            }
+                            onClick={() =>
+                              openSubagentPeek({
+                                environmentId: shell.environmentId,
+                                threadId: shell.id,
+                                title: displayTitle,
+                                parentRef: scopeThreadRef(props.environmentId, props.threadId),
+                              })
+                            }
+                            className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left"
+                          >
                             <span
                               className={cn(
                                 "size-1.5 shrink-0 rounded-full",
@@ -1685,9 +1720,16 @@ export function CueBrainView(props: CueBrainViewProps) {
                                 · {state.activityDetail}
                               </span>
                             ) : null}
-                          </div>
-                          <ArrowUpRightIcon className="size-3 shrink-0 text-muted-foreground" />
-                        </button>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={gt`Open ${{ title: displayTitle }} in full thread`}
+                            onClick={() => openThread(shell.environmentId, shell.id)}
+                            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          >
+                            <ArrowUpRightIcon className="size-3" />
+                          </button>
+                        </div>
                       );
                     })}
                   </div>

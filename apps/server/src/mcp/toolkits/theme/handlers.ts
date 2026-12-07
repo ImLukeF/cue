@@ -1,6 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
-import { CUE_THEME_ID, MOBILE_THEME_IDS } from "@t3tools/shared/themePalettes";
+import { CUE_BRAND_THEME_IDS, CUE_THEME_ID, MOBILE_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
@@ -30,7 +30,7 @@ export const layer = McpToolAccess.toLayer(ThemeToolkit, {
       );
       return {
         current,
-        builtIn: [CUE_THEME_ID, ...MOBILE_THEME_IDS],
+        builtIn: [CUE_THEME_ID, ...CUE_BRAND_THEME_IDS, ...MOBILE_THEME_IDS],
         published: published.map(({ id, name, css, background }) => ({
           id,
           name,

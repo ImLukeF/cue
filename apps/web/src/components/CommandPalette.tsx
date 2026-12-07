@@ -64,6 +64,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BugIcon,
+  CameraIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -92,6 +93,7 @@ import {
 import { openThreadFind } from "./chat/threadFindStore";
 import { openCueIntroSplash } from "./onboarding/cueIntroSplashStore";
 import { openCueConnectSplash } from "./cloud/cueConnectSplashStore";
+import { captureCueWindowScreenshot, resetCueUiSafety } from "./cue/CueUiSafetyHost";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -2045,6 +2047,51 @@ function OpenCommandPaletteDialog(props: {
             ? paletteRouteTarget.threadRef.environmentId
             : null),
         { appId: "grok-bot" },
+      );
+    },
+  });
+
+  if (
+    typeof window !== "undefined" &&
+    typeof window.desktopBridge?.captureAppScreenshot === "function"
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:capture-cue-window-screenshot",
+      searchTerms: ["screenshot", "shot", "capture", "window", "theme", "cue"],
+      title: gt`Capture Cue window screenshot`,
+      description: gt`Save a PNG of the Cue window to ~/.cue/screenshots without screen-recording permission`,
+      icon: <CameraIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const captured = await captureCueWindowScreenshot();
+        if (captured) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: gt`Saved Cue screenshot`,
+              description: gt`Copied path: ${{ path: captured.path }}`,
+            }),
+          );
+        }
+      },
+    });
+  }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:reset-cue-ui-safety",
+    searchTerms: ["reset", "theme", "safe mode", "panels", "emergency", "recover", "default"],
+    title: gt`Reset Cue UI and theme to defaults`,
+    description: gt`Restore the default Cue theme and pause custom panels (Cmd+Option+Shift+Esc)`,
+    icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      resetCueUiSafety();
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: gt`Cue UI reset to defaults`,
+          description: gt`Restored the default theme and paused custom panels for this session.`,
+        }),
       );
     },
   });

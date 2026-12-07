@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { BlocksIcon } from "lucide-react";
 import { createElement, lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
@@ -13,6 +14,12 @@ import {
 } from "../adaptiveSidebar/adaptiveSidebar";
 import { cn } from "../lib/utils";
 import { WEB_PRODUCT } from "./productEntry";
+import { CueCustomPanelView } from "../cuePanels/CueCustomPanelView";
+import {
+  getCuePanelsState,
+  useCuePanelsState,
+  type CuePanelSummary,
+} from "../cuePanels/cuePanelsStore";
 import { useHiddenRightPanelSurfaces } from "./rightPanelSurfaceVisibility";
 import type {
   ExperimentalWebRightPanelSurfaceContribution,
@@ -244,22 +251,76 @@ export function productRightPanelSurfaces(): ReadonlyArray<ExperimentalWebRightP
   return WEB_PRODUCT.rightPanelSurfaces;
 }
 
-/** The same, without the ones the person turned off in Settings. */
+const CUE_PANEL_SURFACE_PREFIX = "cue-panel:";
+
+function toCustomPanelSurfaceContribution(
+  panel: CuePanelSummary,
+): ExperimentalWebRightPanelSurfaceContribution {
+  return {
+    id: `${CUE_PANEL_SURFACE_PREFIX}${panel.id}`,
+    label: panel.title,
+    ...(panel.description ? { description: panel.description } : {}),
+    shortcut: "",
+    icon: BlocksIcon,
+    load: async () => ({
+      default: (props: ExperimentalWebRightPanelSurfaceProps) => (
+        <CueCustomPanelView
+          panelId={panel.id}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          projectId={props.projectId}
+        />
+      ),
+    }),
+  };
+}
+
+/** The same, without the ones the person turned off in Settings, plus custom ~/.cue/panels/ tabs. */
 export function useShownProductRightPanelSurfaces(): ReadonlyArray<ExperimentalWebRightPanelSurfaceContribution> {
   const { hidden } = useHiddenRightPanelSurfaces();
-  return WEB_PRODUCT.rightPanelSurfaces.filter((surface) => !hidden.includes(surface.id));
+  const customPanels = useCuePanelsState().panels;
+  const builtIn = WEB_PRODUCT.rightPanelSurfaces.filter((surface) => !hidden.includes(surface.id));
+  if (customPanels.length === 0) return builtIn;
+  return [
+    ...builtIn,
+    ...customPanels
+      .filter((panel) => !hidden.includes(`${CUE_PANEL_SURFACE_PREFIX}${panel.id}`))
+      .map(toCustomPanelSurfaceContribution),
+  ];
 }
 
 export function productRightPanelSurface(
   id: string,
 ): ExperimentalWebRightPanelSurfaceContribution | undefined {
-  return findExperimentalWebRightPanelSurface(WEB_PRODUCT, id);
+  const builtIn = findExperimentalWebRightPanelSurface(WEB_PRODUCT, id);
+  if (builtIn) return builtIn;
+  if (!id.startsWith(CUE_PANEL_SURFACE_PREFIX)) return undefined;
+  const panelId = id.slice(CUE_PANEL_SURFACE_PREFIX.length);
+  const found = getCuePanelsState().panels.find((panel) => panel.id === panelId);
+  return toCustomPanelSurfaceContribution(
+    found ?? {
+      id: panelId,
+      title: panelId,
+      updatedAt: "",
+    },
+  );
 }
 
 /** A feature surface's content; nothing for a surface this build does not have. */
 export function ProductRightPanelSurface(
   props: ExperimentalWebRightPanelSurfaceProps & { readonly featureSurfaceId: string },
 ) {
+  if (props.featureSurfaceId.startsWith(CUE_PANEL_SURFACE_PREFIX)) {
+    const panelId = props.featureSurfaceId.slice(CUE_PANEL_SURFACE_PREFIX.length);
+    return (
+      <CueCustomPanelView
+        panelId={panelId}
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        projectId={props.projectId}
+      />
+    );
+  }
   const surface = rightPanelSurfaces.get(props.featureSurfaceId);
   if (surface === undefined) return null;
   return (

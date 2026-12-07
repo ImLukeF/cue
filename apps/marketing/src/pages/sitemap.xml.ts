@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 
 const SITE_URL = "https://cue.heyparley.app";
-const PATHS = ["/", "/download/", "/privacy/"];
+const PATHS = ["/", "/community/", "/download/", "/privacy/"];
 
 export const GET: APIRoute = () => {
   const entries = PATHS.map((path) => `  <url><loc>${new URL(path, SITE_URL)}</loc></url>`);

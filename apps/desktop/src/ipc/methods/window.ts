@@ -2,6 +2,7 @@ import {
   ContextMenuItemSchema,
   ContextMenuSource,
   DesktopAppBrandingSchema,
+  DesktopAppScreenshotSchema,
   DatabaseMigrationProgress,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
@@ -22,6 +23,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -651,4 +653,36 @@ export const restartAudioService = DesktopIpc.makeIpcMethod({
   payload: Schema.Void,
   result: Schema.Boolean,
   handler: ElectronAudio.restart,
+});
+
+export const captureAppScreenshot = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CAPTURE_APP_SCREENSHOT_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.NullOr(DesktopAppScreenshotSchema),
+  handler: Effect.fn("desktop.ipc.window.captureAppScreenshot")(function* () {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* HostProcess.HomeDirectory;
+    const targetOption = yield* electronWindow.focusedMainOrFirst;
+    if (Option.isNone(targetOption)) return null;
+    const window = targetOption.value;
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return null;
+
+    const image = yield* Effect.promise(() => window.webContents.capturePage());
+    if (image.isEmpty()) return null;
+    const size = image.getSize();
+    const pngBuffer = image.toPNG();
+    const screenshotsDir = path.join(homeDir, ".cue", "screenshots");
+    yield* fileSystem.makeDirectory(screenshotsDir, { recursive: true }).pipe(Effect.ignore);
+    const stamp = DateTime.formatIso(yield* DateTime.now).replace(/[:.]/g, "-");
+    const filePath = path.join(screenshotsDir, `cue-shot-${stamp}.png`);
+    yield* fileSystem.writeFile(filePath, new Uint8Array(pngBuffer)).pipe(Effect.ignore);
+    return {
+      path: filePath,
+      dataUrl: `data:image/png;base64,${pngBuffer.toString("base64")}`,
+      width: size.width,
+      height: size.height,
+    };
+  }),
 });

@@ -1158,6 +1158,14 @@ export interface DesktopGrokBotBridge {
   ) => () => void;
 }
 
+export const DesktopAppScreenshotSchema = Schema.Struct({
+  path: Schema.String,
+  dataUrl: Schema.String,
+  width: Schema.Number,
+  height: Schema.Number,
+});
+export type DesktopAppScreenshot = typeof DesktopAppScreenshotSchema.Type;
+
 export interface DesktopBridge {
   grokBot?: DesktopGrokBotBridge | undefined;
   getAppBranding: () => DesktopAppBranding | null;
@@ -1250,6 +1258,8 @@ export interface DesktopBridge {
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;
   pickThemeFiles: () => Promise<readonly PickedThemeFile[] | null>;
   setTheme: (theme: DesktopTheme) => Promise<void>;
+  /** Captures the main Cue window via Electron `webContents.capturePage()` without OS screen-recording permission. */
+  captureAppScreenshot?: () => Promise<DesktopAppScreenshot | null>;
   showContextMenu: <T extends string>(
     items: readonly ContextMenuItem<T>[],
     position?: { x: number; y: number },

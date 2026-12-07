@@ -10,11 +10,35 @@
 
 <p align="center">
   <a href="https://github.com/ImLukeF/cue/releases/latest"><strong>Download for macOS (Apple Silicon)</strong></a> ·
+  <a href="https://cue.heyparley.app/community">Community Themes & Panels</a> ·
   <a href="https://heyparley.app/open-source/cue">Overview</a> ·
   <a href="https://cue.heyparley.app">Hosted Web</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="https://github.com/ImLukeF/cue/issues">Issues</a>
 </p>
+
+## Quick install
+
+**macOS (Apple Silicon) & Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ImLukeF/cue/main/scripts/install-cue.sh | sh
+```
+
+**Homebrew (macOS Apple Silicon):**
+
+```sh
+brew tap imlukef/cue https://github.com/ImLukeF/cue
+brew install --cask imlukef/cue/cue
+```
+
+Or grab the signed macOS `.dmg` or Windows `x64` installer directly from [GitHub Releases](https://github.com/ImLukeF/cue/releases/latest).
+
+## Make Cue yours (Themes & Custom Panels)
+
+- **App Themes:** Pick from built-in themes (`Cue`, `Cue Electric`, `Cue Ocean`, `Classic`, `Rose`, `Grove`, `Ocean`, `Ember`, `Iris`), search Open VSX community themes under **Settings → Appearance → Add theme**, browse the [Cue Community Gallery](https://cue.heyparley.app/community), or ask any agent in Cue to build a live theme via `t3_theme_read` / `t3_theme_set`.
+- **Hot-reloading Custom Right-Sidebar Panels (`~/.cue/panels/`):** Drop any `panel.json` + `index.html` into `~/.cue/panels/<id>/` (or ask an agent using `cue_panel_list` / `cue_panel_write`). Cue writes `AGENTS.md` and `cue-panel.d.ts` into `~/.cue/panels/` on startup so agents can build live custom panels that inherit your active theme and hot-reload on save.
+- **UI Safety Net:** Press `Cmd+Option+Shift+Esc` (`Ctrl+Alt+Shift+Esc` on Windows/Linux) at any time to restore the default Cue theme and pause custom panels.
 
 <p align="center">
   <a href="https://github.com/ImLukeF/cue/releases/latest">

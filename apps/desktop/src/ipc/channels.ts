@@ -161,3 +161,4 @@ export const GROK_BOT_START_CHANNEL = "desktop:grok-bot-start";
 export const GROK_BOT_STOP_CHANNEL = "desktop:grok-bot-stop";
 export const GROK_BOT_INPUT_CHANNEL = "desktop:grok-bot-input";
 export const GROK_BOT_FRAME_CHANNEL = "desktop:grok-bot-frame";
+export const CAPTURE_APP_SCREENSHOT_CHANNEL = "desktop:capture-app-screenshot";
