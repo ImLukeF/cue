@@ -16,8 +16,14 @@ import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { moveDraftToProject } from "~/lib/moveDraftToProject";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
+import { useClientSettings } from "~/hooks/useSettings";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  groupIconFallbacks,
+  pickableProjectGroups,
+  resolveProjectDisplayTitle,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
   projectGroupsSpanEnvironments,
@@ -80,6 +86,7 @@ export function DraftHeroHeadline({
   const gt = useGT();
   const projects = useProjects();
   const visibleThreads = useVisibleThreadShells();
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // A boolean, so typing in a draft does not re-render the hero.
@@ -141,6 +148,9 @@ export function DraftHeroHeadline({
             project.environmentId === activeProjectRef.environmentId &&
             project.id === activeProjectRef.projectId,
         ) ?? null);
+  const resolvedProjectTitle = activeProject
+    ? resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
+    : activeProjectTitle;
   const scratchTargetEnvironmentId = scratchEnvironmentId(activeProjectRef?.environmentId ?? null);
   const scratchWorkspaceRoot = scratchWorkspaceRootFor(scratchTargetEnvironmentId);
   const isScratchDraft =
@@ -165,10 +175,10 @@ export function DraftHeroHeadline({
   const pickerItems: readonly PickerItem[] = useOrderWhileOpen(
     [
       ...(scratchWorkspaceRoot !== null && !isScratchDraft && showsDraftHeroNoProjectItem()
-        ? [{ value: NO_PROJECT_VALUE, label: gt("No project") }]
+        ? [{ value: NO_PROJECT_VALUE, label: gt`No project` }]
         : []),
       ...menuEntries.map(({ group }) => ({ value: group.projectKey, label: group.displayName })),
-      { value: ADD_PROJECT_VALUE, label: gt("Add project") },
+      { value: ADD_PROJECT_VALUE, label: gt`Add project` },
     ],
     (item) => item.value,
     pickerOpen,
@@ -201,7 +211,7 @@ export function DraftHeroHeadline({
     }
     pendingScratchRef.current = null;
     if (!moveDraftToProject(draftId, project)) {
-      void openProjectDraft(scopeProjectRef(project.environmentId, project.id));
+      return openProjectDraft(scopeProjectRef(project.environmentId, project.id));
     }
   };
   const startScratch = async (): Promise<boolean> => {
@@ -216,7 +226,7 @@ export function DraftHeroHeadline({
       return false;
     }
     pendingScratchRef.current = null;
-    selectProject(project);
+    await selectProject(project);
     return true;
   };
 
@@ -251,7 +261,7 @@ export function DraftHeroHeadline({
         if (!entry || item.value === activeProjectKey) {
           return;
         }
-        selectProject(entry.targetProject);
+        void selectProject(entry.targetProject);
       }}
     >
       {trigger}
@@ -261,8 +271,8 @@ export function DraftHeroHeadline({
         render={<TooltipScrollDismissArea holdPositionOnExit />}
       >
         <ComboboxSearchInput
-          aria-label={gt("Search projects")}
-          placeholder={gt("Search projects...")}
+          aria-label={gt`Search projects`}
+          placeholder={gt`Search projects...`}
           value={pickerQuery}
           onChange={(event) => setPickerQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -295,7 +305,11 @@ export function DraftHeroHeadline({
                     <MessageSquareDashedIcon className="size-full" />
                   </span>
                 ) : entry ? (
-                  <ProjectFavicon project={entry.group} className="size-4 shrink-0" />
+                  <ProjectFavicon
+                    project={entry.group}
+                    fallbackProjects={groupIconFallbacks(entry.group.memberProjects, entry.group)}
+                    className="size-4 shrink-0"
+                  />
                 ) : null}
                 <SharedTooltipTrigger
                   render={<span className="min-w-0 flex-1 text-sm" />}
@@ -347,7 +361,7 @@ export function DraftHeroHeadline({
               ) : null}
               <DraftProjectName
                 value={
-                  activeProjectTitle ? projectNameOnly(activeProjectTitle) : gt("Choose a project")
+                  activeProjectTitle ? projectNameOnly(activeProjectTitle) : gt`Choose a project`
                 }
                 singleLine
               />
@@ -356,11 +370,11 @@ export function DraftHeroHeadline({
           ) : isScratchDraft ? (
             <span className="inline-flex max-w-full items-center gap-1.5 font-medium text-muted-foreground transition-colors hover:text-foreground">
               <MessageSquareDashedIcon aria-hidden="true" className="size-4 shrink-0" />
-              <DraftProjectName value={gt("No project")} singleLine />
+              <DraftProjectName value={gt`No project`} singleLine />
               <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
             </span>
           ) : (
-            <DraftProjectName value={activeProjectTitle ?? gt("Choose a project")} singleLine />
+            <DraftProjectName value={activeProjectTitle ?? gt`Choose a project`} singleLine />
           )}
         </TooltipTrigger>
         {activeProjectTitle && !isScratchDraft ? (
@@ -374,7 +388,7 @@ export function DraftHeroHeadline({
       onClick={openAddProject}
       className="pointer-events-auto inline min-w-0 max-w-full cursor-pointer border-muted-foreground/35 border-b border-dotted text-muted-foreground/60 transition-colors hover:border-muted-foreground/60 hover:text-muted-foreground/80 focus-visible:rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <DraftProjectName value={activeProjectTitle ?? gt("Add a project")} singleLine />
+      <DraftProjectName value={resolvedProjectTitle ?? gt`Add a project`} singleLine />
     </button>
   );
 
@@ -456,7 +470,7 @@ export function DraftHeroHeadline({
       {hasResolvedProject && !isScratchDraft ? (
         <DraftHeroProjectHeading
           projectName={
-            activeProjectTitle ? projectNameOnly(activeProjectTitle) : gt("Choose a project")
+            resolvedProjectTitle ? projectNameOnly(resolvedProjectTitle) : gt`Choose a project`
           }
         >
           {projectSelector}

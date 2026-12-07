@@ -241,9 +241,7 @@ export function ComposerControlsBar(props: {
       triggerDetail={effort.detail}
       triggerShortcuts={
         // Cue: its footer's access control always answers composer.mode.
-        pickerOwnsModeShortcut && !cueFooter
-          ? "composer.effort composer.mode"
-          : "composer.effort"
+        pickerOwnsModeShortcut && !cueFooter ? "composer.effort composer.mode" : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
@@ -289,7 +287,7 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt("Open provider settings") : gt("No provider available")}
+      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
   );
   if (cueFooter) {

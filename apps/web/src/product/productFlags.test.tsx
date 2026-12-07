@@ -73,6 +73,7 @@ function renderLauncher() {
       terminalLabelsById={new Map()}
       onActivate={() => undefined}
       onCloseSurface={() => undefined}
+      onCloseSelectedSurfaces={() => undefined}
       onCloseOtherSurfaces={() => undefined}
       onCloseSurfacesToRight={() => undefined}
       onCloseAllSurfaces={() => undefined}

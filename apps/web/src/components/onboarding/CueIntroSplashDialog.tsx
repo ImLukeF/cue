@@ -108,17 +108,17 @@ export function CueIntroSplashDialog({
 
   const stepHeading =
     step === 0
-      ? gt("Welcome to {app}", { app: APP_BASE_NAME })
+      ? gt`Welcome to ${{ app: APP_BASE_NAME }}`
       : step === 1
-        ? gt("Bots, Grok Bot, and Deploy")
-        : gt("Before you start");
+        ? gt`Bots, Grok Bot, and Deploy`
+        : gt`Before you start`;
 
   const stepSubtitle =
     step === 0
-      ? gt("Mission control for coding agents, background bots, tasks, and local deploys.")
+      ? gt`Mission control for coding agents, background bots, tasks, and local deploys.`
       : step === 1
-        ? gt("How Cue's automation, optional MCP integrations, and deploy workflow work.")
-        : gt("A quick heads-up on permissions, beta software, and third-party connections.");
+        ? gt`How Cue's automation, optional MCP integrations, and deploy workflow work.`
+        : gt`A quick heads-up on permissions, beta software, and third-party connections.`;
 
   return (
     <Dialog
@@ -235,7 +235,7 @@ export function CueIntroSplashDialog({
                       size="compact"
                       maxLength={32}
                       value={displayName}
-                      placeholder={gt("First name (optional)")}
+                      placeholder={gt`First name (optional)`}
                       onChange={(event) => {
                         const next = event.target.value;
                         setDisplayName(next);
@@ -444,7 +444,7 @@ export function CueIntroSplashDialog({
                 </Button>
               </>
             ) : (
-              <DialogAction onClick={onDismiss} aria-label={gt("Get started with Cue")}>
+              <DialogAction onClick={onDismiss} aria-label={gt`Get started with Cue`}>
                 <T>I understand, get started</T>
               </DialogAction>
             )}

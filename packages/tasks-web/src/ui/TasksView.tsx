@@ -319,8 +319,8 @@ function DetailTitleHeading(props: {
       rows={1}
       value={value}
       disabled={props.disabled}
-      aria-label={gt("Task title")}
-      placeholder={gt("Task title…")}
+      aria-label={gt`Task title`}
+      placeholder={gt`Task title…`}
       className="field-sizing-content mb-2 block w-full resize-none overflow-hidden rounded-md bg-transparent px-2 py-0.5 text-lg font-semibold leading-snug text-foreground outline-none transition-colors placeholder:text-muted-foreground hover:bg-accent/50 focus:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
       onFocus={() => {
         cancelledRef.current = false;
@@ -366,15 +366,15 @@ function DetailSourceThreadRow(props: {
   );
   const thread = useOmittedThreadShell(threadRef, true);
   const unavailable = thread?.deletedAt != null;
-  const title = thread?.title || gt("Source thread");
+  const title = thread?.title || gt`Source thread`;
 
   return (
     <DetailSidebarRow
-      label={gt("Source thread")}
+      label={gt`Source thread`}
       controlSelector={unavailable ? undefined : "button"}
     >
       {unavailable ? (
-        <span className="truncate text-muted-foreground">{gt("Unavailable")}</span>
+        <span className="truncate text-muted-foreground">{gt`Unavailable`}</span>
       ) : (
         <button
           type="button"
@@ -402,12 +402,12 @@ function TaskStatusBanner(props: {
   const gt = useGT();
   const needsYou = taskNeedsYou(props.status);
   const text = props.running
-    ? gt("An agent is working on this.")
+    ? gt`An agent is working on this.`
     : needsYou
-      ? gt("This needs you. Open the chat to see what the agent is asking.")
+      ? gt`This needs you. Open the chat to see what the agent is asking.`
       : props.status.trim().toLowerCase() === "done"
-        ? gt("Done.")
-        : gt("Waiting for an agent to pick this up.");
+        ? gt`Done.`
+        : gt`Waiting for an agent to pick this up.`;
   return (
     <div
       className={cn(
@@ -421,7 +421,7 @@ function TaskStatusBanner(props: {
       {props.onOpenChat ? (
         <Button size="sm" variant={needsYou ? "default" : "outline"} onClick={props.onOpenChat}>
           <MessageSquareIcon />
-          {gt("Open chat")}
+          {gt`Open chat`}
         </Button>
       ) : null}
     </div>
@@ -445,8 +445,8 @@ function DetailDescriptionEditor(props: {
     <LazyMarkdownEditor
       value={text ?? props.value}
       disabled={props.disabled}
-      placeholder={gt("Description…")}
-      ariaLabel={gt("Task description")}
+      placeholder={gt`Description…`}
+      ariaLabel={gt`Task description`}
       className={DETAIL_DESCRIPTION_EDITOR_CLASS}
       onReady={props.onReady}
       onChange={(next) => {
@@ -494,7 +494,7 @@ function TaskDescriptionSection(props: {
       onWarm={startedCollapsed && usesEditor ? preloadMarkdownEditor : undefined}
     >
       {props.text === null ? (
-        <p className="px-3 py-1.5 text-sm text-muted-foreground">{gt("Loading task…")}</p>
+        <p className="px-3 py-1.5 text-sm text-muted-foreground">{gt`Loading task…`}</p>
       ) : props.canEdit ? (
         <DetailDescriptionEditor
           value={props.text}
@@ -507,7 +507,7 @@ function TaskDescriptionSection(props: {
           {props.text}
         </p>
       ) : (
-        <p className="px-3 py-1.5 text-sm text-muted-foreground">{gt("No description.")}</p>
+        <p className="px-3 py-1.5 text-sm text-muted-foreground">{gt`No description.`}</p>
       )}
     </DetailSidebarSection>
   );
@@ -759,7 +759,7 @@ export function TasksView(props: TasksViewProps) {
         if (result.reason === "cross-environment") {
           toastManager.add({
             type: "error",
-            title: gt("Tasks can only be reordered within one environment"),
+            title: gt`Tasks can only be reordered within one environment`,
           });
         }
         return;
@@ -769,7 +769,7 @@ export function TasksView(props: TasksViewProps) {
       reorderInFlightRef.current = true;
       try {
         const client = props.getClient(task.environmentId);
-        if (!client) throw new Error(gt("The computer with your tasks isn't connected."));
+        if (!client) throw new Error(gt`The computer with your tasks isn't connected.`);
         await persistPlannedTaskMove({
           previousTasks: previous,
           plan: result.plan,
@@ -781,7 +781,7 @@ export function TasksView(props: TasksViewProps) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Couldn't move the task"),
+            title: gt`Couldn't move the task`,
             description: errorDescription(error),
           }),
         );
@@ -803,10 +803,8 @@ export function TasksView(props: TasksViewProps) {
   const reorderHandle = (task: ScopedTaskListItem) => (
     <TaskReorderHandle
       task={task}
-      ariaLabel={gt("Reorder {title}", { title: task.title })}
-      title={gt(
-        "Drag to reorder globally. Worker queues run from the bottom, so lower runs sooner. With filters, the task is placed between the visible neighbors; hidden tasks keep their order.",
-      )}
+      ariaLabel={gt`Reorder ${{ title: task.title }}`}
+      title={gt`Drag to reorder globally. Worker queues run from the bottom, so lower runs sooner. With filters, the task is placed between the visible neighbors; hidden tasks keep their order.`}
       enabled={props.canMutateEnvironment(task.environmentId)}
       onDragStart={() => setDraggedTaskKey(taskKey(task))}
       onDragEnd={() => setDraggedTaskKey(null)}
@@ -1019,7 +1017,7 @@ export function TasksView(props: TasksViewProps) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Couldn't save the task"),
+            title: gt`Couldn't save the task`,
             description: errorDescription(error),
           }),
         );
@@ -1068,9 +1066,9 @@ export function TasksView(props: TasksViewProps) {
         const agentId = agentIdByRun.get(runId);
         return agentId === undefined ? null : (agentNames.get(agentId) ?? null);
       },
-      gt,
+      m,
     );
-  }, [detailRuns, gt, history, props.agents, selectedTask]);
+  }, [detailRuns, history, m, props.agents, selectedTask]);
 
   const setTaskArchived = useCallback(
     async (task: ScopedTaskRow, archived: boolean) => {
@@ -1083,14 +1081,14 @@ export function TasksView(props: TasksViewProps) {
         if (fresh) setFetchedTask({ ...task, ...fresh });
         toastManager.add({
           type: "success",
-          title: archived ? gt("Task archived") : gt("Task unarchived"),
+          title: archived ? gt`Task archived` : gt`Task unarchived`,
           description: task.title,
         });
       } catch (error) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: archived ? gt("Failed to archive task") : gt("Failed to unarchive task"),
+            title: archived ? gt`Failed to archive task` : gt`Failed to unarchive task`,
             description: errorDescription(error),
           }),
         );
@@ -1110,10 +1108,10 @@ export function TasksView(props: TasksViewProps) {
       toastManager.add({
         type: "error",
         title: !target
-          ? gt("Select a project")
+          ? gt`Select a project`
           : !title
-            ? gt("Task title is required")
-            : gt("Task status is required"),
+            ? gt`Task title is required`
+            : gt`Task status is required`,
       });
       return;
     }
@@ -1121,8 +1119,8 @@ export function TasksView(props: TasksViewProps) {
     if (!client) {
       toastManager.add({
         type: "error",
-        title: gt("Couldn't create the task"),
-        description: gt("The computer with your tasks isn't connected. Reconnect, then try again."),
+        title: gt`Couldn't create the task`,
+        description: gt`The computer with your tasks isn't connected. Reconnect, then try again.`,
       });
       return;
     }
@@ -1138,14 +1136,14 @@ export function TasksView(props: TasksViewProps) {
         // The table is the agents' side; the person's own tasks are made in the planner.
         audience: "agent",
       });
-      toastManager.add({ type: "success", title: gt("Task created"), description: title });
+      toastManager.add({ type: "success", title: gt`Task created`, description: title });
       setCreateModeOpen(false);
       props.onReload();
     } catch (error) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't create the task"),
+          title: gt`Couldn't create the task`,
           description: errorDescription(error),
         }),
       );
@@ -1212,16 +1210,14 @@ export function TasksView(props: TasksViewProps) {
     <thead className="border-b border-border text-muted-foreground">
       <tr>
         <th className="w-12 py-3 pr-2 font-medium">
-          <span className="sr-only">
-            {gt("Order", { $context: "column of task order handles" })}
-          </span>
+          <span className="sr-only">{gt({ context: "column of task order handles" })`Order`}</span>
         </th>
         {showProjectColumn ? <ProjectIconHeader /> : null}
-        <th className="max-w-0 py-3 pr-4 font-medium">{gt("Title")}</th>
-        {showStatusColumn ? <th className="w-40 px-4 py-3 font-medium">{gt("Status")}</th> : null}
-        <th className="w-56 px-4 py-3 font-medium">{gt("Tags")}</th>
+        <th className="max-w-0 py-3 pr-4 font-medium">{gt`Title`}</th>
+        {showStatusColumn ? <th className="w-40 px-4 py-3 font-medium">{gt`Status`}</th> : null}
+        <th className="w-56 px-4 py-3 font-medium">{gt`Tags`}</th>
         <th className="w-px py-3 pl-4 text-right font-medium whitespace-nowrap">
-          {gt("Runs", { $context: "noun: a task's worker runs" })}
+          {gt({ context: "noun: a task's worker runs" })`Runs`}
         </th>
       </tr>
     </thead>
@@ -1265,7 +1261,7 @@ export function TasksView(props: TasksViewProps) {
               {/* Without the Status column, "Archived" moves under the title, as on a card. */}
               {[
                 !showStatusColumn && task.archivedAt
-                  ? gt("Archived", { $context: "status of an archived task" })
+                  ? gt({ context: "status of an archived task" })`Archived`
                   : null,
                 taskMetadataLabel(task),
               ]
@@ -1279,7 +1275,7 @@ export function TasksView(props: TasksViewProps) {
             {task.status}
             {task.archivedAt ? (
               <span className="ml-2 text-muted-foreground">
-                {gt("Archived", { $context: "status of an archived task" })}
+                {gt({ context: "status of an archived task" })`Archived`}
               </span>
             ) : null}
           </td>
@@ -1345,19 +1341,19 @@ export function TasksView(props: TasksViewProps) {
       {...(selectedTask
         ? {}
         : createModeOpen
-          ? { title: gt("New task") }
+          ? { title: gt`New task` }
           : { switches: props.viewSwitch })}
       action={
         selectedTask
           ? props.canMutateEnvironment(selectedTask.environmentId)
             ? {
-                ariaLabel: selectedTask.archivedAt ? gt("Unarchive task") : gt("Archive task"),
+                ariaLabel: selectedTask.archivedAt ? gt`Unarchive task` : gt`Archive task`,
                 track: selectedTask.archivedAt ? "tasks.unarchive" : "tasks.archive",
                 disabled: updatingField === "archive",
                 hideIcon: true,
                 label: selectedTask.archivedAt
-                  ? gt("Unarchive", { $context: "button that unarchives a task" })
-                  : gt("Archive", { $context: "button that archives a task" }),
+                  ? gt({ context: "button that unarchives a task" })`Unarchive`
+                  : gt({ context: "button that archives a task" })`Archive`,
                 onClick: () => {
                   void setTaskArchived(selectedTask, selectedTask.archivedAt === null);
                 },
@@ -1365,18 +1361,18 @@ export function TasksView(props: TasksViewProps) {
             : undefined
           : createModeOpen
             ? {
-                ariaLabel: gt("Create task"),
+                ariaLabel: gt`Create task`,
                 track: "tasks.create_save",
                 disabled: mutableProjects.length === 0 || saving,
                 hideIcon: true,
-                label: gt("Create", { $context: "button that creates a task" }),
+                label: gt({ context: "button that creates a task" })`Create`,
                 onClick: () => {
                   void save();
                 },
               }
             : SHOW_MANUAL_CREATE_ACTIONS.tasks
               ? {
-                  ariaLabel: gt("Create task"),
+                  ariaLabel: gt`Create task`,
                   track: "tasks.create",
                   disabled: mutableProjects.length === 0 || saving,
                   onClick: openCreate,
@@ -1386,7 +1382,7 @@ export function TasksView(props: TasksViewProps) {
       leadingAction={
         selectedTask || createModeOpen
           ? {
-              ariaLabel: selectedTask ? gt("Back to tasks") : gt("Cancel task creation"),
+              ariaLabel: selectedTask ? gt`Back to tasks` : gt`Cancel task creation`,
               track: selectedTask ? "tasks.back" : "tasks.create_cancel",
               disabled: createModeOpen && saving,
               icon: <ArrowLeftIcon className="size-4" />,
@@ -1406,12 +1402,12 @@ export function TasksView(props: TasksViewProps) {
             </span>
             {selectedTask.archivedAt ? (
               <span className="shrink-0 text-sm text-muted-foreground">
-                {gt("Archived", { $context: "status of an archived task" })}
+                {gt({ context: "status of an archived task" })`Archived`}
               </span>
             ) : null}
             <Menu>
               <MenuTrigger
-                render={<Button size="icon-sm" variant="outline" aria-label={gt("More actions")} />}
+                render={<Button size="icon-sm" variant="outline" aria-label={gt`More actions`} />}
               >
                 <MoreHorizontalIcon />
               </MenuTrigger>
@@ -1421,17 +1417,17 @@ export function TasksView(props: TasksViewProps) {
                     void writeTextToClipboard(selectedTask.id).then(
                       (copied) => {
                         if (copied)
-                          toastManager.add({ type: "success", title: gt("Task ID copied") });
+                          toastManager.add({ type: "success", title: gt`Task ID copied` });
                       },
                       () =>
                         toastManager.add({
                           type: "error",
-                          title: gt("Could not copy task ID"),
+                          title: gt`Could not copy task ID`,
                         }),
                     );
                   }}
                 >
-                  {gt("Copy task ID")}
+                  {gt`Copy task ID`}
                 </MenuItem>
                 {selectedTask.kind !== "routine" &&
                 props.canMutateEnvironment(selectedTask.environmentId) ? (
@@ -1449,14 +1445,14 @@ export function TasksView(props: TasksViewProps) {
                             audience === "person"
                               ? props.onOpenInPlanner?.(task.environmentId, task.id)
                               : selectTaskKey(taskKey(task)),
-                          gt,
+                          m,
                         );
                       });
                     }}
                   >
                     {selectedTask.audience === "agent"
-                      ? gt("Move to my planner")
-                      : gt("Move to workers")}
+                      ? gt`Move to my planner`
+                      : gt`Move to workers`}
                   </MenuItem>
                 ) : null}
               </MenuPopup>
@@ -1527,7 +1523,7 @@ export function TasksView(props: TasksViewProps) {
               />
               <TaskDescriptionSection
                 key={`${taskKey(selectedTask)}:description:${selectedTaskText === null ? "loading" : "loaded"}`}
-                title={gt("Description")}
+                title={gt`Description`}
                 defaultOpen={false}
                 text={selectedTaskText === null ? null : selectedTaskText.description}
                 canEdit={props.canMutateEnvironment(selectedTask.environmentId)}
@@ -1539,7 +1535,7 @@ export function TasksView(props: TasksViewProps) {
               {hasSelectedTaskOutput ? (
                 <DetailSidebarSection
                   key={`${taskKey(selectedTask)}:output`}
-                  title={gt("Output")}
+                  title={gt`Output`}
                   defaultOpen
                 >
                   <TaskOutput
@@ -1573,10 +1569,10 @@ export function TasksView(props: TasksViewProps) {
               ) : null}
             </main>
             <DetailColumn stacked={stackedDetail}>
-              <DetailSidebarSection title={gt("Details")}>
+              <DetailSidebarSection title={gt`Details`}>
                 <dl className="flex min-w-0 flex-col gap-0.5">
                   <DetailSidebarRow
-                    label={gt("Status")}
+                    label={gt`Status`}
                     controlSelector={
                       props.canMutateEnvironment(selectedTask.environmentId) ? "button" : undefined
                     }
@@ -1593,7 +1589,7 @@ export function TasksView(props: TasksViewProps) {
                           className={DETAIL_SELECT_TRIGGER_CLASS}
                           style={{ color: "var(--foreground)" }}
                           variant="ghost"
-                          aria-label={gt("Task status")}
+                          aria-label={gt`Task status`}
                         >
                           <SelectValue>{selectedTask.status}</SelectValue>
                         </SelectTrigger>
@@ -1610,7 +1606,7 @@ export function TasksView(props: TasksViewProps) {
                     )}
                   </DetailSidebarRow>
                   <DetailSidebarRow
-                    label={gt("Project")}
+                    label={gt`Project`}
                     controlSelector={
                       props.canMutateEnvironment(selectedTask.environmentId) ? "button" : undefined
                     }
@@ -1640,7 +1636,7 @@ export function TasksView(props: TasksViewProps) {
                         <SelectTrigger
                           className={DETAIL_SELECT_TRIGGER_CLASS}
                           variant="ghost"
-                          aria-label={gt("Task project")}
+                          aria-label={gt`Task project`}
                         >
                           <SelectValue>
                             <span className="flex min-w-0 items-center justify-end gap-2 text-foreground">
@@ -1653,7 +1649,7 @@ export function TasksView(props: TasksViewProps) {
                               <span className="truncate">
                                 {selectedTaskProject?.name ??
                                   selectedTask.projectName ??
-                                  gt("No project")}
+                                  gt`No project`}
                               </span>
                             </span>
                           </SelectValue>
@@ -1675,14 +1671,14 @@ export function TasksView(props: TasksViewProps) {
                           />
                         ) : null}
                         <span className="truncate">
-                          {selectedTask.projectName ?? gt("No project")}
+                          {selectedTask.projectName ?? gt`No project`}
                         </span>
                       </span>
                     )}
                   </DetailSidebarRow>
                   {/* A person task's tags stay hidden; the planner hands it to an agent. */}
                   {selectedTask.audience === "person" ? null : (
-                    <DetailSidebarRow label={gt("Tags")}>
+                    <DetailSidebarRow label={gt`Tags`}>
                       {props.canMutateEnvironment(selectedTask.environmentId) ? (
                         <TagChipsField
                           tags={selectedTask.tags}
@@ -1703,13 +1699,13 @@ export function TasksView(props: TasksViewProps) {
                       ) : selectedTask.tags.length > 0 ? (
                         selectedTask.tags.join(", ")
                       ) : (
-                        gt("None", { $context: "a task has no tags" })
+                        gt({ context: "a task has no tags" })`None`
                       )}
                     </DetailSidebarRow>
                   )}
                 </dl>
               </DetailSidebarSection>
-              <DetailSidebarSection title={gt("Agent chats")} count={detailRuns.length}>
+              <DetailSidebarSection title={gt`Agent chats`} count={detailRuns.length}>
                 {runFilter !== ALL_FILTER ? (
                   <div className="flex items-center justify-between px-2 py-2 text-sm">
                     <span>{m(taskRunPresentation(runFilter, false)?.label)}</span>
@@ -1718,29 +1714,29 @@ export function TasksView(props: TasksViewProps) {
                       className="hover:underline"
                       onClick={() => setRunFilter(ALL_FILTER)}
                     >
-                      {gt("Show all runs")}
+                      {gt`Show all runs`}
                     </button>
                   </div>
                 ) : null}
                 {detailRunsStatus === "loading" && taskThreads.length === 0 ? (
                   <p className="px-2 py-2 text-sm text-muted-foreground">
-                    {gt("Loading worker runs...")}
+                    {gt`Loading worker runs...`}
                   </p>
                 ) : detailRunsStatus === "error" && taskThreads.length === 0 ? (
                   <p className="px-2 py-2 text-sm text-muted-foreground">
-                    {gt("Could not refresh runs.")}
+                    {gt`Could not refresh runs.`}
                   </p>
                 ) : taskThreads.length === 0 ? (
                   <p className="px-2 py-2 text-sm text-muted-foreground">
                     {runFilter === ALL_FILTER
-                      ? gt("No worker has worked on this task yet.")
-                      : gt("No runs match this status.")}
+                      ? gt`No worker has worked on this task yet.`
+                      : gt`No runs match this status.`}
                   </p>
                 ) : (
                   <>
                     {detailRunsStatus === "error" ? (
                       <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                        {gt("Could not refresh runs.")}
+                        {gt`Could not refresh runs.`}
                       </p>
                     ) : null}
                     <div className="flex min-w-0 flex-col gap-0.5">
@@ -1749,7 +1745,7 @@ export function TasksView(props: TasksViewProps) {
                           run,
                           props.agents,
                           props.providerEntriesByEnvironment.get(run.environmentId),
-                          gt,
+                          m,
                         );
                         return (
                           <TaskThreadLink
@@ -1775,11 +1771,11 @@ export function TasksView(props: TasksViewProps) {
                     className="px-2 py-3 text-sm hover:underline"
                     onClick={() => loadTaskRuns(selectedTask, true)}
                   >
-                    {gt("Load more runs")}
+                    {gt`Load more runs`}
                   </button>
                 ) : null}
               </DetailSidebarSection>
-              <DetailSidebarSection title={gt("More info")} defaultOpen={false}>
+              <DetailSidebarSection title={gt`More info`} defaultOpen={false}>
                 <dl className="flex min-w-0 flex-col gap-0.5">
                   {selectedTask.sourceThreadId ? (
                     <DetailSourceThreadRow
@@ -1788,23 +1784,21 @@ export function TasksView(props: TasksViewProps) {
                       onOpen={props.onOpenThread}
                     />
                   ) : null}
-                  <DetailSidebarRow label={gt("Created", { $context: "date a task was created" })}>
+                  <DetailSidebarRow label={gt({ context: "date a task was created" })`Created`}>
                     {new Date(selectedTask.createdAt).toLocaleDateString()}
                   </DetailSidebarRow>
                   <DetailSidebarRow
-                    label={gt("Updated", { $context: "date a task was last updated" })}
+                    label={gt({ context: "date a task was last updated" })`Updated`}
                   >
                     {new Date(selectedTask.updatedAt).toLocaleDateString()}
                   </DetailSidebarRow>
                   {selectedTask.archivedAt ? (
-                    <DetailSidebarRow
-                      label={gt("Archived", { $context: "date a task was archived" })}
-                    >
+                    <DetailSidebarRow label={gt({ context: "date a task was archived" })`Archived`}>
                       {new Date(selectedTask.archivedAt).toLocaleString()}
                     </DetailSidebarRow>
                   ) : null}
                   {selectedTask.notBefore ? (
-                    <DetailSidebarRow label={gt("Not before")}>
+                    <DetailSidebarRow label={gt`Not before`}>
                       {new Date(selectedTask.notBefore).toLocaleString()}
                     </DetailSidebarRow>
                   ) : null}
@@ -1829,28 +1823,28 @@ export function TasksView(props: TasksViewProps) {
             >
               <LazyMarkdownEditor
                 value={form.description}
-                placeholder={gt("Description…")}
-                ariaLabel={gt("Task description")}
+                placeholder={gt`Description…`}
+                ariaLabel={gt`Task description`}
                 className={DESCRIPTION_EDITOR_CLASS}
                 onChange={(description) => setForm((current) => ({ ...current, description }))}
               />
             </main>
             <DetailColumn stacked={stackedDetail}>
-              <DetailSidebarSection title={gt("Details")}>
+              <DetailSidebarSection title={gt`Details`}>
                 <dl className="flex min-w-0 flex-col gap-0.5">
-                  <DetailSidebarRow label={gt("Title")} controlSelector="input">
+                  <DetailSidebarRow label={gt`Title`} controlSelector="input">
                     <input
                       autoFocus
                       className={DETAIL_INPUT_CLASS}
                       value={form.title}
-                      placeholder={gt("Task title…")}
-                      aria-label={gt("Task title")}
+                      placeholder={gt`Task title…`}
+                      aria-label={gt`Task title`}
                       onChange={(event) =>
                         setForm((current) => ({ ...current, title: event.target.value }))
                       }
                     />
                   </DetailSidebarRow>
-                  <DetailSidebarRow label={gt("Project")} controlSelector="button">
+                  <DetailSidebarRow label={gt`Project`} controlSelector="button">
                     <Select
                       value={
                         selectedProjectOption
@@ -1872,7 +1866,7 @@ export function TasksView(props: TasksViewProps) {
                       <SelectTrigger
                         className={DETAIL_SELECT_TRIGGER_CLASS}
                         variant="ghost"
-                        aria-label={gt("Task project")}
+                        aria-label={gt`Task project`}
                       >
                         <SelectValue>
                           {selectedProject ? (
@@ -1886,7 +1880,7 @@ export function TasksView(props: TasksViewProps) {
                               </span>
                             </span>
                           ) : (
-                            gt("Select project")
+                            gt`Select project`
                           )}
                         </SelectValue>
                       </SelectTrigger>
@@ -1899,9 +1893,9 @@ export function TasksView(props: TasksViewProps) {
                       </SelectPopup>
                     </Select>
                   </DetailSidebarRow>
-                  <DetailSidebarRow label={gt("Status")} controlSelector="input">
+                  <DetailSidebarRow label={gt`Status`} controlSelector="input">
                     <DetailAutocompleteInput
-                      ariaLabel={gt("Task status")}
+                      ariaLabel={gt`Task status`}
                       className={DETAIL_INPUT_CLASS}
                       maxSuggestions={statusOptions.length}
                       onChange={(status) => setForm((current) => ({ ...current, status }))}
@@ -1910,7 +1904,7 @@ export function TasksView(props: TasksViewProps) {
                       value={form.status}
                     />
                   </DetailSidebarRow>
-                  <DetailSidebarRow label={gt("Tags")}>
+                  <DetailSidebarRow label={gt`Tags`}>
                     <TagChipsField
                       tags={splitListInput(form.tags)}
                       suggest={(query) =>
@@ -1964,14 +1958,12 @@ export function TasksView(props: TasksViewProps) {
               >
                 {environmentCount > 1 ? (
                   <div className="rounded-md border border-border bg-muted/35 px-3 py-2 text-sm text-muted-foreground">
-                    {gt(
-                      "Task order is global within each connected environment. Environments are grouped deterministically, and tasks cannot be dragged across that storage boundary.",
-                    )}
+                    {gt`Task order is global within each connected environment. Environments are grouped deterministically, and tasks cannot be dragged across that storage boundary.`}
                   </div>
                 ) : null}
                 {selectedTaskKey ? (
                   <p className="text-sm text-muted-foreground">
-                    {m(detailError) ?? gt("Loading task…")}
+                    {m(detailError) ?? gt`Loading task…`}
                   </p>
                 ) : null}
               </div>
@@ -1979,18 +1971,18 @@ export function TasksView(props: TasksViewProps) {
               {listEmpty ? (
                 // Blank while the list loads: it arrives within a moment.
                 props.status === "loading" ? null : props.status === "offline" ? (
-                  <ListEmptyState title={gt("Tasks unavailable")} hint={m(TASKS_OFFLINE_TEXT)} />
+                  <ListEmptyState title={gt`Tasks unavailable`} hint={m(TASKS_OFFLINE_TEXT)} />
                 ) : props.status === "error" ? (
                   <ListEmptyState
-                    title={gt("Tasks didn't load")}
-                    hint={gt("Notifications has the details.")}
+                    title={gt`Tasks didn't load`}
+                    hint={gt`Notifications has the details.`}
                   />
                 ) : filtersNarrow ? (
-                  <ListEmptyState title={gt("No tasks match the current filters")} />
+                  <ListEmptyState title={gt`No tasks match the current filters`} />
                 ) : (
                   <ListEmptyState
-                    title={gt("No tasks yet")}
-                    hint={gt("Click + to add one, or ask any thread to plan the work for you.")}
+                    title={gt`No tasks yet`}
+                    hint={gt`Click + to add one, or ask any thread to plan the work for you.`}
                   />
                 )
               ) : grouped && grouping ? (
@@ -2057,7 +2049,7 @@ export function TasksView(props: TasksViewProps) {
                       disabled={props.loadingMore}
                       onClick={props.onLoadMore}
                     >
-                      {props.loadingMore ? gt("Loading…") : gt("Load more tasks")}
+                      {props.loadingMore ? gt`Loading…` : gt`Load more tasks`}
                     </Button>
                   </div>
                 ) : (
@@ -2067,7 +2059,7 @@ export function TasksView(props: TasksViewProps) {
                     className="self-center rounded-md border border-border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50"
                     onClick={props.onLoadMore}
                   >
-                    {props.loadingMore ? gt("Loading…") : gt("Load more tasks")}
+                    {props.loadingMore ? gt`Loading…` : gt`Load more tasks`}
                   </button>
                 )
               ) : null}

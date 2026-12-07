@@ -76,13 +76,10 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
   const [tunnelLimit, setTunnelLimit] = useState<number | null>(null);
 
   const reportUpdateFailure = (cause: unknown, reason?: string) => {
-    const message =
-      thrownErrorMessage(cause, m) ?? m(msg("Could not update Cue Connect access."));
+    const message = thrownErrorMessage(cause, m) ?? m(msg("Could not update Cue Connect access."));
     const traceId = findErrorTraceId(cause);
     console.error("[t3-connect] Could not update Cue Connect", { message, traceId, cause });
-    setOperationError(
-      traceId ? m(msg("{message} Trace ID: {traceId}", { message, traceId })) : message,
-    );
+    setOperationError(traceId ? m(msg`${{ message }} Trace ID: ${{ traceId }}`) : message);
     toastManager.add(
       stackedThreadToast({
         type: "error",
@@ -132,11 +129,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       ) {
         reportUpdateFailure(
           new Error(
-            m(
-              msg(
-                "This connection needs permission to view and manage Cue Connect settings.",
-              ),
-            ),
+            m(msg("This connection needs permission to view and manage Cue Connect settings.")),
           ),
         );
         return false;
@@ -175,11 +168,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
           reportUpdateFailure(
             cause,
             relayKeptLink
-              ? m(
-                  msg(
-                    "Disconnected here, but Cue Connect still lists it. Remove it in Account.",
-                  ),
-                )
+              ? m(msg("Disconnected here, but Cue Connect still lists it. Remove it in Account."))
               : undefined,
           );
         }
@@ -196,9 +185,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       }
       const clerkToken = tokenResult.value;
       if (!clerkToken) {
-        reportUpdateFailure(
-          new Error(m(msg("Sign in to Cue Connect before enabling this."))),
-        );
+        reportUpdateFailure(new Error(m(msg("Sign in to Cue Connect before enabling this."))));
         return false;
       }
       if (

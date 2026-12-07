@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -61,6 +62,7 @@ function makeQuitTestInstance(
   const decoder = new TextDecoder();
   const services = Layer.mergeAll(
     NodeServices.layer,
+    NetService.layer,
     Layer.succeed(
       HttpClient.HttpClient,
       HttpClient.make((request) =>

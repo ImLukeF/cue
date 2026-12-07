@@ -295,13 +295,9 @@ export function HoldToTalkGesture(props: HoldToTalkGestureProps) {
         >
           <GestureDetector gesture={panGesture}>
             <Pressable
-              accessibilityLabel={
-                openSettings ? gt("Open microphone settings") : gt("Start dictation")
-              }
+              accessibilityLabel={openSettings ? gt`Open microphone settings` : gt`Start dictation`}
               accessibilityHint={
-                openSettings
-                  ? undefined
-                  : gt("Hold to record and send, or tap to dictate into draft")
+                openSettings ? undefined : gt`Hold to record and send, or tap to dictate into draft`
               }
               accessibilityRole="button"
               accessibilityState={{ disabled: props.disabled }}

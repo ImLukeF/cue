@@ -199,55 +199,57 @@ describe("checkOllamaProviderStatus", () => {
           }),
           { PATH: "/usr/bin" },
         ).pipe(
-          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
-            mockHttpClient((request) => {
-              seenRequests.push({
-                method: request.method,
-                url: request.url,
-                auth: request.headers.authorization,
-              });
-              if (request.url === "http://127.0.0.1:11434/api/tags") {
-                return {
-                  status: 200,
-                  body: {
-                    models: [
-                      { name: "qwen3-coder:latest" },
-                      {
-                        name: "deepseek-v4.1-flash:cloud",
-                        model: "deepseek-v4.1-flash:cloud",
-                        remote_model: "deepseek-v4.1-flash:1017",
-                      },
-                    ],
-                  },
-                };
-              }
-              if (request.url === "http://127.0.0.1:11434/api/me") {
-                return {
-                  status: 200,
-                  body: {
-                    id: "user-1",
-                    email: "luke@example.com",
-                    name: "luke",
-                    plan: "max",
-                  },
-                };
-              }
-              if (request.url === "https://ollama.com/api/tags") {
-                return {
-                  status: 200,
-                  body: {
-                    models: [
-                      { name: "deepseek-v4.1-flash" },
-                      { name: "deepseek-v4.1-flash:1017" },
-                      { name: "gemma4:31b" },
-                      { name: "muse-spark-open" },
-                    ],
-                  },
-                };
-              }
-              return new Error(`Unexpected request: ${request.method} ${request.url}`);
-            }),
+            Layer.mergeAll(
+              mockSpawner("2.1.100 (Claude Code)\n"),
+              mockHttpClient((request) => {
+                seenRequests.push({
+                  method: request.method,
+                  url: request.url,
+                  auth: request.headers.authorization,
+                });
+                if (request.url === "http://127.0.0.1:11434/api/tags") {
+                  return {
+                    status: 200,
+                    body: {
+                      models: [
+                        { name: "qwen3-coder:latest" },
+                        {
+                          name: "deepseek-v4.1-flash:cloud",
+                          model: "deepseek-v4.1-flash:cloud",
+                          remote_model: "deepseek-v4.1-flash:1017",
+                        },
+                      ],
+                    },
+                  };
+                }
+                if (request.url === "http://127.0.0.1:11434/api/me") {
+                  return {
+                    status: 200,
+                    body: {
+                      id: "user-1",
+                      email: "luke@example.com",
+                      name: "luke",
+                      plan: "max",
+                    },
+                  };
+                }
+                if (request.url === "https://ollama.com/api/tags") {
+                  return {
+                    status: 200,
+                    body: {
+                      models: [
+                        { name: "deepseek-v4.1-flash" },
+                        { name: "deepseek-v4.1-flash:1017" },
+                        { name: "gemma4:31b" },
+                        { name: "muse-spark-open" },
+                      ],
+                    },
+                  };
+                }
+                return new Error(`Unexpected request: ${request.method} ${request.url}`);
+              }),
+            ),
           ),
         );
 
@@ -282,18 +284,20 @@ describe("checkOllamaProviderStatus", () => {
           decodeOllamaSettings({ enabled: true, mode: "local", baseUrl: "http://127.0.0.1:11434" }),
           { PATH: "/usr/bin" },
         ).pipe(
-          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
-            mockHttpClient((request) => {
-              seenUrls.push(request.url);
-              if (request.url === "http://127.0.0.1:11434/api/tags") {
-                return { status: 200, body: { models: [{ name: "qwen3-coder:latest" }] } };
-              }
-              if (request.url === "http://127.0.0.1:11434/api/me") {
-                return { status: 401, body: { error: "unauthorized" } };
-              }
-              return new Error(`Unexpected URL ${request.url}`);
-            }),
+            Layer.mergeAll(
+              mockSpawner("2.1.100 (Claude Code)\n"),
+              mockHttpClient((request) => {
+                seenUrls.push(request.url);
+                if (request.url === "http://127.0.0.1:11434/api/tags") {
+                  return { status: 200, body: { models: [{ name: "qwen3-coder:latest" }] } };
+                }
+                if (request.url === "http://127.0.0.1:11434/api/me") {
+                  return { status: 401, body: { error: "unauthorized" } };
+                }
+                return new Error(`Unexpected URL ${request.url}`);
+              }),
+            ),
           ),
         );
 
@@ -320,17 +324,19 @@ describe("checkOllamaProviderStatus", () => {
           decodeOllamaSettings({ enabled: true, mode: "local" }),
           { PATH: "/usr/bin" },
         ).pipe(
-          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
-            mockHttpClient((request) => {
-              if (request.url === "http://localhost:11434/api/tags") {
-                return { status: 200, body: { models: [{ name: "laya:latest" }] } };
-              }
-              if (request.url === "http://localhost:11434/api/me") {
-                return { status: 200, body: { id: "u1", email: "luke@example.com" } };
-              }
-              return new Error("offline");
-            }),
+            Layer.mergeAll(
+              mockSpawner("2.1.100 (Claude Code)\n"),
+              mockHttpClient((request) => {
+                if (request.url === "http://localhost:11434/api/tags") {
+                  return { status: 200, body: { models: [{ name: "laya:latest" }] } };
+                }
+                if (request.url === "http://localhost:11434/api/me") {
+                  return { status: 200, body: { id: "u1", email: "luke@example.com" } };
+                }
+                return new Error("offline");
+              }),
+            ),
           ),
         );
 
@@ -348,12 +354,14 @@ describe("checkOllamaProviderStatus", () => {
           decodeOllamaSettings({ enabled: true, mode: "cloud", apiKey: "" }),
           { PATH: "/usr/bin" },
         ).pipe(
-          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
-            mockHttpClient(() => {
-              called = true;
-              return { status: 200, body: { models: [] } };
-            }),
+            Layer.mergeAll(
+              mockSpawner("2.1.100 (Claude Code)\n"),
+              mockHttpClient(() => {
+                called = true;
+                return { status: 200, body: { models: [] } };
+              }),
+            ),
           ),
         );
 
@@ -371,12 +379,14 @@ describe("checkOllamaProviderStatus", () => {
         decodeOllamaSettings({ enabled: true, mode: "cloud", apiKey: "not a valid api key" }),
         { PATH: "/usr/bin" },
       ).pipe(
-        Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
         Effect.provide(
-          mockHttpClient(() => {
-            called = true;
-            return { status: 200, body: { models: [] } };
-          }),
+          Layer.mergeAll(
+            mockSpawner("2.1.100 (Claude Code)\n"),
+            mockHttpClient(() => {
+              called = true;
+              return { status: 200, body: { models: [] } };
+            }),
+          ),
         ),
       );
 
@@ -405,30 +415,32 @@ describe("checkOllamaProviderStatus", () => {
           }),
           { PATH: "/usr/bin" },
         ).pipe(
-          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
-            mockHttpClient((request) => {
-              seenRequests.push({
-                method: request.method,
-                url: request.url,
-                auth: request.headers.authorization,
-              });
-              if (request.url === "https://ollama.com/api/me") {
+            Layer.mergeAll(
+              mockSpawner("2.1.100 (Claude Code)\n"),
+              mockHttpClient((request) => {
+                seenRequests.push({
+                  method: request.method,
+                  url: request.url,
+                  auth: request.headers.authorization,
+                });
+                if (request.url === "https://ollama.com/api/me") {
+                  return {
+                    status: 200,
+                    body: { ID: "user-1", Email: "cloud@example.com", Name: "cloud-user" },
+                  };
+                }
                 return {
                   status: 200,
-                  body: { ID: "user-1", Email: "cloud@example.com", Name: "cloud-user" },
+                  body: {
+                    models: [
+                      { name: "qwen3-coder:480b-cloud", model: "qwen3-coder:480b-cloud" },
+                      { name: "glm-4.7:cloud", model: "glm-4.7:cloud" },
+                    ],
+                  },
                 };
-              }
-              return {
-                status: 200,
-                body: {
-                  models: [
-                    { name: "qwen3-coder:480b-cloud", model: "qwen3-coder:480b-cloud" },
-                    { name: "glm-4.7:cloud", model: "glm-4.7:cloud" },
-                  ],
-                },
-              };
-            }),
+              }),
+            ),
           ),
         );
 
@@ -460,12 +472,14 @@ describe("checkOllamaProviderStatus", () => {
           decodeOllamaSettings({ enabled: true, mode: "cloud", apiKey: "bad-key" }),
           { PATH: "/usr/bin" },
         ).pipe(
-          Effect.provide(mockSpawner("2.1.100 (Claude Code)\n")),
           Effect.provide(
-            mockHttpClient((request) =>
-              request.url === "https://ollama.com/api/me"
-                ? { status: 401, body: { error: "invalid credentials" } }
-                : { status: 200, body: { models: [{ name: "glm-5.4" }] } },
+            Layer.mergeAll(
+              mockSpawner("2.1.100 (Claude Code)\n"),
+              mockHttpClient((request) =>
+                request.url === "https://ollama.com/api/me"
+                  ? { status: 401, body: { error: "invalid credentials" } }
+                  : { status: 200, body: { models: [{ name: "glm-5.4" }] } },
+              ),
             ),
           ),
         );

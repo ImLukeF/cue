@@ -44,18 +44,16 @@ export function ReleaseBridgeCoordinator() {
           stackedThreadToast({
             type: "success",
             title:
-              kind === "merge"
-                ? gt("Merging to main in background")
-                : gt("Deploying in background"),
-            description: gt("Your thread stays free. Watch Live for status."),
+              kind === "merge" ? gt`Merging to main in background` : gt`Deploying in background`,
+            description: gt`Your thread stays free. Watch Live for status.`,
           }),
         );
       } catch (error) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: kind === "merge" ? gt("Couldn't start merge") : gt("Couldn't start deploy"),
-            description: error instanceof Error ? error.message : gt("Try again."),
+            title: kind === "merge" ? gt`Couldn't start merge` : gt`Couldn't start deploy`,
+            description: error instanceof Error ? error.message : gt`Try again.`,
           }),
         );
       }
@@ -183,8 +181,8 @@ function ReleaseStatusSync(props: {
               toastManager.add(
                 stackedThreadToast({
                   type: "error",
-                  title: gt("Couldn't start deploy"),
-                  description: error instanceof Error ? error.message : gt("Try again."),
+                  title: gt`Couldn't start deploy`,
+                  description: error instanceof Error ? error.message : gt`Try again.`,
                 }),
               );
             })
@@ -194,22 +192,19 @@ function ReleaseStatusSync(props: {
           toastManager.add(
             stackedThreadToast({
               type: "info",
-              title: gt("Auto-deploying {project}", { project: deployStatus.projectTitle }),
+              title: gt`Auto-deploying ${{ project: deployStatus.projectTitle }}`,
               description:
                 !deployStatus.isSelfApp && deployStatus.autoRestartApp
-                  ? gt("Building in background and restarting automatically.")
-                  : gt("Building in background. You'll be notified when ready."),
+                  ? gt`Building in background and restarting automatically.`
+                  : gt`Building in background. You'll be notified when ready.`,
             }),
           );
         } else {
           const count = deployStatus.undeployedCommits;
           const toastTitle =
             count === 1
-              ? gt("1 undeployed commit in {project}", { project: deployStatus.projectTitle })
-              : gt("{count} undeployed commits in {project}", {
-                  count,
-                  project: deployStatus.projectTitle,
-                });
+              ? gt`1 undeployed commit in ${{ project: deployStatus.projectTitle }}`
+              : gt`${{ count }} undeployed commits in ${{ project: deployStatus.projectTitle }}`;
           const deployProjectId = deployStatus.projectId;
           toastManager.add(
             stackedThreadToast({
@@ -217,15 +212,15 @@ function ReleaseStatusSync(props: {
               title: toastTitle,
               description: title,
               actionProps: {
-                children: gt("Deploy"),
+                children: gt`Deploy`,
                 onClick: () => {
                   void startThreadRelease(threadEnvironmentId, threadId, "deploy").catch(
                     (error) => {
                       toastManager.add(
                         stackedThreadToast({
                           type: "error",
-                          title: gt("Couldn't start deploy"),
-                          description: error instanceof Error ? error.message : gt("Try again."),
+                          title: gt`Couldn't start deploy`,
+                          description: error instanceof Error ? error.message : gt`Try again.`,
                         }),
                       );
                     },
@@ -236,7 +231,7 @@ function ReleaseStatusSync(props: {
                 ? {
                     data: {
                       secondaryActionProps: {
-                        children: gt("Auto-deploy"),
+                        children: gt`Auto-deploy`,
                         onClick: () => {
                           void readTasksWebClient(threadEnvironmentId)
                             .bots.setProjectReleasePrefs({
@@ -259,9 +254,9 @@ function ReleaseStatusSync(props: {
                               toastManager.add(
                                 stackedThreadToast({
                                   type: "error",
-                                  title: gt("Couldn't enable auto-deploy"),
+                                  title: gt`Couldn't enable auto-deploy`,
                                   description:
-                                    error instanceof Error ? error.message : gt("Try again."),
+                                    error instanceof Error ? error.message : gt`Try again.`,
                                 }),
                               );
                             });

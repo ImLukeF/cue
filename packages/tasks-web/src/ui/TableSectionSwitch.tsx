@@ -24,7 +24,7 @@ export function TableSectionSwitch(props: {
 
   return (
     <ToggleGroup
-      aria-label={props.hideLive ? gt("Tasks, automations, or plan") : gt("Live activity or plan")}
+      aria-label={props.hideLive ? gt`Tasks, automations, or plan` : gt`Live activity or plan`}
       variant="segmented-outline"
       value={[normalizedValue]}
       onValueChange={(value) => {
@@ -34,41 +34,37 @@ export function TableSectionSwitch(props: {
     >
       {props.hideLive ? (
         <>
-          <ToggleGroupItem value="tasks" aria-label={gt("Tasks")} data-track="tasks.section.tasks">
-            <HeaderSwitchLabel
-              icon={ListTodoIcon}
-              label={gt("Tasks")}
-              compactBelow="workersHeader"
-            />
+          <ToggleGroupItem value="tasks" aria-label={gt`Tasks`} data-track="tasks.section.tasks">
+            <HeaderSwitchLabel icon={ListTodoIcon} label={gt`Tasks`} compactBelow="workersHeader" />
           </ToggleGroupItem>
           <ToggleGroupItem
             value="automations"
-            aria-label={gt("Automations")}
+            aria-label={gt`Automations`}
             data-track="tasks.section.automations"
           >
             <HeaderSwitchLabel
               icon={CalendarClockIcon}
-              label={gt("Automations")}
+              label={gt`Automations`}
               compactBelow="workersHeader"
             />
           </ToggleGroupItem>
-          <ToggleGroupItem value="plan" aria-label={gt("Plan")} data-track="tasks.section.plan">
+          <ToggleGroupItem value="plan" aria-label={gt`Plan`} data-track="tasks.section.plan">
             <HeaderSwitchLabel
               icon={ClipboardListIcon}
-              label={gt("Plan")}
+              label={gt`Plan`}
               compactBelow="workersHeader"
             />
           </ToggleGroupItem>
         </>
       ) : (
         <>
-          <ToggleGroupItem value="live" aria-label={gt("Live")} data-track="tasks.section.live">
-            <HeaderSwitchLabel icon={CpuIcon} label={gt("Live")} compactBelow="workersHeader" />
+          <ToggleGroupItem value="live" aria-label={gt`Live`} data-track="tasks.section.live">
+            <HeaderSwitchLabel icon={CpuIcon} label={gt`Live`} compactBelow="workersHeader" />
           </ToggleGroupItem>
-          <ToggleGroupItem value="plan" aria-label={gt("Plan")} data-track="tasks.section.plan">
+          <ToggleGroupItem value="plan" aria-label={gt`Plan`} data-track="tasks.section.plan">
             <HeaderSwitchLabel
               icon={ClipboardListIcon}
-              label={gt("Plan")}
+              label={gt`Plan`}
               compactBelow="workersHeader"
             />
           </ToggleGroupItem>

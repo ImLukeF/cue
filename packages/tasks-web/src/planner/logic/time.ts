@@ -1,7 +1,5 @@
 /** Wall-clock times and durations of schedule entries; ported from wande's calendar time helpers. */
-import { gtFallback, type useGT } from "gt-react";
-
-type GT = ReturnType<typeof useGT>;
+import { mFallback, msg, type M } from "gt-react";
 
 export const MINUTES_IN_DAY = 24 * 60;
 /** The calendar grid's slot: a quarter hour. */
@@ -91,34 +89,39 @@ export function formatHourLabel(hour: number, locale?: string): string {
   return formatTime(`${String(hour).padStart(2, "0")}:00`, locale);
 }
 
-/** Components pass their `useGT()`; without it the text stays English. */
-export function formatDuration(minutes: number, gt: GT = gtFallback): string {
+/** Components pass their `useMessages()`; without it the text stays English. */
+export function formatDuration(minutes: number, resolve: M = mFallback): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (hours === 0) {
-    return gt("{minutes}m", { minutes: rest, $context: "a duration in minutes, abbreviated" });
+    return resolve(msg({ context: "a duration in minutes, abbreviated" })`${{ minutes: rest }}m`);
   }
   return rest === 0
-    ? gt("{hours}h", { hours, $context: "a duration in hours, abbreviated" })
-    : gt("{hours}h {minutes}m", {
-        hours,
-        minutes: rest,
-        $context: "a duration in hours and minutes, abbreviated",
-      });
+    ? resolve(msg({ context: "a duration in hours, abbreviated" })`${{ hours }}h`)
+    : resolve(
+        msg({
+          context: "a duration in hours and minutes, abbreviated",
+        })`${{ hours }}h ${{ minutes: rest }}m`,
+      );
 }
 
 /**
  * The card's timing line: start time and explicit duration, either may be
- * missing. Components pass their `useGT()`; without it the text stays English.
+ * missing. Components pass their `useMessages()`; without it the text stays English.
  */
-export function entryTimingLabel(entry: EntryTiming, locale?: string, gt: GT = gtFallback): string {
+export function entryTimingLabel(
+  entry: EntryTiming,
+  locale?: string,
+  resolve: M = mFallback,
+): string {
   return [
     entry.startTime ? formatTime(entry.startTime, locale) : null,
     entry.durationMinutes !== null
-      ? gt("{minutes}m", {
-          minutes: entry.durationMinutes,
-          $context: "a duration in minutes, abbreviated",
-        })
+      ? resolve(
+          msg({
+            context: "a duration in minutes, abbreviated",
+          })`${{ minutes: entry.durationMinutes }}m`,
+        )
       : null,
   ]
     .filter((part) => part !== null)

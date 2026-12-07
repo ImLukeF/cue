@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages, type GT, type M } from "gt-react";
 import { useCallback, useEffect, useState } from "react";
 import type {
   TaskScheduleSettings,
@@ -69,7 +69,7 @@ function useScheduleSettings(environmentId: string) {
         .then(setSettings, (error: unknown) =>
           toastManager.add({
             type: "error",
-            title: gt("Couldn't change the reminder settings"),
+            title: gt`Couldn't change the reminder settings`,
             description: errorMessage(error),
           }),
         );
@@ -86,6 +86,7 @@ function useScheduleSettings(environmentId: string) {
  */
 export function ReminderSettings() {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId } = usePlanner();
   const [settings, update, loadFailed, retry] = useScheduleSettings(environmentId);
   if (!settings && loadFailed)
@@ -100,20 +101,20 @@ export function ReminderSettings() {
       </p>
     );
   if (!settings)
-    return <p className="text-xs text-muted-foreground">{gt("Loading the reminder settings…")}</p>;
+    return <p className="text-xs text-muted-foreground">{gt`Loading the reminder settings…`}</p>;
   const zone = settings.scheduleTimeZone ?? settings.serverTimeZone;
   const browser = browserTimeZone();
   return (
     <div className="flex flex-col gap-4">
       <Label className="flex items-center justify-between gap-3">
-        {gt("Reminders")}
+        {gt`Reminders`}
         <Switch
           checked={settings.remindersEnabled}
           onCheckedChange={(checked) => update({ remindersEnabled: checked })}
         />
       </Label>
       <div className="flex flex-col gap-1.5">
-        <Label>{gt("Remind before")}</Label>
+        <Label>{gt`Remind before`}</Label>
         <Select
           disabled={!settings.remindersEnabled}
           value={String(settings.reminderLeadMinutes)}
@@ -122,21 +123,21 @@ export function ReminderSettings() {
           }}
         >
           <SelectTrigger size="sm">
-            <SelectValue>{leadLabel(settings.reminderLeadMinutes, gt)}</SelectValue>
+            <SelectValue>{leadLabel(settings.reminderLeadMinutes, gt, m)}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
             {[...new Set([...LEAD_MINUTES, settings.reminderLeadMinutes])]
               .sort((a, b) => a - b)
               .map((minutes) => (
                 <SelectItem key={minutes} value={String(minutes)}>
-                  {leadLabel(minutes, gt)}
+                  {leadLabel(minutes, gt, m)}
                 </SelectItem>
               ))}
           </SelectPopup>
         </Select>
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label>{gt("Time zone of the schedule")}</Label>
+        <Label>{gt`Time zone of the schedule`}</Label>
         <Select
           value={settings.scheduleTimeZone ?? SERVER_ZONE}
           onValueChange={(value) => {
@@ -145,13 +146,12 @@ export function ReminderSettings() {
         >
           <SelectTrigger size="sm">
             <SelectValue>
-              {settings.scheduleTimeZone ??
-                gt("Server's ({zone})", { zone: settings.serverTimeZone })}
+              {settings.scheduleTimeZone ?? gt`Server's (${{ zone: settings.serverTimeZone }})`}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
             <SelectItem value={SERVER_ZONE}>
-              {gt("Server's ({zone})", { zone: settings.serverTimeZone })}
+              {gt`Server's (${{ zone: settings.serverTimeZone }})`}
             </SelectItem>
             {timeZones().map((name) => (
               <SelectItem key={name} value={name}>
@@ -162,10 +162,7 @@ export function ReminderSettings() {
         </Select>
         {zone !== browser ? (
           <p className="text-xs text-muted-foreground">
-            {gt("Times are reminded as {zone} time; this device is on {browser}.", {
-              zone,
-              browser,
-            })}
+            {gt`Times are reminded as ${{ zone }} time; this device is on ${{ browser }}.`}
           </p>
         ) : null}
       </div>
@@ -173,6 +170,6 @@ export function ReminderSettings() {
   );
 }
 
-function leadLabel(minutes: number, gt: ReturnType<typeof useGT>): string {
-  return minutes === 0 ? gt("At the start") : formatDuration(minutes, gt);
+function leadLabel(minutes: number, gt: GT, m: M): string {
+  return minutes === 0 ? gt`At the start` : formatDuration(minutes, m);
 }

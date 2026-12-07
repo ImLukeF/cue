@@ -28,6 +28,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import {
   WorkspaceMcpToolsLive,
@@ -305,6 +306,7 @@ it.effect("replaces upstream's project-scoped t3_thread_search when registered a
         Layer.provide(
           Layer.mergeAll(
             layer,
+            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(ThreadSearch.ThreadSearch)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ),

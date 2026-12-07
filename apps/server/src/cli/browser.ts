@@ -58,7 +58,14 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
 const aptOffers = Effect.fn("browserSetup.aptOffers")(function* (name: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const policy = yield* spawner
-    .string(ChildProcess.make("apt-cache", ["policy", name], { stdin: "ignore", stderr: "ignore" }))
+    .string(
+      ChildProcess.make("apt-cache", ["policy", name], {
+        stdin: "ignore",
+        stderr: "ignore",
+        env: { LC_ALL: "C" },
+        extendEnv: true,
+      }),
+    )
     .pipe(Effect.orElseSucceed(() => ""));
   const candidate = /Candidate:\s*(\S+)/.exec(policy)?.[1];
   return candidate !== undefined && candidate !== "(none)";
@@ -110,9 +117,7 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
   Command.withHandler(({ baseDir }) =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "linux") {
-        return yield* Console.log(
-          "Nothing to set up: Cue's browser runs as is on this system.",
-        );
+        return yield* Console.log("Nothing to set up: Cue's browser runs as is on this system.");
       }
       const fs = yield* FileSystem.FileSystem;
       const isRoot = (yield* HostProcess.UserId) === 0;

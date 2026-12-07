@@ -5,7 +5,7 @@ import type { InstructionFileEntry } from "@t3tools/tasks-contracts/v1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import InstructionsPanel from "../../../../packages/tasks-web/src/instructions/InstructionsPanel";
+import InstructionsPanel from "@t3tools/tasks-web/instructions";
 import { render } from "../../test/render";
 
 const mockFiles: InstructionFileEntry[] = [

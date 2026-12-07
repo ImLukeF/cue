@@ -113,7 +113,7 @@ function SignInTerminal({
           ...(instanceId === null
             ? {}
             : { providerInstanceId: ProviderInstanceId.make(instanceId) }),
-          label: gt("Sign in"),
+          label: gt`Sign in`,
           keybindings: serverConfig.keybindings,
         }}
         showTerminal
@@ -122,8 +122,8 @@ function SignInTerminal({
         onSessionExited={() => undefined}
         status={
           canOperateTerminal
-            ? gt("Review the command, then press Enter to run it.")
-            : gt("This connection cannot control terminals.")
+            ? gt`Review the command, then press Enter to run it.`
+            : gt`This connection cannot control terminals.`
         }
         actions={
           <Button
@@ -214,6 +214,7 @@ function AppSetup({
           enabled={provider.enabled}
           readOnly={!canManageProviders}
           onEnable={() => void turnOn()}
+          displayName={resolveProviderInstanceDisplayName(provider)}
         />
       ) : !provider.enabled ? (
         <div className="flex items-center justify-between gap-3 px-2 py-2">

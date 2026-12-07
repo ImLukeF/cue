@@ -1,8 +1,5 @@
 import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
-import {
-  CUE_DEVELOPMENT_PROTOCOL_SCHEME,
-  CUE_PROTOCOL_SCHEME,
-} from "@t3tools/shared/cueIdentity";
+import { CUE_DEVELOPMENT_PROTOCOL_SCHEME, CUE_PROTOCOL_SCHEME } from "@t3tools/shared/cueIdentity";
 
 export const browserApiCorsAllowedMethods = ["GET", "POST", "OPTIONS"] as const;
 export const browserApiCorsAllowedHeaders = [
@@ -11,8 +8,11 @@ export const browserApiCorsAllowedHeaders = [
   "traceparent",
   "content-type",
   "dpop",
+  "if-none-match",
+  "if-modified-since",
   ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
+export const browserApiCorsExposedHeaders = ["etag"] as const;
 
 export const DESKTOP_RENDERER_ORIGINS = [
   `${CUE_PROTOCOL_SCHEME}://app`,

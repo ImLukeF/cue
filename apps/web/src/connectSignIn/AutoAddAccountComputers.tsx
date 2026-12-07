@@ -118,8 +118,8 @@ export function AutoAddAccountComputers({
     if (result._tag === "Success") {
       toastManager.add({
         type: "success",
-        title: gt("Environment added"),
-        description: gt("Connecting to {label} through Cue Connect.", { label }),
+        title: gt`Environment added`,
+        description: gt`Connecting to ${{ label }} through Cue Connect.`,
       });
       return;
     }
@@ -128,11 +128,9 @@ export function AutoAddAccountComputers({
     console.error("[t3-connect] Could not add the account's computer", { environmentId, cause });
     toastManager.add({
       type: "error",
-      title: gt("Could not add {label}", { label }),
+      title: gt`Could not add ${{ label }}`,
       description:
-        cause instanceof Error
-          ? cause.message
-          : gt("Could not connect through Cue Connect."),
+        cause instanceof Error ? cause.message : gt`Could not connect through Cue Connect.`,
     });
   });
   const addNewComputers = useEffectEvent(

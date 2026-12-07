@@ -22,7 +22,7 @@ const decodeCapabilities = Schema.decodeUnknownSync(
 );
 export type KdeCapturePaths = { readonly bundle: string; readonly dataHome: string };
 
-export function kdeCapturePaths(paths: KdeCapturePaths) {
+function kdeCapturePaths(paths: KdeCapturePaths) {
   return {
     executable: NodePath.join(paths.dataHome, "t3code", "kde-capture", KDE_CAPTURE_EXECUTABLE),
     desktop: NodePath.join(paths.dataHome, "applications", DESKTOP_FILE),
@@ -115,8 +115,7 @@ export class KdeCaptureSetup {
       if (!bundle)
         return {
           status: "error",
-          message:
-            "The capture helper is missing from this build. Update or reinstall Cue.",
+          message: "The capture helper is missing from this build. Update or reinstall Cue.",
         };
       if (!installed.equals(bundle) || entry.toString() !== kdeCaptureDesktopEntry(executable))
         return {
@@ -160,9 +159,7 @@ export class KdeCaptureSetup {
     } else {
       const bundle = await regularFile(this.paths.bundle);
       if (!bundle)
-        throw new Error(
-          "The capture helper is missing from this build. Update or reinstall Cue.",
-        );
+        throw new Error("The capture helper is missing from this build. Update or reinstall Cue.");
       await NodeFSP.mkdir(directory, { recursive: true });
       await NodeFSP.mkdir(NodePath.dirname(desktop), { recursive: true });
       const staging = await NodeFSP.mkdtemp(NodePath.join(directory, ".install-"));

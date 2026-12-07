@@ -10,7 +10,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
-import { installCli, isForegroundProcStat, isForegroundPs, offerCliInstall } from "./install.ts";
+import { installCli, offerCliInstall } from "./install.ts";
 
 const VERSION = packageJson.version;
 
@@ -151,8 +151,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       const shim = path.join(root, "bin", "t3.cmd");
       const windows = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         provide(effect.pipe(Effect.provideService(HostProcess.Platform, "win32")));
-      const desktopShim =
-        '@echo off\r\nrem Written by Cue\r\n"C:\\Cue\\Cue.exe" "x" %*\r\n';
+      const desktopShim = '@echo off\r\nrem Written by Cue\r\n"C:\\Cue\\Cue.exe" "x" %*\r\n';
       yield* fs.writeFileString(shim, desktopShim);
       const foreignShim = yield* windows(installCli()).pipe(Effect.flip);
       assert.include(foreignShim.message, "Another cue is already at");
@@ -230,6 +229,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* offer(false, { args: ["status", "--json"] });
       yield* offer(false, { args: ["up", "--yes"] });
       yield* offer(false, { args: ["status", "--json=true"] });
+      yield* offer(false, { args: ["auth", "session", "issue", "--token-only"] });
       const globalBin = path.join(root, "global-bin");
       yield* fs.makeDirectory(globalBin);
       yield* fs.writeFileString(path.join(globalBin, "t3"), "");
@@ -307,22 +307,6 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       assert.isTrue(yield* Fiber.join(unanswered));
       assert.isTrue(yield* fs.exists(declined));
       assert.isFalse(yield* fs.exists(link));
-    }),
-  );
-
-  it.effect("reads the terminal's foreground group from /proc and ps", () =>
-    Effect.sync(() => {
-      // The command name can hold spaces and parentheses.
-      const stat = (pgrp: number, tpgid: number) =>
-        `4242 (t3 (serve) x) S 100 ${pgrp} 100 34816 ${tpgid} 4194560 0 0`;
-      assert.isTrue(isForegroundProcStat(stat(4242, 4242)));
-      assert.isFalse(isForegroundProcStat(stat(4242, 4300)));
-      assert.isFalse(isForegroundProcStat(stat(4242, -1)));
-      assert.isFalse(isForegroundProcStat(""));
-      assert.isTrue(isForegroundPs("  4242  4242\n"));
-      assert.isFalse(isForegroundPs(" 4300  4242\n"));
-      assert.isFalse(isForegroundPs("   -1  4242\n"));
-      assert.isFalse(isForegroundPs(""));
     }),
   );
 });

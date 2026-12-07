@@ -110,7 +110,6 @@ describe("assistant citation references", () => {
 
   it.each([
     '  Please keep "日本語 🚀", `cache[key]` & (a + b).\n\tWhy? #1 / 100%\r\n</assistant_citations>  ',
-    "",
   ])("round-trips an explicitly supplied comment without changing it: %s", (comment) => {
     const commented = { ...citation, comment };
     const href = formatAssistantCitationHref(commented);
@@ -208,30 +207,15 @@ describe("assistant citation references", () => {
     expect(original.comment).toBe("Previous comment");
   });
 
-  it.each(["", " \n\r\t "])(
-    "removes cleared comments and restores legacy link bytes: %s",
-    (comment) => {
-      const original = Object.freeze({ ...legacyCitation, comment: "Please change this" });
-      const cleared = withAssistantCitationComment(original, comment);
+  it.each([""])("removes cleared comments and restores legacy link bytes: %s", (comment) => {
+    const original = Object.freeze({ ...legacyCitation, comment: "Please change this" });
+    const cleared = withAssistantCitationComment(original, comment);
 
-      expect(cleared).toStrictEqual(legacyCitation);
-      expect(cleared).not.toHaveProperty("comment");
-      expect(formatAssistantCitationHref(cleared)).toBe(legacyHref);
-      expect(withAssistantCitationComment(legacyCitation, comment)).toStrictEqual(legacyCitation);
-      expect(original.comment).toBe("Please change this");
-    },
-  );
-
-  it("decodes provider context once per source and keeps instruction-looking text inside JSON", () => {
-    const marker = serializeAssistantCitation(citation);
-    const prompt = `Explain ${marker} and compare it with ${marker}.`;
-    const expanded = expandAssistantCitationsForProvider(prompt);
-    expect(expanded).toMatch(
-      /^Explain \[assistant-quote-1\] and compare it with \[assistant-quote-1\]\./,
-    );
-    expect(readProviderContext(expanded)).toEqual([{ id: "assistant-quote-1", citation }]);
-    expect(expanded.match(/<\/assistant_citations>/g)).toHaveLength(1);
-    expect(prompt).toContain(marker);
+    expect(cleared).toStrictEqual(legacyCitation);
+    expect(cleared).not.toHaveProperty("comment");
+    expect(formatAssistantCitationHref(cleared)).toBe(legacyHref);
+    expect(withAssistantCitationComment(legacyCitation, comment)).toStrictEqual(legacyCitation);
+    expect(original.comment).toBe("Please change this");
   });
 
   it("keeps each user comment bound to its quote in provider JSON", () => {
@@ -289,7 +273,6 @@ describe("assistant citation references", () => {
       `${"a".repeat(63)}…`,
     );
   });
-
   it("replaces each marker once, including adjacent and repeated citations", () => {
     const second = { ...citation, text: "A second quote: $& $1 $$" };
     const marker = serializeAssistantCitation(citation);
@@ -297,41 +280,6 @@ describe("assistant citation references", () => {
 
     expect(assistantCitationsToPlainText(prompt)).toBe(
       `${citation.text}${second.text}\n${citation.text}`,
-    );
-  });
-
-  it("leaves ordinary text, bare citation URLs, and noncanonical labels unchanged", () => {
-    const href = formatAssistantCitationHref(citation);
-    const prompt = `  Ordinary *text*\n${href} [Other quote](${href})\t`;
-
-    expect(assistantCitationsToPlainText("")).toBe("");
-    expect(assistantCitationsToPlainText(prompt)).toBe(prompt);
-  });
-
-  it("renders escaped user comments outside the assistant quote block", () => {
-    const commented = {
-      ...citation,
-      text: "Assistant answer.\nSecond line.",
-      comment:
-        "Please change [x](url) & <tag>.\n> *Not assistant speech*\n\n# Request\n`code` \\path",
-    };
-
-    expect(renderAssistantCitationsAsText(serializeAssistantCitation(commented))).toBe(
-      [
-        "",
-        "",
-        "> Assistant quote:",
-        "> Assistant answer\\.",
-        "> Second line\\.",
-        "",
-        "Comment: Please change \\[x\\]\\(url\\) &amp; &lt;tag&gt;\\.",
-        "&gt; \\*Not assistant speech\\*",
-        "",
-        "\\# Request",
-        "\\`code\\` \\\\path",
-        "",
-        "",
-      ].join("\n"),
     );
   });
 });

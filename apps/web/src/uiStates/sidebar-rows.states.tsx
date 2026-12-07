@@ -10,6 +10,7 @@ import {
   type DraftSessionState,
 } from "../composerDraftStore";
 import { SidebarDraftBlock } from "../components/sidebar/SidebarDraftBlock";
+import { resolveSidebarRowLayout } from "../components/sidebar/sidebarRowLayout";
 import { shortcutLabelForCommand, threadJumpCommandForIndex } from "../keybindings";
 import { cn } from "../lib/utils";
 import { SIDEBAR_LIST_ROW_SPACING, SIDEBAR_SECTION_GAP } from "../sidebarMetrics/sidebarMetrics";
@@ -166,6 +167,7 @@ function draftState(
           projectByKey={new Map([[projectKey, project]])}
           projectDisplayNameByKey={new Map([[projectKey, project.title]])}
           routeDraftId={options.active ? DRAFT_ID : null}
+          layout={resolveSidebarRowLayout({})}
           onNavigateToDraft={noop}
           onDraftContextMenu={noop}
         />

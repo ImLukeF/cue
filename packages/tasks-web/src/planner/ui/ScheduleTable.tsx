@@ -1,4 +1,4 @@
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages, type Msg } from "gt-react";
 import { useId, useState } from "react";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import type { TaskScheduleEntry, TaskScheduleEntryStatus } from "@t3tools/tasks-contracts/v1";
@@ -42,9 +42,9 @@ import { ConfirmDeleteDialog } from "./TaskDialogs.tsx";
 import { DurationField, TimeField } from "./TimeField.tsx";
 
 const PAGE = 10;
-const STATUS_LABELS: Record<TaskScheduleEntryStatus, string> = {
+const STATUS_LABELS: Record<TaskScheduleEntryStatus, string | Msg> = {
   open: msg("Not done"),
-  done: msg("Done", { $context: "status of a planned day entry" }),
+  done: msg({ context: "status of a planned day entry" })`Done`,
   skipped: msg("Skipped"),
 };
 
@@ -80,7 +80,7 @@ function TimeCell(props: { readonly entry: TaskScheduleEntry }) {
       <PopoverTrigger render={<Button size="xs" variant="ghost" />}>
         {props.entry.startTime
           ? formatTime(props.entry.startTime, locale)
-          : gt("Set", { $context: "button that sets a missing value" })}
+          : gt({ context: "button that sets a missing value" })`Set`}
       </PopoverTrigger>
       <PopoverPopup align="start" padding="compact">
         <form
@@ -93,10 +93,10 @@ function TimeCell(props: { readonly entry: TaskScheduleEntry }) {
           <TimeField value={value} onChange={setValue} autoFocus />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
             <Button size="sm" type="submit">
-              {gt("Save")}
+              {gt`Save`}
             </Button>
           </div>
         </form>
@@ -107,14 +107,15 @@ function TimeCell(props: { readonly entry: TaskScheduleEntry }) {
 
 function DurationCell(props: { readonly entry: TaskScheduleEntry }) {
   const gt = useGT();
+  const m = useMessages();
   const { store } = usePlanner();
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button size="xs" variant="ghost" />}>
         {props.entry.durationMinutes !== null
-          ? formatDuration(props.entry.durationMinutes, gt)
-          : gt("Set", { $context: "button that sets a missing value" })}
+          ? formatDuration(props.entry.durationMinutes, m)
+          : gt({ context: "button that sets a missing value" })`Set`}
       </PopoverTrigger>
       <PopoverPopup align="start" padding="compact">
         <div className="w-44">
@@ -185,9 +186,9 @@ function AddEntryDialog(props: {
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{gt("Add to the schedule")}</DialogTitle>
+          <DialogTitle>{gt`Add to the schedule`}</DialogTitle>
           <DialogDescription>
-            {gt("Pick a day, and a time and duration if the task has them.")}
+            {gt`Pick a day, and a time and duration if the task has them.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -201,11 +202,11 @@ function AddEntryDialog(props: {
             />
             <div className="flex w-44 flex-col gap-3">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`${id}-time`}>{gt("Time (optional)")}</Label>
+                <Label htmlFor={`${id}-time`}>{gt`Time (optional)`}</Label>
                 <TimeField id={`${id}-time`} value={time} onChange={setTime} />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label>{gt("Duration")}</Label>
+                <Label>{gt`Duration`}</Label>
                 <DurationField value={duration} onChange={setDuration} />
               </div>
             </div>
@@ -213,7 +214,7 @@ function AddEntryDialog(props: {
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={close}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <Button
             disabled={!date}
@@ -228,7 +229,7 @@ function AddEntryDialog(props: {
               close();
             }}
           >
-            {gt("Add")}
+            {gt`Add`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -256,12 +257,12 @@ export function ScheduleTable(props: {
   return (
     <div className="flex flex-col gap-2">
       {props.entries === undefined ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">{gt("Loading…")}</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">{gt`Loading…`}</p>
       ) : entries.length === 0 ? (
         <div className="flex justify-center py-6">
           <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
             <PlusIcon />
-            {gt("Add first entry")}
+            {gt`Add first entry`}
           </Button>
         </div>
       ) : (
@@ -269,12 +270,12 @@ export function ScheduleTable(props: {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{gt("Date")}</TableHead>
-                <TableHead>{gt("Start", { $context: "column header: start time" })}</TableHead>
-                <TableHead>{gt("Duration")}</TableHead>
-                <TableHead>{gt("Status")}</TableHead>
+                <TableHead>{gt`Date`}</TableHead>
+                <TableHead>{gt({ context: "column header: start time" })`Start`}</TableHead>
+                <TableHead>{gt`Duration`}</TableHead>
+                <TableHead>{gt`Status`}</TableHead>
                 <TableHead>
-                  <span className="sr-only">{gt("Delete")}</span>
+                  <span className="sr-only">{gt`Delete`}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -314,7 +315,7 @@ export function ScheduleTable(props: {
                     <Button
                       size="icon-xs"
                       variant="ghost-destructive"
-                      aria-label={gt("Delete entry")}
+                      aria-label={gt`Delete entry`}
                       onClick={() => setDeleting(entry.id)}
                     >
                       <Trash2Icon />
@@ -326,11 +327,11 @@ export function ScheduleTable(props: {
           </Table>
           <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
             <PlusIcon />
-            {gt("Add entry")}
+            {gt`Add entry`}
           </Button>
           {remaining > 0 ? (
             <Button size="sm" variant="ghost" onClick={() => setVisible((count) => count + PAGE)}>
-              {gt("Load more ({count})", { count: remaining })}
+              {gt`Load more (${{ count: remaining }})`}
             </Button>
           ) : null}
         </>
@@ -338,8 +339,8 @@ export function ScheduleTable(props: {
       <AddEntryDialog taskId={props.taskId} open={adding} onOpenChange={setAdding} />
       <ConfirmDeleteDialog
         open={deleting !== null}
-        title={gt("Delete entry")}
-        description={gt("This day is taken off the task's schedule. The task stays.")}
+        title={gt`Delete entry`}
+        description={gt`This day is taken off the task's schedule. The task stays.`}
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
         }}

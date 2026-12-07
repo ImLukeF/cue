@@ -89,7 +89,7 @@ const make = Effect.gen(function* () {
     return hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING !== "1";
   });
 
-  const pingNow = Effect.fn("InstallPing.pingNow")(function* () {
+  const pingNow = Effect.gen(function* () {
     if (pingUrl === undefined) return false;
     if (!(yield* waitForShellConsent)) return false;
 
@@ -121,7 +121,7 @@ const make = Effect.gen(function* () {
         Effect.logDebug("Install ping failed", { cause }).pipe(Effect.as(false)),
       ),
     );
-  })();
+  }).pipe(Effect.withSpan("InstallPing.pingNow"));
 
   if (pingUrl !== undefined) {
     yield* pingNow.pipe(

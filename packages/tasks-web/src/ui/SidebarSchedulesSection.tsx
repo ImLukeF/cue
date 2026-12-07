@@ -13,7 +13,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../../../../apps/web/src/i18n/messages.ts";
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -206,8 +207,8 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       toastManager.add(
         stackedThreadToast({
           type: "info",
-          title: gt("Open a project first"),
-          description: gt("Add a project before creating a schedule."),
+          title: gt`Open a project first`,
+          description: gt`Add a project before creating a schedule.`,
         }),
       );
       return;
@@ -219,8 +220,8 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("No model available"),
-          description: gt("Configure a provider in Settings before scheduling prompts."),
+          title: gt`No model available`,
+          description: gt`Configure a provider in Settings before scheduling prompts.`,
         }),
       );
       return;
@@ -254,7 +255,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       const result = await upsertTask({ environmentId: props.environmentId, input });
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
-          reportFailure(gt("Couldn't save schedule"), squashAtomCommandFailure(result));
+          reportFailure(gt`Couldn't save schedule`, squashAtomCommandFailure(result));
         }
         return;
       }
@@ -294,7 +295,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       });
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
-          reportFailure(gt("Couldn't start schedule"), squashAtomCommandFailure(result));
+          reportFailure(gt`Couldn't start schedule`, squashAtomCommandFailure(result));
         }
         return;
       }
@@ -302,7 +303,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title: gt("Started {title}", { title: task.title }),
+          title: gt`Started ${{ title: task.title }}`,
         }),
       );
       if (threadId) openThread(threadId);
@@ -326,7 +327,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
         input: { id: task.id, enabled: !task.enabled },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        reportFailure(gt("Couldn't update schedule"), squashAtomCommandFailure(result));
+        reportFailure(gt`Couldn't update schedule`, squashAtomCommandFailure(result));
       }
     } finally {
       setBusyTaskId(null);
@@ -342,7 +343,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
         input: { id: task.id },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        reportFailure(gt("Couldn't delete schedule"), squashAtomCommandFailure(result));
+        reportFailure(gt`Couldn't delete schedule`, squashAtomCommandFailure(result));
       }
     } finally {
       setBusyTaskId(null);
@@ -389,7 +390,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       });
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
-          reportFailure(gt("Couldn't save schedule"), squashAtomCommandFailure(result));
+          reportFailure(gt`Couldn't save schedule`, squashAtomCommandFailure(result));
         }
         return;
       }
@@ -403,23 +404,23 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
     readonly id: SidebarSchedulePreset;
     readonly label: string;
   }> = [
-    { id: "later", label: gt("Later") },
-    { id: "in_1h", label: gt("In 1h") },
-    { id: "tomorrow_9am", label: gt("Tomorrow 9am") },
-    { id: "daily_9am", label: gt("Daily 9am") },
-    { id: "hourly", label: gt("Hourly") },
+    { id: "later", label: gt`Later` },
+    { id: "in_1h", label: gt`In 1h` },
+    { id: "tomorrow_9am", label: gt`Tomorrow 9am` },
+    { id: "daily_9am", label: gt`Daily 9am` },
+    { id: "hourly", label: gt`Hourly` },
   ];
 
   return (
     <section
-      aria-label={gt("Schedules")}
+      aria-label={gt`Schedules`}
       className={cn("flex min-h-0 flex-col gap-2", props.className)}
     >
       {/* Header: Schedules + All/Active/Paused filter + Settings link */}
       <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-            {gt("Schedules")}
+            {gt`Schedules`}
           </span>
           {sortedTasks.length > 0 ? (
             <span className="font-mono text-[10px] text-muted-foreground/80">
@@ -433,9 +434,9 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
             <div className="flex items-center gap-0.5">
               {(
                 [
-                  { id: "all", label: gt("All") },
-                  { id: "active", label: gt("Active") },
-                  { id: "paused", label: gt("Paused") },
+                  { id: "all", label: gt`All` },
+                  { id: "active", label: gt`Active` },
+                  { id: "paused", label: gt`Paused` },
                 ] as const
               ).map((option) => (
                 <button
@@ -460,14 +461,14 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                 <button
                   type="button"
                   onClick={() => openInSettings()}
-                  aria-label={gt("Open schedule settings")}
+                  aria-label={gt`Open schedule settings`}
                   className="rounded p-1 text-muted-foreground/80 transition-colors hover:bg-accent/60 hover:text-foreground"
                 />
               }
             >
               <Settings2Icon className="size-3" />
             </TooltipTrigger>
-            <TooltipPopup side="left">{gt("Full schedule settings")}</TooltipPopup>
+            <TooltipPopup side="left">{gt`Full schedule settings`}</TooltipPopup>
           </Tooltip>
         </div>
       </div>
@@ -484,15 +485,13 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
               onChange={(event) => setDraftInput(event.target.value)}
               disabled={saving}
               placeholder={
-                preset === "later"
-                  ? gt("Save a prompt for later…")
-                  : gt("Schedule a prompt to run…")
+                preset === "later" ? gt`Save a prompt for later…` : gt`Schedule a prompt to run…`
               }
               className="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             {envProjects.length > 0 ? (
               <select
-                aria-label={gt("Schedule project")}
+                aria-label={gt`Schedule project`}
                 value={effectiveProjectId ?? ""}
                 onChange={(event) => setDraftProjectOverride(event.target.value)}
                 disabled={saving}
@@ -511,7 +510,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                   <button
                     type="button"
                     onClick={() => setShowDetails((current) => !current)}
-                    aria-label={showDetails ? gt("Hide prompt details") : gt("Add prompt details")}
+                    aria-label={showDetails ? gt`Hide prompt details` : gt`Add prompt details`}
                     aria-pressed={showDetails}
                     className={cn(
                       "rounded p-1 transition-colors",
@@ -525,13 +524,13 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                 <FileTextIcon className="size-3" />
               </TooltipTrigger>
               <TooltipPopup side="top">
-                {showDetails ? gt("Hide details") : gt("Add extra instructions")}
+                {showDetails ? gt`Hide details` : gt`Add extra instructions`}
               </TooltipPopup>
             </Tooltip>
             <button
               type="submit"
               disabled={saving || draftInput.trim().length === 0}
-              aria-label={gt("Add schedule")}
+              aria-label={gt`Add schedule`}
               className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-35"
             >
               <PlusIcon className="size-3.5" />
@@ -545,7 +544,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
               onKeyDown={handleDetailsKeyDown}
               disabled={saving}
               rows={2}
-              placeholder={gt("Extra prompt instructions (optional)…")}
+              placeholder={gt`Extra prompt instructions (optional)…`}
               className="w-full resize-none rounded border border-border/60 bg-background/70 px-2 py-1 text-[11px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-border focus:outline-none"
             />
           ) : null}
@@ -573,7 +572,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
       {/* Schedule list */}
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
         {props.loading && sortedTasks.length === 0 ? (
-          <div className="px-1 py-3 text-xs text-muted-foreground">{gt("Loading schedules…")}</div>
+          <div className="px-1 py-3 text-xs text-muted-foreground">{gt`Loading schedules…`}</div>
         ) : props.errorMessage && sortedTasks.length === 0 ? (
           <div className="rounded-lg border border-error/40 bg-error/10 px-2.5 py-2 text-xs text-error-foreground">
             {props.errorMessage}
@@ -581,10 +580,8 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
         ) : visibleTasks.length === 0 ? (
           <div className="px-1 py-3 text-xs leading-relaxed text-muted-foreground">
             {sortedTasks.length > 0
-              ? gt("No schedules in this filter.")
-              : gt(
-                  'Nothing scheduled yet. Add one above, or tell any chat "schedule this for tomorrow at 9am".',
-                )}
+              ? gt`No schedules in this filter.`
+              : gt`Nothing scheduled yet. Add one above, or tell any chat "schedule this for tomorrow at 9am".`}
           </div>
         ) : (
           visibleTasks.map((task) => {
@@ -641,7 +638,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                       onClick={() => openInSettings(task.id)}
                       className="text-[10.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                     >
-                      {gt("Timing & options…")}
+                      {gt`Timing & options…`}
                     </button>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -651,7 +648,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
                       >
                         <XIcon className="size-3" />
-                        <span>{gt("Cancel")}</span>
+                        <span>{gt`Cancel`}</span>
                       </button>
                       <button
                         type="button"
@@ -660,7 +657,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                         className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40"
                       >
                         <CheckIcon className="size-3" />
-                        <span>{gt("Save")}</span>
+                        <span>{gt`Save`}</span>
                       </button>
                     </div>
                   </div>
@@ -706,7 +703,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                       {task.blockedByPolicy !== undefined ? (
                         task.blockedByPolicy
                       ) : isFinished ? (
-                        gt("Ran {time}", {
+                        gt`Ran ${{
                           time: formatDateTimeTimestamp(
                             task.lastRunAt ??
                               (task.schedule.type === "once"
@@ -714,7 +711,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                                 : task.updatedAt),
                             timestampFormat,
                           ),
-                        })
+                        }}`
                       ) : task.enabled ? (
                         <>
                           {scheduleLabel(
@@ -734,7 +731,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                           ) : null}
                         </>
                       ) : (
-                        gt("Paused · click ▶ to run anytime")
+                        gt`Paused · click ▶ to run anytime`
                       )}
                     </span>
                   </button>
@@ -755,14 +752,14 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                               type="button"
                               disabled={isBusy || task.blockedByPolicy !== undefined}
                               onClick={() => void handleRunNow(task)}
-                              aria-label={gt("Run {title} now", { title: task.title })}
+                              aria-label={gt`Run ${{ title: task.title }} now`}
                               className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-success-foreground disabled:opacity-40"
                             />
                           }
                         >
                           <PlayIcon className="size-3" />
                         </TooltipTrigger>
-                        <TooltipPopup side="left">{gt("Run now")}</TooltipPopup>
+                        <TooltipPopup side="left">{gt`Run now`}</TooltipPopup>
                       </Tooltip>
                     ) : null}
                     {canUpsert && !isFinished ? (
@@ -775,8 +772,8 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                               onClick={() => void handleToggleEnabled(task)}
                               aria-label={
                                 task.enabled
-                                  ? gt("Pause {title}", { title: task.title })
-                                  : gt("Resume {title}", { title: task.title })
+                                  ? gt`Pause ${{ title: task.title }}`
+                                  : gt`Resume ${{ title: task.title }}`
                               }
                               className={cn(
                                 "rounded p-1 transition-colors hover:bg-accent disabled:opacity-40",
@@ -794,7 +791,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                           )}
                         </TooltipTrigger>
                         <TooltipPopup side="left">
-                          {task.enabled ? gt("Pause schedule") : gt("Enable schedule")}
+                          {task.enabled ? gt`Pause schedule` : gt`Enable schedule`}
                         </TooltipPopup>
                       </Tooltip>
                     ) : null}
@@ -805,14 +802,14 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                             <button
                               type="button"
                               onClick={() => openThread(task.threadId!)}
-                              aria-label={gt("Open thread for {title}", { title: task.title })}
+                              aria-label={gt`Open thread for ${{ title: task.title }}`}
                               className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-info-foreground"
                             />
                           }
                         >
                           <ArrowUpRightIcon className="size-3.5" />
                         </TooltipTrigger>
-                        <TooltipPopup side="left">{gt("Open thread")}</TooltipPopup>
+                        <TooltipPopup side="left">{gt`Open thread`}</TooltipPopup>
                       </Tooltip>
                     ) : null}
                   </div>
@@ -834,7 +831,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                         onClick={() => openInSettings(task.id)}
                         className="text-[10.5px] text-muted-foreground hover:text-foreground hover:underline"
                       >
-                        {gt("Timing & options…")}
+                        {gt`Timing & options…`}
                       </button>
                       {canUpsert ? (
                         <div className="flex items-center gap-1">
@@ -844,7 +841,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-accent hover:text-foreground"
                           >
                             <PencilIcon className="size-2.5" />
-                            <span>{gt("Edit")}</span>
+                            <span>{gt`Edit`}</span>
                           </button>
                           <button
                             type="button"
@@ -853,7 +850,7 @@ export function SidebarSchedulesSection(props: SidebarSchedulesSectionProps) {
                             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-accent hover:text-error-foreground disabled:opacity-40"
                           >
                             <Trash2Icon className="size-2.5" />
-                            <span>{gt("Delete")}</span>
+                            <span>{gt`Delete`}</span>
                           </button>
                         </div>
                       ) : null}

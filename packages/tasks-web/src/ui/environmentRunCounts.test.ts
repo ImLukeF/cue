@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import * as NodeTimersPromises from "node:timers/promises";
+import { GTProvider } from "gt-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TaskChange, TaskRunCount } from "@t3tools/tasks-contracts/v1";
@@ -108,7 +109,13 @@ test("environment run counts retry after a failed request", async () => {
 
 test("the Tasks entry shows only working runs, as one number", () => {
   const render = (counts: TaskRunCount[]) =>
-    renderToStaticMarkup(createElement(WorkingRunCount, { counts }));
+    renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(WorkingRunCount, { counts }),
+      ),
+    );
   NodeAssert.equal(
     render([
       { status: "completed", count: 1126 },

@@ -137,7 +137,7 @@ export function CueConnectSplashDialog({
                 size="sm"
                 disabled={!isAuthLoaded}
                 onClick={onSignIn}
-                aria-label={gt("Sign in to Cue Connect")}
+                aria-label={gt`Sign in to Cue Connect`}
               >
                 <LogInIcon className="size-3.5" aria-hidden="true" />
                 <T>Sign in to Cue Connect</T>

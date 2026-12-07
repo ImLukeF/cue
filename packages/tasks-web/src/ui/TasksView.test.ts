@@ -20,14 +20,14 @@ test("source thread is conditionally rendered once inside More info, with no Act
   NodeAssert.doesNotMatch(mainColumn, /Source thread/);
   NodeAssert.match(mainColumn, /<DetailTitleHeading\b/);
   NodeAssert.equal(sidebar.match(/selectedTask\.sourceThreadId \? \(/g)?.length, 1);
-  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarSection title=\{gt\("Source thread"\)\}>/);
-  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarSection title=\{gt\("Active runs"\)\}/);
-  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarRow[^>]*label=\{gt\("Title"\)\}/);
-  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarRow[^>]*label=\{gt\("For"/);
-  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarRow[^>]*label=\{gt\("ID"\)\}/);
+  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarSection title=\{gt`Source thread`\}>/);
+  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarSection title=\{gt`Active runs`\}/);
+  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarRow[^>]*label=\{gt`Title`\}/);
+  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarRow[^>]*label=\{gt`For/);
+  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarRow[^>]*label=\{gt`ID`\}/);
 
-  const chatsIndex = sidebar.indexOf('title={gt("Agent chats")}');
-  const moreInfoIndex = sidebar.indexOf('title={gt("More info")}');
+  const chatsIndex = sidebar.indexOf("title={gt`Agent chats`}");
+  const moreInfoIndex = sidebar.indexOf("title={gt`More info`}");
   const sourceThreadIndex = sidebar.indexOf("<DetailSourceThreadRow");
   NodeAssert.ok(chatsIndex >= 0 && chatsIndex < moreInfoIndex);
   NodeAssert.ok(moreInfoIndex < sourceThreadIndex);
@@ -36,14 +36,14 @@ test("source thread is conditionally rendered once inside More info, with no Act
 test("a task's runs show as its agent chats, and the table column stays Runs", () => {
   NodeAssert.match(
     sidebar,
-    /<DetailSidebarSection title=\{gt\("Agent chats"\)\} count=\{detailRuns\.length\}>/,
+    /<DetailSidebarSection title=\{gt`Agent chats`\} count=\{detailRuns\.length\}>/,
   );
-  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarSection title=\{gt\("Threads"/);
-  NodeAssert.match(source, /<th[^>]*>\s*\{gt\("Runs"[^)]*\)\}\s*<\/th>/);
+  NodeAssert.doesNotMatch(sidebar, /<DetailSidebarSection title=\{gt`Threads/);
+  NodeAssert.match(source, /<th[^>]*>\s*\{gt\([^)]*\)`Runs`\}\s*<\/th>/);
 });
 
 test("task rows expose isolated pointer and keyboard reorder controls", () => {
-  NodeAssert.match(source, /ariaLabel=\{gt\("Reorder \{title\}", \{ title: task\.title \}\)\}/);
+  NodeAssert.match(source, /ariaLabel=\{gt`Reorder \$\{\{ title: task\.title \}\}`\}/);
   NodeAssert.match(source, /draggable=\{props\.enabled\}/);
   NodeAssert.match(source, /event\.key !== "ArrowUp" && event\.key !== "ArrowDown"/);
   NodeAssert.match(source, /event\.stopPropagation\(\);[\s\S]*persistVisibleMove/);
@@ -110,6 +110,7 @@ test("the rendered table preserves global order and exposes accessible isolated 
   const { SidebarProvider } = (await vite.ssrLoadModule(
     `/@fs/${publicWebSource}/components/ui/sidebar.tsx`,
   )) as { SidebarProvider: (props: { children: unknown }) => unknown };
+  const { GTProvider } = (await vite.ssrLoadModule("gt-react")) as typeof import("gt-react");
   const makeTask = (
     id: string,
     rank: string,
@@ -173,7 +174,13 @@ test("the rendered table preserves global order and exposes accessible isolated 
     onNavigateBack: () => undefined,
     onOpenThread: () => undefined,
   });
-  const html = renderToStaticMarkup(createElement(SidebarProvider as never, null, view));
+  const html = renderToStaticMarkup(
+    createElement(
+      GTProvider,
+      { locale: "en", translations: {} },
+      createElement(SidebarProvider as never, null, view),
+    ),
+  );
 
   NodeAssert.doesNotMatch(html, />ID<|>Assignee<|All assignees/);
   NodeAssert.match(html, /data-run-count="Working" aria-label="Show Working runs \(1\)">1</);
@@ -199,9 +206,13 @@ test("the rendered table preserves global order and exposes accessible isolated 
   const render = (props: Record<string, unknown>) =>
     renderToStaticMarkup(
       createElement(
-        SidebarProvider as never,
-        null,
-        createElement(TasksView, { ...view.props, ...props } as never),
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(
+          SidebarProvider as never,
+          null,
+          createElement(TasksView, { ...view.props, ...props } as never),
+        ),
       ),
     );
   const oneProject = render({
@@ -360,7 +371,7 @@ test("source thread link preserves its target and open behavior", () => {
 
 test("task details caption tags as Tags, with no Labels left in tasks-web text", () => {
   NodeAssert.equal(
-    source.match(/<DetailSidebarRow\s+label=\{gt\("Tags"\)\}/g)?.length,
+    source.match(/<DetailSidebarRow\s+label=\{gt`Tags`\}/g)?.length,
     2,
     "detail and create",
   );

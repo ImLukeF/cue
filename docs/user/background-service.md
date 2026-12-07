@@ -6,15 +6,15 @@ Run Cue as a background user service on Linux, macOS, or Windows so your host st
 
 Install the `cue` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
 
-| Task                                    | Command                                                   |
-| --------------------------------------- | --------------------------------------------------------- |
-| Set up access from other devices        | `cue remote`                                                   |
-| Check how other devices reach it        | `cue status`                                               |
-| Install and start (or repair)           | `cue service install`                                      |
-| Check status and log path               | `cue service status`                                       |
-| Update to a newer release               | `cue update`                                               |
-| Restart                                 | `cue service restart`                                      |
-| Stop and remove from startup            | `cue service uninstall`                                    |
+| Task                                    | Command                                                     |
+| --------------------------------------- | ----------------------------------------------------------- |
+| Set up access from other devices        | `cue remote`                                                |
+| Check how other devices reach it        | `cue status`                                                |
+| Install and start (or repair)           | `cue service install`                                       |
+| Check status and log path               | `cue service status`                                        |
+| Update to a newer release               | `cue update`                                                |
+| Restart                                 | `cue service restart`                                       |
+| Stop and remove from startup            | `cue service uninstall`                                     |
 | Remove service, launcher, and downloads | `cue uninstall` (keeps `~/.cue/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `cue pair` or `cue remote` on the host to connect a device.
@@ -54,17 +54,35 @@ cue service protect
 
 It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `cue service restart` for OOM-killer protection to take effect, or `cue service protect --undo` to remove it.
 
+When the host is in trouble, the sidebar (or a pill at the bottom of the thread
+list on mobile) says so: **Low on memory** (this can happen before
+memory runs out), **Almost out of disk space** (where Cue keeps its data and
+worktrees), or **Machine overloaded** (work waiting for a CPU or for the disk).
+A machine that is merely busy shows nothing. With several machines in trouble,
+one notice covers them all. On Linux the warning names the agents using the most
+memory or CPU, and you can force stop one there to free the machine for the
+rest. Their threads also show a warning icon in the thread list.
+
+You can hide the notice until the problem clears, for an hour, or until tomorrow
+(on mobile, swipe the pill away to hide it until the problem clears). Hiding
+lasts only on that device, and a different problem always shows. A notice hidden
+until the problem clears also shows again if the problem comes back later, or if
+no device was connected to that machine for a while. The thread warning icons
+stay. A machine running an older Cue
+Code can't tell when a problem clears, so there only the timed choices are
+offered and a swipe hides the pill for an hour.
+
 ## Troubleshooting
 
 Run `cue service status` on the host to see the log path and health checks:
 
-| Status                                 | Fix                                                                                                                                             |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                                 | Fix                                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `linger-disabled`                      | Run `sudo loginctl enable-linger "$(id -un)"` (or `ssh -t your-server '...'`), then retry setup as your normal user. Never run Cue as root. |
-| `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                           |
-| `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                                |
-| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `cue service install`.                                                      |
-| `restart-pending`                      | Run `cue service restart` to switch to the newly installed version.                                                                              |
+| `linger-unavailable`                   | Check `loginctl show-user "$(id -un)" --property=Linger` and verify `systemd-logind`.                                                       |
+| `user-manager-unavailable`             | Run `systemctl --user status` in a login session to verify systemd user support.                                                            |
+| `service-disabled` / `service-stopped` | Check the log and `systemctl --user status t3code.service`, then run `cue service install`.                                                 |
+| `restart-pending`                      | Run `cue service restart` to switch to the newly installed version.                                                                         |
 
 For Cue Connect issues, see [Cue Connect troubleshooting](./t3-connect-troubleshooting.md).
 

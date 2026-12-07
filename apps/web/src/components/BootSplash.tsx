@@ -10,13 +10,8 @@ export function BootSplash() {
   const gt = useGT();
   return (
     <div id="boot-shell">
-      <div id="boot-shell-card" aria-label={gt("Cue splash screen")}>
-        <img
-          id="boot-shell-logo"
-          src="/apple-touch-icon.png"
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
-          alt="Cue"
-        />
+      <div id="boot-shell-card" aria-label={gt`Cue splash screen`}>
+        <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Cue" />
       </div>
     </div>
   );

@@ -3,7 +3,7 @@ import type { InstructionFileEntry } from "@t3tools/tasks-contracts/v1";
 import { it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import InstructionsPanel from "../../../../packages/tasks-web/src/instructions/InstructionsPanel";
+import InstructionsPanel from "@t3tools/tasks-web/instructions";
 import { captureUiStateSheet, type UiState } from "./uiStateSheet";
 
 const NOW_MS = Date.now();

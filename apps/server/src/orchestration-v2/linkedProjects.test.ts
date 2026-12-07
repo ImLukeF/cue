@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type ApplicationProjectEvent,
@@ -17,6 +18,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import {
@@ -50,7 +52,7 @@ const testLayer = Layer.mergeAll(
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: database, runEffectWorker: false },
   ),
-);
+).pipe(Layer.provide(NodeCrypto.layer));
 
 const home = ProjectId.make("project-home");
 const docs = ProjectId.make("project-docs");
@@ -293,6 +295,11 @@ const runtimePolicyLayer = RuntimePolicy.layerFromProjectStore.pipe(
     }),
   ),
   Layer.provideMerge(ProjectStore.layer),
+  Layer.provide(
+    Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+      forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+    }),
+  ),
   Layer.provide(SqlitePersistence.layerMemory),
 );
 

@@ -51,7 +51,7 @@ export function RemoveT3ConnectEnvironmentDialog({
       <T>Cue Connect settings</T>
     </InlineButton>
   ) : (
-    gt("Cue Connect settings")
+    gt`Cue Connect settings`
   );
 
   return (
@@ -75,11 +75,11 @@ export function RemoveT3ConnectEnvironmentDialog({
             <AlertDialogDescription>
               {shown.registration === "registered" ? (
                 <T>
-                  It stays on your Cue Connect account and keeps its host space. Deregister
-                  it in <Var>{accountPageLink}</Var> to free it.
+                  It stays on your Cue Connect account and keeps its host space. Deregister it in{" "}
+                  <Var>{accountPageLink}</Var> to free it.
                 </T>
               ) : shown.registration === "unregistered" ? (
-                gt("It's no longer on your Cue Connect account.")
+                gt`It's no longer on your Cue Connect account.`
               ) : (
                 <T>
                   This doesn't change your Cue Connect account. To deregister it there, use{" "}

@@ -64,9 +64,7 @@ const COMPOSER_LOOK_CLASSES = {
 
 /** V1's classes for one part of upstream's composer; nothing with `upstream`. */
 export function composerLookClass(part: keyof typeof COMPOSER_LOOK_CLASSES): string | undefined {
-  return productSurface("composerFooter") === "cue"
-    ? COMPOSER_LOOK_CLASSES[part]
-    : undefined;
+  return productSurface("composerFooter") === "cue" ? COMPOSER_LOOK_CLASSES[part] : undefined;
 }
 
 /**
@@ -137,9 +135,9 @@ export function composerModelPickerLabel(
   const selectedName = selected ? getTriggerDisplayModelName(selected, entry.driverKind) : null;
   const modelName =
     selectedName === null
-      ? input.model || gt("Choose model")
+      ? input.model || gt`Choose model`
       : selected?.isUnavailable
-        ? gt("{model} (Unavailable)", { model: selectedName })
+        ? gt`${{ model: selectedName }} (Unavailable)`
         : selectedName;
   return `${entry.displayName} · ${modelName}`;
 }

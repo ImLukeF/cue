@@ -8,7 +8,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "../../../../apps/web/src/i18n/messages.ts";
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
@@ -306,28 +307,28 @@ export function CueBrainView(props: CueBrainViewProps) {
   }> = [
     {
       id: "needsYou",
-      label: gt("Needs you"),
-      description: gt("Approvals, questions, and errors"),
+      label: gt`Needs you`,
+      description: gt`Approvals, questions, and errors`,
     },
     {
       id: "working",
-      label: gt("Working"),
-      description: gt("Active threads, live steps, and subagents"),
+      label: gt`Working`,
+      description: gt`Active threads, live steps, and subagents`,
     },
     {
       id: "deployQueue",
-      label: gt("Merge & deploy queue"),
-      description: gt("Background merges, builds, and restarts"),
+      label: gt`Merge & deploy queue`,
+      description: gt`Background merges, builds, and restarts`,
     },
     {
       id: "recent",
-      label: gt("Recent"),
-      description: gt("Finished threads ready to ship or settle"),
+      label: gt`Recent`,
+      description: gt`Finished threads ready to ship or settle`,
     },
     {
       id: "schedules",
-      label: gt("Schedules"),
-      description: gt("Recurring prompts and cron runs"),
+      label: gt`Schedules`,
+      description: gt`Recurring prompts and cron runs`,
     },
   ];
   const anyActivityWidgetEnabled =
@@ -351,23 +352,23 @@ export function CueBrainView(props: CueBrainViewProps) {
   switch (greetingPeriod) {
     case "welcome_back":
       greetingText = effectiveFirstName
-        ? gt("Welcome back, {name}.", { name: effectiveFirstName })
-        : gt("Welcome back.");
+        ? gt`Welcome back, ${{ name: effectiveFirstName }}.`
+        : gt`Welcome back.`;
       break;
     case "morning":
       greetingText = effectiveFirstName
-        ? gt("Morning, {name}.", { name: effectiveFirstName })
-        : gt("Good morning.");
+        ? gt`Morning, ${{ name: effectiveFirstName }}.`
+        : gt`Good morning.`;
       break;
     case "afternoon":
       greetingText = effectiveFirstName
-        ? gt("Afternoon, {name}.", { name: effectiveFirstName })
-        : gt("Good afternoon.");
+        ? gt`Afternoon, ${{ name: effectiveFirstName }}.`
+        : gt`Good afternoon.`;
       break;
     case "evening":
       greetingText = effectiveFirstName
-        ? gt("Evening, {name}.", { name: effectiveFirstName })
-        : gt("Good evening.");
+        ? gt`Evening, ${{ name: effectiveFirstName }}.`
+        : gt`Good evening.`;
       break;
   }
 
@@ -399,7 +400,7 @@ export function CueBrainView(props: CueBrainViewProps) {
   const localEnvironmentId = usePrimaryEnvironmentId() ?? props.environmentId;
   const remoteMachineTag = (environmentId: EnvironmentId) => {
     if (environmentId === localEnvironmentId) return null;
-    const label = serverConfigs.get(environmentId)?.environment.label ?? gt("Remote");
+    const label = serverConfigs.get(environmentId)?.environment.label ?? gt`Remote`;
     return (
       <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
         {label}
@@ -773,17 +774,15 @@ export function CueBrainView(props: CueBrainViewProps) {
           stackedThreadToast({
             type: "success",
             title:
-              kind === "merge"
-                ? gt("Merging to main in background")
-                : gt("Deploying in background"),
+              kind === "merge" ? gt`Merging to main in background` : gt`Deploying in background`,
           }),
         );
       } catch (error) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: kind === "merge" ? gt("Couldn't start merge") : gt("Couldn't start deploy"),
-            description: error instanceof Error ? error.message : gt("Try again."),
+            title: kind === "merge" ? gt`Couldn't start merge` : gt`Couldn't start deploy`,
+            description: error instanceof Error ? error.message : gt`Try again.`,
           }),
         );
       } finally {
@@ -813,8 +812,8 @@ export function CueBrainView(props: CueBrainViewProps) {
               type: decision === "decline" ? "info" : "success",
               title:
                 decision === "decline"
-                  ? gt("Denied request on {title}", { title: shell.title })
-                  : gt("Approved request on {title}", { title: shell.title }),
+                  ? gt`Denied request on ${{ title: shell.title }}`
+                  : gt`Approved request on ${{ title: shell.title }}`,
             }),
           );
         } else {
@@ -846,8 +845,8 @@ export function CueBrainView(props: CueBrainViewProps) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't update auto-deploy"),
-          description: error instanceof Error ? error.message : gt("Try again."),
+          title: gt`Couldn't update auto-deploy`,
+          description: error instanceof Error ? error.message : gt`Try again.`,
         }),
       );
     } finally {
@@ -866,13 +865,13 @@ export function CueBrainView(props: CueBrainViewProps) {
   const briefingParts: Array<{ readonly text: string; readonly emphasis?: "amber" | "info" }> = [];
   if (widgets.needsYou && proactiveCards.length > 0) {
     briefingParts.push({
-      text: gt("{count} need you", { count: proactiveCards.length }),
+      text: gt`${{ count: proactiveCards.length }} need you`,
       emphasis: "amber",
     });
   }
   if (widgets.working && workingTotal > 0) {
     briefingParts.push({
-      text: gt("{count} working", { count: workingTotal }),
+      text: gt`${{ count: workingTotal }} working`,
       emphasis: "info",
     });
   }
@@ -881,30 +880,27 @@ export function CueBrainView(props: CueBrainViewProps) {
     const queuedDeploys = deployQueueSummary.queuedJobs.length;
     if (runningDeploys > 0 && queuedDeploys > 0) {
       briefingParts.push({
-        text: gt("{running} deploying · {queued} queued", {
-          running: runningDeploys,
-          queued: queuedDeploys,
-        }),
+        text: gt`${{ running: runningDeploys }} deploying · ${{ queued: queuedDeploys }} queued`,
         emphasis: "info",
       });
     } else if (runningDeploys > 0) {
       briefingParts.push({
-        text: gt("{count} deploying", { count: runningDeploys }),
+        text: gt`${{ count: runningDeploys }} deploying`,
         emphasis: "info",
       });
     } else if (queuedDeploys > 0) {
       briefingParts.push({
-        text: gt("{count} queued to deploy", { count: queuedDeploys }),
+        text: gt`${{ count: queuedDeploys }} queued to deploy`,
         emphasis: "info",
       });
     } else if (deployQueueSummary.failedJobs.length > 0) {
       briefingParts.push({
-        text: gt("{count} deploy failed", { count: deployQueueSummary.failedJobs.length }),
+        text: gt`${{ count: deployQueueSummary.failedJobs.length }} deploy failed`,
         emphasis: "amber",
       });
     } else if (deployQueueSummary.restartJobs.length > 0) {
       briefingParts.push({
-        text: gt("Restart ready"),
+        text: gt`Restart ready`,
         emphasis: "info",
       });
     }
@@ -913,8 +909,8 @@ export function CueBrainView(props: CueBrainViewProps) {
     briefingParts.push({
       text:
         widgets.schedules && activeScheduleCount > 0
-          ? gt("All quiet · {count} scheduled", { count: activeScheduleCount })
-          : gt("All quiet"),
+          ? gt`All quiet · ${{ count: activeScheduleCount }} scheduled`
+          : gt`All quiet`,
     });
   }
 
@@ -930,8 +926,8 @@ export function CueBrainView(props: CueBrainViewProps) {
                 autoFocus
                 maxLength={32}
                 value={nameDraft}
-                placeholder={gt("Your name")}
-                aria-label={gt("Display name")}
+                placeholder={gt`Your name`}
+                aria-label={gt`Display name`}
                 onChange={(event) => setNameDraft(event.target.value)}
                 onFocus={(event) => event.currentTarget.select()}
                 onKeyDown={(event) => {
@@ -966,9 +962,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                   {greetingText}
                 </TooltipTrigger>
                 <TooltipPopup side="bottom">
-                  {effectiveFirstName
-                    ? gt("Click to change your name")
-                    : gt("Click to set your name")}
+                  {effectiveFirstName ? gt`Click to change your name` : gt`Click to set your name`}
                 </TooltipPopup>
               </Tooltip>
               {effectiveFirstName === null ? (
@@ -977,7 +971,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                   onClick={startEditingName}
                   className="shrink-0 cursor-pointer rounded px-1 py-0 text-[10.5px] font-normal text-muted-foreground/75 transition-colors hover:bg-accent/60 hover:text-foreground"
                 >
-                  {gt("Set name")}
+                  {gt`Set name`}
                 </button>
               ) : null}
             </div>
@@ -1021,16 +1015,12 @@ export function CueBrainView(props: CueBrainViewProps) {
                   />
                 }
               >
-                {deployStatus.autoDeploy ? gt("Auto") : gt("Auto off")}
+                {deployStatus.autoDeploy ? gt`Auto` : gt`Auto off`}
               </TooltipTrigger>
               <TooltipPopup side="bottom">
                 {deployStatus.isSelfApp
-                  ? gt("Auto-deploy {project} in background (restart Cue when ready)", {
-                      project: deployStatus.projectTitle,
-                    })
-                  : gt("Auto-deploy {project} and restart automatically", {
-                      project: deployStatus.projectTitle,
-                    })}
+                  ? gt`Auto-deploy ${{ project: deployStatus.projectTitle }} in background (restart Cue when ready)`
+                  : gt`Auto-deploy ${{ project: deployStatus.projectTitle }} and restart automatically`}
               </TooltipPopup>
             </Tooltip>
           ) : null}
@@ -1039,26 +1029,26 @@ export function CueBrainView(props: CueBrainViewProps) {
               <TooltipTrigger
                 render={
                   <PopoverTrigger
-                    aria-label={gt("Customize sidebar widgets")}
+                    aria-label={gt`Customize sidebar widgets`}
                     className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   />
                 }
               >
                 <SlidersHorizontalIcon className="size-3.5" />
               </TooltipTrigger>
-              <TooltipPopup side="bottom">{gt("Customize widgets")}</TooltipPopup>
+              <TooltipPopup side="bottom">{gt`Customize widgets`}</TooltipPopup>
             </Tooltip>
             <PopoverPopup align="end" width="sm" padding="compact">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-foreground">{gt("Widgets")}</span>
+                  <span className="text-xs font-medium text-foreground">{gt`Widgets`}</span>
                   {!isDefaultSidebarWidgets(widgets) ? (
                     <button
                       type="button"
                       onClick={() => resetSidebarWidgets()}
                       className="text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                     >
-                      {gt("Reset")}
+                      {gt`Reset`}
                     </button>
                   ) : null}
                 </div>
@@ -1093,27 +1083,25 @@ export function CueBrainView(props: CueBrainViewProps) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-3 py-3">
           {!anyWidgetEnabled ? (
             <div className="flex flex-col items-start gap-2 px-1 py-4">
-              <p className="text-xs text-muted-foreground">
-                {gt("All sidebar widgets are hidden.")}
-              </p>
+              <p className="text-xs text-muted-foreground">{gt`All sidebar widgets are hidden.`}</p>
               <Button size="xs" variant="outline" onClick={() => resetSidebarWidgets()}>
-                {gt("Restore defaults")}
+                {gt`Restore defaults`}
               </Button>
             </div>
           ) : !hasVisibleActivity ? (
             <div className="px-1 py-4 text-xs text-muted-foreground">
-              {gt("All quiet. Threads needing you and active work show here.")}
+              {gt`All quiet. Threads needing you and active work show here.`}
             </div>
           ) : null}
 
           {/* Needs You vertical list (auto-hides when 0) */}
           {widgets.needsYou && proactiveCards.length > 0 ? (
-            <section aria-label={gt("Needs you")} className="flex shrink-0 flex-col gap-1.5">
+            <section aria-label={gt`Needs you`} className="flex shrink-0 flex-col gap-1.5">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
                   <span className="size-1.5 shrink-0 rounded-full bg-amber-500/85" />
                   <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                    {gt("Needs you")}
+                    {gt`Needs you`}
                   </span>
                 </div>
                 <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -1174,7 +1162,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                   }
                                   className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                                 >
-                                  {gt("Approve")}
+                                  {gt`Approve`}
                                 </button>
                                 <button
                                   type="button"
@@ -1189,7 +1177,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                   }
                                   className="rounded-md border border-border bg-muted/60 px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
                                 >
-                                  {gt("Deny")}
+                                  {gt`Deny`}
                                 </button>
                               </>
                             ) : (
@@ -1198,7 +1186,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                 onClick={() => openThread(card.shell.environmentId, card.shell.id)}
                                 className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                               >
-                                {gt("Open")}
+                                {gt`Open`}
                               </button>
                             )}
                           </div>
@@ -1251,7 +1239,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                             onClick={() => openThread(card.shell.environmentId, card.shell.id)}
                             className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                           >
-                            {card.label === "Plan ready" ? gt("Review") : gt("Reply")}
+                            {card.label === "Plan ready" ? gt`Review` : gt`Reply`}
                           </button>
                         </div>
                         {card.snippet ? (
@@ -1303,7 +1291,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                               onClick={() => openThread(card.shell.environmentId, card.shell.id)}
                               className="rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
                             >
-                              {gt("Inspect")}
+                              {gt`Inspect`}
                             </button>
                             <button
                               type="button"
@@ -1313,7 +1301,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                   input: { threadId: card.shell.id },
                                 })
                               }
-                              aria-label={gt("Settle {title}", { title: card.shell.title })}
+                              aria-label={gt`Settle ${{ title: card.shell.title }}`}
                               className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
                             >
                               <CheckIcon className="size-3.5" />
@@ -1386,7 +1374,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                             className="inline-flex shrink-0 items-center gap-1 rounded-md border border-error/30 bg-card/80 px-2 py-1 text-xs font-medium text-error-foreground transition-colors hover:bg-card"
                           >
                             <PlayIcon className="size-2.5" />
-                            <span>{gt("Retry")}</span>
+                            <span>{gt`Retry`}</span>
                           </button>
                           <button
                             type="button"
@@ -1398,7 +1386,7 @@ export function CueBrainView(props: CueBrainViewProps) {
                                 return next;
                               });
                             }}
-                            aria-label={gt("Dismiss failed schedule")}
+                            aria-label={gt`Dismiss failed schedule`}
                             className="rounded p-1 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
                           >
                             <XIcon className="size-3.5" />
@@ -1419,12 +1407,12 @@ export function CueBrainView(props: CueBrainViewProps) {
 
           {/* Working section (auto-hides when 0) */}
           {widgets.working && workingTotal > 0 ? (
-            <section aria-label={gt("Working")} className="flex shrink-0 flex-col gap-1.5">
+            <section aria-label={gt`Working`} className="flex shrink-0 flex-col gap-1.5">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
                   <span className="size-1.5 shrink-0 rounded-full bg-info" />
                   <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                    {gt("Working")}
+                    {gt`Working`}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1436,10 +1424,8 @@ export function CueBrainView(props: CueBrainViewProps) {
                     >
                       <span>
                         {orphanSubagentThreads.length === 1
-                          ? gt("1 other subagent")
-                          : gt("{count} other subagents", {
-                              count: orphanSubagentThreads.length,
-                            })}
+                          ? gt`1 other subagent`
+                          : gt`${{ count: orphanSubagentThreads.length }} other subagents`}
                       </span>
                       {subagentsExpanded ? (
                         <ChevronDownIcon className="size-2.5" />
@@ -1507,17 +1493,17 @@ export function CueBrainView(props: CueBrainViewProps) {
                   const stepLabel =
                     state.activityDetail ??
                     (state.label === "Thinking"
-                      ? gt("Thinking…")
+                      ? gt`Thinking…`
                       : state.label === "Waiting"
-                        ? gt("Waiting on background work…")
+                        ? gt`Waiting on background work…`
                         : state.label === "Working"
-                          ? gt("Working…")
+                          ? gt`Working…`
                           : state.label);
                   const subagentCountLabel =
                     activeChildren.length === 1
-                      ? gt("1 subagent")
+                      ? gt`1 subagent`
                       : activeChildren.length > 1
-                        ? gt("{count} subagents", { count: activeChildren.length })
+                        ? gt`${{ count: activeChildren.length }} subagents`
                         : null;
 
                   return (
@@ -1605,14 +1591,14 @@ export function CueBrainView(props: CueBrainViewProps) {
                                       },
                                     ]);
                                   }}
-                                  aria-label={gt("Mention {title} in chat", { title: shell.title })}
+                                  aria-label={gt`Mention ${{ title: shell.title }} in chat`}
                                   className="mt-0.5 shrink-0 rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
                                 />
                               }
                             >
                               <AtSignIcon className="size-3" />
                             </TooltipTrigger>
-                            <TooltipPopup side="top">{gt("Mention in chat")}</TooltipPopup>
+                            <TooltipPopup side="top">{gt`Mention in chat`}</TooltipPopup>
                           </Tooltip>
                         ) : null}
                       </div>
@@ -1742,10 +1728,10 @@ export function CueBrainView(props: CueBrainViewProps) {
 
           {/* Recent threads list with subtle hover Deploy / Settle */}
           {widgets.recent && quietRecent.length > 0 ? (
-            <section aria-label={gt("Recent")} className="flex shrink-0 flex-col gap-1.5">
+            <section aria-label={gt`Recent`} className="flex shrink-0 flex-col gap-1.5">
               <div className="flex items-center justify-between px-1">
                 <span className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase">
-                  {gt("Recent")}
+                  {gt`Recent`}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                   {quietRecent.length}
@@ -1826,14 +1812,14 @@ export function CueBrainView(props: CueBrainViewProps) {
                                       },
                                     ]);
                                   }}
-                                  aria-label={gt("Mention {title} in chat", { title: shell.title })}
+                                  aria-label={gt`Mention ${{ title: shell.title }} in chat`}
                                   className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
                                 />
                               }
                             >
                               <AtSignIcon className="size-3" />
                             </TooltipTrigger>
-                            <TooltipPopup side="top">{gt("Mention in chat")}</TooltipPopup>
+                            <TooltipPopup side="top">{gt`Mention in chat`}</TooltipPopup>
                           </Tooltip>
                         ) : null}
                         {canShip ? (
@@ -1846,14 +1832,14 @@ export function CueBrainView(props: CueBrainViewProps) {
                                   onClick={() =>
                                     void runRelease(shell.environmentId, shell.id, "deploy")
                                   }
-                                  aria-label={gt("Deploy {title}", { title: shell.title })}
+                                  aria-label={gt`Deploy ${{ title: shell.title }}`}
                                   className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground disabled:opacity-50"
                                 />
                               }
                             >
                               <RocketIcon className="size-3" />
                             </TooltipTrigger>
-                            <TooltipPopup side="top">{gt("Merge & deploy")}</TooltipPopup>
+                            <TooltipPopup side="top">{gt`Merge & deploy`}</TooltipPopup>
                           </Tooltip>
                         ) : null}
                         <Tooltip>
@@ -1867,14 +1853,14 @@ export function CueBrainView(props: CueBrainViewProps) {
                                     input: { threadId: shell.id },
                                   })
                                 }
-                                aria-label={gt("Settle {title}", { title: shell.title })}
+                                aria-label={gt`Settle ${{ title: shell.title }}`}
                                 className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
                               />
                             }
                           >
                             <CheckIcon className="size-3" />
                           </TooltipTrigger>
-                          <TooltipPopup side="top">{gt("Settle")}</TooltipPopup>
+                          <TooltipPopup side="top">{gt`Settle`}</TooltipPopup>
                         </Tooltip>
                       </div>
                     </div>

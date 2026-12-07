@@ -314,8 +314,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title:
-            kind === "merge" ? gt("Merging to main in background") : gt("Deploying in background"),
+          title: kind === "merge" ? gt`Merging to main in background` : gt`Deploying in background`,
         }),
       );
       return true;
@@ -323,8 +322,8 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: kind === "merge" ? gt("Couldn't start merge") : gt("Couldn't start deploy"),
-          description: error instanceof Error ? error.message : gt("Try again."),
+          title: kind === "merge" ? gt`Couldn't start merge` : gt`Couldn't start deploy`,
+          description: error instanceof Error ? error.message : gt`Try again.`,
         }),
       );
       return false;
@@ -342,7 +341,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title: gt("Restarting {project}", { project: job.projectTitle }),
+          title: gt`Restarting ${{ project: job.projectTitle }}`,
           description: res.detail,
         }),
       );
@@ -350,8 +349,8 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't restart {project}", { project: job.projectTitle }),
-          description: error instanceof Error ? error.message : gt("Try again."),
+          title: gt`Couldn't restart ${{ project: job.projectTitle }}`,
+          description: error instanceof Error ? error.message : gt`Try again.`,
         }),
       );
     } finally {
@@ -391,8 +390,8 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
     const armedKind = armedAction?.itemKey === item.key ? armedAction.kind : null;
     const commitLabel =
       item.undeployedCommits === 1
-        ? gt("1 commit")
-        : gt("{count} commits", { count: item.undeployedCommits });
+        ? gt`1 commit`
+        : gt`${{ count: item.undeployedCommits }} commits`;
     const branchLabel = item.branch && !isDefaultMainBranch(item.branch) ? item.branch : null;
     const headline = inProjectGroup
       ? (item.threadTitle ?? branchLabel ?? item.projectTitle)
@@ -408,19 +407,13 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
     const confirmMessage =
       armedKind === "merge"
         ? branchLabel
-          ? gt("Merge {branch} into main without deploying?", { branch: branchLabel })
-          : gt("Merge into main without deploying?")
+          ? gt`Merge ${{ branch: branchLabel }} into main without deploying?`
+          : gt`Merge into main without deploying?`
         : item.canMergeBranch
           ? branchLabel
-            ? gt("Merge {branch} into main & deploy {project}?", {
-                branch: branchLabel,
-                project: item.projectTitle,
-              })
-            : gt("Merge into main & deploy {project}?", { project: item.projectTitle })
-          : gt("Deploy {project} ({commits})?", {
-              project: item.projectTitle,
-              commits: commitLabel,
-            });
+            ? gt`Merge ${{ branch: branchLabel }} into main & deploy ${{ project: item.projectTitle }}?`
+            : gt`Merge into main & deploy ${{ project: item.projectTitle }}?`
+          : gt`Deploy ${{ project: item.projectTitle }} (${{ commits: commitLabel }})?`;
 
     return (
       <div
@@ -468,9 +461,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                     <button
                       type="button"
                       disabled={busy}
-                      aria-label={gt("Merge {project} to main only", {
-                        project: item.projectTitle,
-                      })}
+                      aria-label={gt`Merge ${{ project: item.projectTitle }} to main only`}
                       onClick={() => setArmedAction({ itemKey: item.key, kind: "merge" })}
                       className="inline-flex items-center justify-center rounded-md border border-border bg-card p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
                     />
@@ -478,9 +469,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 >
                   <PullRequestGlyph.merged className="size-3" />
                 </TooltipTrigger>
-                <TooltipPopup side="top">
-                  {gt("Merge to main only (without deploying)")}
-                </TooltipPopup>
+                <TooltipPopup side="top">{gt`Merge to main only (without deploying)`}</TooltipPopup>
               </Tooltip>
             ) : null}
             <button
@@ -490,12 +479,12 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
               className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {deploying
-                ? gt("Starting…")
+                ? gt`Starting…`
                 : merging
-                  ? gt("Merging…")
+                  ? gt`Merging…`
                   : item.canMergeBranch
-                    ? gt("Merge & Deploy")
-                    : gt("Deploy")}
+                    ? gt`Merge & Deploy`
+                    : gt`Deploy`}
             </button>
             <button
               type="button"
@@ -503,7 +492,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 if (armedAction?.itemKey === item.key) setArmedAction(null);
                 props.onDismissReadyDeploy(item.key);
               }}
-              aria-label={gt("Dismiss deploy notice")}
+              aria-label={gt`Dismiss deploy notice`}
               className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <XIcon className="size-3" />
@@ -520,7 +509,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 onClick={() => setArmedAction(null)}
                 className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
-                {gt("Cancel")}
+                {gt`Cancel`}
               </button>
               <button
                 type="button"
@@ -528,7 +517,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 onClick={() => void handleStartReady(item, armedKind)}
                 className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                {gt("Approve")}
+                {gt`Approve`}
               </button>
             </div>
           </div>
@@ -556,34 +545,31 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
   const summaryHeadline = (() => {
     if (primaryRunning) {
       return primaryRunning.kind === "merge"
-        ? gt("Merging {project}", { project: primaryRunning.projectTitle })
-        : gt("Deploying {project}", { project: primaryRunning.projectTitle });
+        ? gt`Merging ${{ project: primaryRunning.projectTitle }}`
+        : gt`Deploying ${{ project: primaryRunning.projectTitle }}`;
     }
     if (summary.queuedJobs.length > 0) {
-      return gt("{count} queued to deploy", { count: summary.queuedJobs.length });
+      return gt`${{ count: summary.queuedJobs.length }} queued to deploy`;
     }
     if (primaryRestart) {
       return summary.restartJobs.length === 1
-        ? gt("Restart ready · {project}", { project: primaryRestart.projectTitle })
-        : gt("{count} restarts ready", { count: summary.restartJobs.length });
+        ? gt`Restart ready · ${{ project: primaryRestart.projectTitle }}`
+        : gt`${{ count: summary.restartJobs.length }} restarts ready`;
     }
     if (primaryFailed) {
       if (summary.failedJobs.length === 1) {
         return primaryFailed.kind === "merge"
-          ? gt("Merge failed · {project}", { project: primaryFailed.projectTitle })
-          : gt("Deploy failed · {project}", { project: primaryFailed.projectTitle });
+          ? gt`Merge failed · ${{ project: primaryFailed.projectTitle }}`
+          : gt`Deploy failed · ${{ project: primaryFailed.projectTitle }}`;
       }
-      return gt("{count} releases failed", { count: summary.failedJobs.length });
+      return gt`${{ count: summary.failedJobs.length }} releases failed`;
     }
     if (primaryReady && summary.readyItems.length === 1) {
       return primaryReady.undeployedCommits === 1
-        ? gt("{project} · 1 commit ready", { project: primaryReady.projectTitle })
-        : gt("{project} · {count} commits ready", {
-            project: primaryReady.projectTitle,
-            count: primaryReady.undeployedCommits,
-          });
+        ? gt`${{ project: primaryReady.projectTitle }} · 1 commit ready`
+        : gt`${{ project: primaryReady.projectTitle }} · ${{ count: primaryReady.undeployedCommits }} commits ready`;
     }
-    return gt("{count} ready to deploy", { count: summary.readyItems.length });
+    return gt`${{ count: summary.readyItems.length }} ready to deploy`;
   })();
 
   const cardSurfaceClass =
@@ -604,7 +590,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
 
   return (
     <section
-      aria-label={gt("Merge & deploy queue")}
+      aria-label={gt`Merge & deploy queue`}
       className={cn(
         "flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border transition-colors",
         cardSurfaceClass,
@@ -653,7 +639,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
               onClick={() => void handleRestart(primaryRestart)}
               className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              {restartingJobId === primaryRestart.id ? gt("Restarting…") : gt("Restart")}
+              {restartingJobId === primaryRestart.id ? gt`Restarting…` : gt`Restart`}
             </button>
           ) : primaryFailed && summary.totalCount === 1 ? (
             (() => {
@@ -667,7 +653,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                     }
                     className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
                   >
-                    {gt("Resolve in thread")}
+                    {gt`Resolve in thread`}
                   </button>
                 );
               }
@@ -678,7 +664,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                   onClick={() => void handleRetry(primaryFailed)}
                   className="shrink-0 rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
                 >
-                  {retryingJobId === primaryFailed.id ? gt("Retrying…") : gt("Retry")}
+                  {retryingJobId === primaryFailed.id ? gt`Retrying…` : gt`Retry`}
                 </button>
               );
             })()
@@ -693,10 +679,10 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
               className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {startingKey === `${primaryReady.key}:deploy`
-                ? gt("Starting…")
+                ? gt`Starting…`
                 : primaryReady.canMergeBranch
-                  ? gt("Merge & Deploy")
-                  : gt("Deploy")}
+                  ? gt`Merge & Deploy`
+                  : gt`Deploy`}
             </button>
           ) : (
             <button
@@ -737,8 +723,8 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                   )}
                   <span className="truncate text-xs font-medium text-foreground">
                     {job.kind === "merge"
-                      ? gt("Merging {project}", { project: job.projectTitle })
-                      : gt("Deploying {project}", { project: job.projectTitle })}
+                      ? gt`Merging ${{ project: job.projectTitle }}`
+                      : gt`Deploying ${{ project: job.projectTitle }}`}
                   </span>
                   {job.branch ? (
                     <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
@@ -772,8 +758,8 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                   )}
                   <span className="truncate text-xs font-medium text-foreground">
                     {job.kind === "merge"
-                      ? gt("Merge {project}", { project: job.projectTitle })
-                      : gt("Deploy {project}", { project: job.projectTitle })}
+                      ? gt`Merge ${{ project: job.projectTitle }}`
+                      : gt`Deploy ${{ project: job.projectTitle }}`}
                   </span>
                   {job.branch ? (
                     <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
@@ -782,7 +768,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                   ) : null}
                 </div>
                 <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                  {gt("Queued #{position}", { position })}
+                  {gt`Queued #${{ position }}`}
                 </span>
               </button>
             );
@@ -800,10 +786,10 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                 className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
               >
                 <span className="truncate text-xs font-medium text-success-foreground">
-                  {gt("{project} updated", { project: job.projectTitle })}
+                  {gt`${{ project: job.projectTitle }} updated`}
                 </span>
                 <span className="truncate text-[10px] text-success-foreground/80">
-                  {job.branch ? `${job.branch} · ${gt("Restart ready")}` : gt("Restart ready")}
+                  {job.branch ? `${job.branch} · ${gt`Restart ready`}` : gt`Restart ready`}
                 </span>
               </button>
               <div className="flex shrink-0 items-center gap-1">
@@ -813,12 +799,12 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                   onClick={() => void handleRestart(job)}
                   className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  {restartingJobId === job.id ? gt("Restarting…") : gt("Restart")}
+                  {restartingJobId === job.id ? gt`Restarting…` : gt`Restart`}
                 </button>
                 <button
                   type="button"
                   onClick={() => void props.onDismissRelease(job.id)}
-                  aria-label={gt("Dismiss {project} restart", { project: job.projectTitle })}
+                  aria-label={gt`Dismiss ${{ project: job.projectTitle }} restart`}
                   className="rounded p-0.5 text-success-foreground/75 transition-colors hover:bg-success/15 hover:text-success-foreground"
                 >
                   <XIcon className="size-3" />
@@ -843,8 +829,8 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                   >
                     <span className="truncate text-xs font-medium text-error-foreground">
                       {job.kind === "merge"
-                        ? gt("Merge failed · {project}", { project: job.projectTitle })
-                        : gt("Deploy failed · {project}", { project: job.projectTitle })}
+                        ? gt`Merge failed · ${{ project: job.projectTitle }}`
+                        : gt`Deploy failed · ${{ project: job.projectTitle }}`}
                     </span>
                     {job.branch ? (
                       <span className="truncate font-mono text-[10px] text-error-foreground/75">
@@ -861,7 +847,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                         }
                         className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
                       >
-                        {gt("Resolve in thread")}
+                        {gt`Resolve in thread`}
                       </button>
                     ) : null}
                     <button
@@ -870,12 +856,12 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                       onClick={() => void handleRetry(job)}
                       className="rounded-md border border-error/30 bg-card/85 px-2 py-0.5 text-[11px] font-medium text-error-foreground transition-colors hover:bg-card disabled:opacity-50"
                     >
-                      {retryingJobId === job.id ? gt("Retrying…") : gt("Retry")}
+                      {retryingJobId === job.id ? gt`Retrying…` : gt`Retry`}
                     </button>
                     <button
                       type="button"
                       onClick={() => void props.onDismissRelease(job.id)}
-                      aria-label={gt("Dismiss failed release")}
+                      aria-label={gt`Dismiss failed release`}
                       className="rounded p-0.5 text-error-foreground/75 transition-colors hover:bg-error/15 hover:text-error-foreground"
                     >
                       <XIcon className="size-3" />
@@ -909,7 +895,7 @@ export function SidebarDeployQueueSection(props: SidebarDeployQueueSectionProps)
                     </span>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                    {gt("{count} branches", { count: group.items.length })}
+                    {gt`${{ count: group.items.length }} branches`}
                   </span>
                 </div>
                 <div className="flex min-w-0 flex-col">

@@ -280,7 +280,7 @@ export function useWaitingTasksNotices(): {
           ),
       },
       actionProps: {
-        children: gt("Open"),
+        children: gt`Open`,
         onClick: () => {
           toastManager.close(toastId);
           activeToastIds.delete(notice.key);
@@ -373,12 +373,12 @@ export function WaitingTaskNotificationCard(props: {
       detail={waitingDetail(task)}
       action={
         <NotificationButton tone="primary" onClick={openTask}>
-          {gt("Open")}
+          {gt`Open`}
         </NotificationButton>
       }
       links={
         <InlineButton tone="muted" onClick={props.onMarkDone}>
-          {gt("Mark done")}
+          {gt`Mark done`}
         </InlineButton>
       }
       onDismiss={props.onDismiss}

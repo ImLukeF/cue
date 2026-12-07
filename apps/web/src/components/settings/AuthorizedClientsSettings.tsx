@@ -3,7 +3,7 @@ import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/aut
 import { plainErrorSentence } from "@t3tools/client-runtime/errors";
 import { PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
@@ -25,6 +25,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestampFormat";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
@@ -84,9 +85,13 @@ function AccessScopeSummary({
   readonly label: string;
 }) {
   const gt = useGT();
-  const scopeCountLabel = gt("{count, plural, one {{count} scope} other {{count} scopes}}", {
-    count: scopes.length,
-  });
+  const scopeCountLabel = gt`${plural(
+    { count: scopes.length },
+    {
+      one: part`${{ count: scopes.length }} scope`,
+      other: part`${{ count: scopes.length }} scopes`,
+    },
+  )}`;
 
   return (
     <Popover>
@@ -97,7 +102,7 @@ function AccessScopeSummary({
         render={
           <button
             type="button"
-            aria-label={gt("{label}: show {scopes}", { label, scopes: scopeCountLabel })}
+            aria-label={gt`${{ label }}: show ${{ scopes: scopeCountLabel }}`}
             className="cursor-help underline decoration-border underline-offset-2 outline-hidden hover:text-foreground focus-visible:text-foreground"
           />
         }
@@ -161,6 +166,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   const gt = useGT();
   const m = useMessages();
   const nowMs = useNowSecond();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const expiresAtMs = new Date(pairingLink.expiresAt).getTime();
   const [isRevealDialogOpen, setIsRevealDialogOpen] = useState(false);
   const [isQrPanelOpen, setIsQrPanelOpen] = useState(defaultShareOpen);
@@ -236,12 +242,12 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
           type: "error",
           title: canCopyToClipboard
             ? kind === "hosted-link"
-              ? gt("Could not copy hosted app link")
+              ? gt`Could not copy hosted app link`
               : kind === "link"
-                ? gt("Could not copy pairing URL")
-                : gt("Could not copy pairing code")
-            : gt("Clipboard copy unavailable"),
-          description: canCopyToClipboard ? error.message : gt("Showing the full value instead."),
+                ? gt`Could not copy pairing URL`
+                : gt`Could not copy pairing code`
+            : gt`Clipboard copy unavailable`,
+          description: canCopyToClipboard ? error.message : gt`Showing the full value instead.`,
         }),
       );
     },
@@ -258,9 +264,9 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     if (credential) copyPairingValue(credential, "code");
   };
 
-  const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt);
+  const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt, timestampFormat);
 
-  const primaryLabel = pairingLink.label ?? gt("Pairing link");
+  const primaryLabel = pairingLink.label ?? gt`Pairing link`;
   const selectedQrOption = selectQrEndpointOption(
     endpointCopyOptions,
     qrEndpointId,
@@ -278,9 +284,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <ConnectionStatusDot
-              tooltipText={gt("Link created at {time}", {
-                time: formatAccessTimestamp(pairingLink.createdAt),
-              })}
+              tooltipText={gt`Link created at ${{ time: formatAccessTimestamp(pairingLink.createdAt, timestampFormat) }}`}
               dotClassName="bg-warning"
             />
             <h3 className="text-sm font-medium text-foreground">{primaryLabel}</h3>
@@ -290,7 +294,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               {formatExpiresInLabel(pairingLink.expiresAt, nowMs, m)}
             </SharedTooltipTrigger>
             <span aria-hidden> · </span>
-            <AccessScopeSummary scopes={pairingLink.scopes} label={gt("Pairing link scopes")} />
+            <AccessScopeSummary scopes={pairingLink.scopes} label={gt`Pairing link scopes`} />
           </p>
           {!credential ? (
             <p className="text-2xs text-muted-foreground/70">
@@ -333,7 +337,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               )
             ) : (
               <DialogTrigger render={<Button size="xs" variant="outline" />}>
-                {shareablePairingUrl ? gt("Show link") : gt("Show code")}
+                {shareablePairingUrl ? gt`Show link` : gt`Show code`}
               </DialogTrigger>
             )}
             <DialogPopup className="max-w-md">
@@ -341,22 +345,16 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                 <DialogTitle>
                   {isRevealValueUrl
                     ? isRevealValueHostedAppPairingUrl
-                      ? gt("Hosted app pairing link")
-                      : gt("Pairing link")
-                    : gt("Pairing code")}
+                      ? gt`Hosted app pairing link`
+                      : gt`Pairing link`
+                    : gt`Pairing code`}
                 </DialogTitle>
                 <DialogDescription>
                   {isRevealValueUrl
                     ? isRevealValueHostedAppPairingUrl
-                      ? gt(
-                          "Clipboard copy is unavailable here. Open or manually copy this hosted app link on the device you want to connect.",
-                        )
-                      : gt(
-                          "Clipboard copy is unavailable here. Open or manually copy this full pairing URL on the device you want to connect.",
-                        )
-                    : gt(
-                        "Clipboard copy is unavailable here. Manually copy this code into another client.",
-                      )}
+                      ? gt`Clipboard copy is unavailable here. Open or manually copy this hosted app link on the device you want to connect.`
+                      : gt`Clipboard copy is unavailable here. Open or manually copy this full pairing URL on the device you want to connect.`
+                    : gt`Clipboard copy is unavailable here. Manually copy this code into another client.`}
                 </DialogDescription>
               </DialogHeader>
               <DialogPanel>
@@ -374,7 +372,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                       size={132}
                       level="M"
                       marginSize={2}
-                      title={gt("Pairing link. Scan to open on another device")}
+                      title={gt`Pairing link. Scan to open on another device`}
                     />
                   </div>
                 ) : null}
@@ -397,7 +395,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             disabled={!canRevoke || revokingPairingLinkId === pairingLink.id}
             onClick={() => void onRevoke(pairingLink.id)}
           >
-            {revokingPairingLinkId === pairingLink.id ? gt("Revoking…") : gt("Revoke")}
+            {revokingPairingLinkId === pairingLink.id ? gt`Revoking…` : gt`Revoke`}
           </Button>
         </div>
       </div>
@@ -411,7 +409,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               <div
                 className="space-y-1.5"
                 role="radiogroup"
-                aria-label={gt("Endpoint the pairing QR code and URL use")}
+                aria-label={gt`Endpoint the pairing QR code and URL use`}
               >
                 <p className="text-2xs text-muted-foreground/70">
                   <T>Reach this machine via</T>
@@ -477,7 +475,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                 size={168}
                 level="M"
                 marginSize={1}
-                title={gt("Pairing link. Scan to open on another device")}
+                title={gt`Pairing link. Scan to open on another device`}
               />
             </div>
           ) : (
@@ -512,17 +510,16 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   const gt = useGT();
   const m = useMessages();
   const nowMs = useNowSecond();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const isLive = clientSession.current || clientSession.connected;
   const lastConnectedAt = clientSession.lastConnectedAt;
   const statusTooltip = isLive
     ? lastConnectedAt
-      ? gt("Connected for {duration}", {
-          duration: formatElapsedDurationLabel(lastConnectedAt, nowMs, m),
-        })
-      : gt("Connected")
+      ? gt`Connected for ${{ duration: formatElapsedDurationLabel(lastConnectedAt, nowMs, m) }}`
+      : gt`Connected`
     : lastConnectedAt
-      ? gt("Last connected at {time}", { time: formatAccessTimestamp(lastConnectedAt) })
-      : gt("Not connected yet.");
+      ? gt`Last connected at ${{ time: formatAccessTimestamp(lastConnectedAt, timestampFormat) }}`
+      : gt`Not connected yet.`;
   const deviceInfoBits = [
     clientSession.client.deviceType !== "unknown"
       ? clientSession.client.deviceType[0]?.toUpperCase() + clientSession.client.deviceType.slice(1)
@@ -560,7 +557,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
                 <span aria-hidden> · </span>
               </>
             ) : null}
-            <AccessScopeSummary scopes={clientSession.scopes} label={gt("Client scopes")} />
+            <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client scopes`} />
           </p>
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
@@ -571,7 +568,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
               disabled={!canRevoke || revokingClientSessionId === clientSession.sessionId}
               onClick={() => void onRevokeSession(clientSession.sessionId)}
             >
-              {revokingClientSessionId === clientSession.sessionId ? gt("Revoking…") : gt("Revoke")}
+              {revokingClientSessionId === clientSession.sessionId ? gt`Revoking…` : gt`Revoke`}
             </Button>
           ) : null}
         </div>
@@ -657,7 +654,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't create a pairing link"),
+          title: gt`Couldn't create a pairing link`,
           description: message,
         }),
       );
@@ -683,7 +680,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             disabled={isRevokingOtherClients || !canRevokeOtherClients(clientSessions)}
             onClick={() => void onRevokeOtherClients()}
           >
-            {isRevokingOtherClients ? gt("Revoking…") : gt("Revoke others")}
+            {isRevokingOtherClients ? gt`Revoking…` : gt`Revoke others`}
           </Button>
         </>
       )}
@@ -704,7 +701,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             render={
               <Button size="xs" variant="default">
                 <PlusIcon className="size-3" />
-                {pairOnly ? gt("Pair phone") : gt("Create link")}
+                {pairOnly ? gt`Pair phone` : gt`Create link`}
               </Button>
             }
           />
@@ -729,9 +726,15 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
               <Input
                 value={pairingLabel}
                 onChange={(event) => setPairingLabel(event.target.value)}
-                placeholder={gt("e.g. Living room iPad")}
+                placeholder={gt`e.g. Living room iPad`}
                 disabled={isCreatingPairingLink}
                 autoFocus
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  if (event.keyCode === 229) return;
+                  event.preventDefault();
+                  if (selectedScopes.length > 0) void handleCreatePairingLink();
+                }}
               />
             </label>
             <section className="space-y-3">
@@ -774,7 +777,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                       )
                     }
                   >
-                    {gt("Standard", { $context: "standard permission preset" })}
+                    {gt({ context: "standard permission preset" })`Standard`}
                   </Button>
                 </div>
               </div>
@@ -800,14 +803,12 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                         </span>
                         {terminalSelected && scope === AuthTerminalOperateScope ? (
                           <span className="block text-xs text-warning">
-                            {gt(
-                              "Terminal commands can read or change files within the server account’s permissions.",
-                            )}
+                            {gt`Terminal commands can read or change files within the server account’s permissions.`}
                           </span>
                         ) : null}
                         {relayAdminSelected && scope === AuthRelayConfigureScope ? (
                           <span className="block text-xs text-warning">
-                            {gt("This client can change who can issue pairing credentials.")}
+                            {gt`This client can change who can issue pairing credentials.`}
                           </span>
                         ) : null}
                       </span>
@@ -838,7 +839,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
               disabled={isCreatingPairingLink || selectedScopes.length === 0}
               onClick={() => void handleCreatePairingLink()}
             >
-              {isCreatingPairingLink ? gt("Creating…") : gt("Create link")}
+              {isCreatingPairingLink ? gt`Creating…` : gt`Create link`}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -973,7 +974,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
         <div className="ml-auto flex min-h-7 shrink-0 items-center justify-end gap-2">
           {isDefault ? (
             <span className="inline-flex h-6 items-center rounded-md border border-primary/30 bg-primary/10 px-1.5 text-3xs text-primary">
-              {gt("Default", { $context: "default endpoint badge" })}
+              {gt({ context: "default endpoint badge" })`Default`}
             </span>
           ) : null}
           {needsTailscaleSetup ? (
@@ -984,7 +985,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
                 onClick={() => onSetupTailscaleServe(endpoint)}
                 disabled={isUpdatingTailscaleServe || remoteDenial !== undefined}
               >
-                {isUpdatingTailscaleServe ? gt("Restarting…") : gt("Setup", { $context: "verb" })}
+                {isUpdatingTailscaleServe ? gt`Restarting…` : gt({ context: "verb" })`Setup`}
               </Button>
             </ManagedControl>
           ) : null}
@@ -995,7 +996,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
               onClick={() => onDisableTailscaleServe(endpoint)}
               disabled={isUpdatingTailscaleServe}
             >
-              {isUpdatingTailscaleServe ? gt("Restarting…") : gt("Disable")}
+              {isUpdatingTailscaleServe ? gt`Restarting…` : gt`Disable`}
             </Button>
           ) : null}
           {!needsTailscaleSetup && !isDefault ? (
@@ -1032,7 +1033,7 @@ export function NetworkAccessDescription({
       <span className="min-w-0 truncate">{endpoint.httpBaseUrl}</span>
       {hiddenEndpointCount > 0 ? (
         <span className="shrink-0 text-xs font-medium">
-          {expanded ? gt("Hide") : `+${hiddenEndpointCount}`}
+          {expanded ? gt`Hide` : `+${hiddenEndpointCount}`}
         </span>
       ) : null}
     </>

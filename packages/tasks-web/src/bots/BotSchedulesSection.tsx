@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRightIcon, CalendarClockIcon, InfoIcon, PauseIcon, PlayIcon } from "lucide-react";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { n, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   TASK_AUTOMATIONS_RPC_METHODS,
@@ -120,43 +120,45 @@ export function BotSchedulesSection({
   return (
     <SettingsSection
       id={SCHEDULES_SECTION_ID}
-      title={gt("Schedules")}
+      title={gt`Schedules`}
       titleAction={
         <div className="flex items-center gap-1.5">
-          <SchedulesInfoTip label={gt("About schedules")}>
-            {gt(
-              "Automations that create tasks for this bot on a schedule. Draft schedules stay off until you enable them.",
-            )}
+          <SchedulesInfoTip label={gt`About schedules`}>
+            {gt`Automations that create tasks for this bot on a schedule. Draft schedules stay off until you enable them.`}
           </SchedulesInfoTip>
           {counts.draft > 0 ? (
             <Badge variant="warning" size="sm">
-              {gt("{count, plural, one {# draft} other {# drafts}}", { count: counts.draft })}
+              {gt`${plural(
+                { count: counts.draft },
+                {
+                  one: part`${n} draft`,
+                  other: part`${n} drafts`,
+                },
+              )}`}
             </Badge>
           ) : null}
         </div>
       }
       headerAction={
         <Button size="xs" variant="outline" onClick={openAutomations}>
-          {gt("Automations")}
+          {gt`Automations`}
           <ArrowUpRightIcon className="size-3" />
         </Button>
       }
     >
       {loading ? (
-        <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
-          {gt("Loading schedules…")}
-        </p>
+        <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">{gt`Loading schedules…`}</p>
       ) : snapshot.error && automations.length === 0 ? (
         <p role="alert" className="px-3 py-3 text-sm text-destructive sm:px-4">
-          {gt("Couldn't load schedules.")}
+          {gt`Couldn't load schedules.`}
         </p>
       ) : automations.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4">
           <p className="text-sm text-muted-foreground">
-            {gt("No schedules yet. Create one in Automations or ask this bot to set one up.")}
+            {gt`No schedules yet. Create one in Automations or ask this bot to set one up.`}
           </p>
           <Button size="sm" variant="outline" onClick={openNewAutomation}>
-            {gt("New schedule")}
+            {gt`New schedule`}
           </Button>
         </div>
       ) : (
@@ -164,11 +166,8 @@ export function BotSchedulesSection({
           const isPending = pendingIds.has(automation.id);
           const isDraft = automation.status === "draft";
           const isEnabled = automation.status === "enabled";
-          const schedule = describeCron(automation.schedule.cron, gt, m);
-          const scheduleWithZone = gt("{schedule} · {timezone}", {
-            schedule,
-            timezone: automation.schedule.timezone,
-          });
+          const schedule = describeCron(automation.schedule.cron, m);
+          const scheduleWithZone = gt`${{ schedule }} · ${{ timezone: automation.schedule.timezone }}`;
           const nextRun =
             isEnabled && automation.nextRunAt ? shortDateTime(automation.nextRunAt, locale) : "";
           const lastRun = automation.lastFiredAt
@@ -176,13 +175,13 @@ export function BotSchedulesSection({
             : "";
           const timingLine =
             nextRun && lastRun
-              ? gt("Next {next} · Last {last}", { next: nextRun, last: lastRun })
+              ? gt`Next ${{ next: nextRun }} · Last ${{ last: lastRun }}`
               : nextRun
-                ? gt("Next {next}", { next: nextRun })
+                ? gt`Next ${{ next: nextRun }}`
                 : lastRun
-                  ? gt("Last run {last}", { last: lastRun })
+                  ? gt`Last run ${{ last: lastRun }}`
                   : isDraft
-                    ? gt("Draft schedule. Enable it to start running automatically.")
+                    ? gt`Draft schedule. Enable it to start running automatically.`
                     : null;
 
           return (
@@ -205,10 +204,10 @@ export function BotSchedulesSection({
                     size="sm"
                   >
                     {isDraft
-                      ? gt("Draft", { $context: "automation status" })
+                      ? gt({ context: "automation status" })`Draft`
                       : isEnabled
-                        ? gt("Enabled", { $context: "automation status" })
-                        : gt("Paused", { $context: "automation status" })}
+                        ? gt({ context: "automation status" })`Enabled`
+                        : gt({ context: "automation status" })`Paused`}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">{scheduleWithZone}</p>
@@ -231,11 +230,11 @@ export function BotSchedulesSection({
                   )}
                   {isPending
                     ? isEnabled
-                      ? gt("Pausing…")
-                      : gt("Enabling…")
+                      ? gt`Pausing…`
+                      : gt`Enabling…`
                     : isEnabled
-                      ? gt("Pause")
-                      : gt("Enable")}
+                      ? gt`Pause`
+                      : gt`Enable`}
                 </Button>
                 <Tooltip>
                   <TooltipTrigger
@@ -243,14 +242,14 @@ export function BotSchedulesSection({
                       <Button
                         size="icon-sm"
                         variant="ghost-muted"
-                        aria-label={gt("Open {name} in Automations", { name: automation.name })}
+                        aria-label={gt`Open ${{ name: automation.name }} in Automations`}
                         onClick={() => openAutomation(automation.id)}
                       >
                         <ArrowUpRightIcon className="size-3.5" />
                       </Button>
                     }
                   />
-                  <TooltipPopup side="top">{gt("Open in Automations")}</TooltipPopup>
+                  <TooltipPopup side="top">{gt`Open in Automations`}</TooltipPopup>
                 </Tooltip>
               </div>
             </div>

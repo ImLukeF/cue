@@ -41,20 +41,20 @@ function InternalDeviceRow() {
   }, [environmentId, getInternalDevice]);
 
   return (
-    <SettingsSection title={gt("Product usage data")} id="product-usage-data">
+    <SettingsSection title={gt`Product usage data`} id="product-usage-data">
       <SettingsRow
-        title={gt("Internal device")}
+        title={gt`Internal device`}
         description={
           <T>
-            Marks usage data from this environment as internal, so the Cue team can leave it
-            out of product numbers. Turn it on only on team or test devices.
+            Marks usage data from this environment as internal, so the Cue team can leave it out of
+            product numbers. Turn it on only on team or test devices.
           </T>
         }
         control={
           <Switch
             checked={enabled === true}
             disabled={enabled === null || saving || !canEdit || !environmentId}
-            aria-label={gt("Internal device")}
+            aria-label={gt`Internal device`}
             onCheckedChange={(checked) => {
               if (!environmentId) return;
               setSaving(true);

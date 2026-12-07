@@ -38,14 +38,14 @@ vi.mock("../product/productFlags", async (importOriginal) => ({
   productSurface: () => surface.sidebarThreadRow,
 }));
 
-import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { resolveSidebarV2TopStatus, type ThreadTopStatusKind } from "./topStatus";
 import { resolveThreadStatusLabel, THREAD_STATUS_LABELS } from "./ThreadStatusLabel";
 
 const { SidebarThreadRow } = await import("../components/sidebar/SidebarThreadRow");
 
 // Typecheck fails here when upstream adds a status this test does not walk.
-const EVERY_STATUS: Record<SidebarThreadStatus, true> = {
+const EVERY_STATUS: Record<ThreadListStatus, true> = {
   approval: true,
   input: true,
   request: true,
@@ -54,6 +54,9 @@ const EVERY_STATUS: Record<SidebarThreadStatus, true> = {
   waiting: true,
   failed: true,
   limited: true,
+  connecting: true,
+  reconnecting: true,
+  offline: true,
   ready: true,
 };
 
@@ -74,7 +77,7 @@ const EXPECTED_LABELS: Record<ThreadTopStatusKind, string | null> = {
 describe("THREAD_STATUS_LABELS", () => {
   it("labels every status kind upstream derives, except Woke", () => {
     const derived = new Set<ThreadTopStatusKind>();
-    for (const status of Object.keys(EVERY_STATUS) as SidebarThreadStatus[]) {
+    for (const status of Object.keys(EVERY_STATUS) as ThreadListStatus[]) {
       for (const isUnread of [false, true]) {
         for (const isWoke of [false, true]) {
           const kind = resolveSidebarV2TopStatus({ status, isUnread, isWoke });
@@ -101,7 +104,7 @@ describe("THREAD_STATUS_LABELS", () => {
   });
 
   it("names an unsent draft only when no status applies", () => {
-    for (const status of Object.keys(EVERY_STATUS) as SidebarThreadStatus[]) {
+    for (const status of Object.keys(EVERY_STATUS) as ThreadListStatus[]) {
       for (const isUnread of [false, true]) {
         for (const isWoke of [false, true]) {
           const withoutDraft = resolveThreadStatusLabel({ status, isUnread, isWoke });

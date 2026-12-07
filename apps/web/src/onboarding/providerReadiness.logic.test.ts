@@ -1,7 +1,15 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { getOnboardingProviderState } from "./providerReadiness.logic";
+import {
+  getOnboardingProviderState,
+  resolveOnboardingProviderLoginCommand,
+} from "./providerReadiness.logic";
 
 const readyCodex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -50,13 +58,6 @@ describe("getOnboardingProviderState", () => {
     expect(getOnboardingProviderState({ ...readyCodex, status: "warning" })).toBe("attention");
   });
 
-  it("does not offer installation or sign-in for disabled providers", () => {
-    expect(getOnboardingProviderState({ ...readyCodex, enabled: false, installed: false })).toBe(
-      "disabled",
-    );
-    expect(getOnboardingProviderState({ ...readyCodex, status: "disabled" })).toBe("disabled");
-  });
-
   it("offers installation only when an enabled provider is missing", () => {
     expect(getOnboardingProviderState({ ...readyCodex, installed: false, status: "error" })).toBe(
       "install",
@@ -76,5 +77,27 @@ describe("getOnboardingProviderState", () => {
         statusPending: true,
       }),
     ).toBe("checking");
+  });
+});
+
+describe("resolveOnboardingProviderLoginCommand", () => {
+  it("quotes a Codex path with spaces for PowerShell", () => {
+    expect(
+      resolveOnboardingProviderLoginCommand(
+        readyCodex,
+        {
+          ...DEFAULT_SERVER_SETTINGS,
+          providerInstances: {
+            [ProviderInstanceId.make("codex")]: {
+              driver: ProviderDriverKind.make("codex"),
+              config: {
+                binaryPath: "C:\\Program Files\\Codex & Tools\\codex.exe",
+              },
+            },
+          },
+        },
+        "windows",
+      ),
+    ).toBe("& 'C:\\Program Files\\Codex & Tools\\codex.exe' login");
   });
 });

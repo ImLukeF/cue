@@ -154,13 +154,17 @@ it.effect("parks automatic pull until activation without delaying command readin
           ),
       }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({
-        statusDetails: (root) =>
+        statusDetailsRemote: (root) =>
           Deferred.succeed(statusCalled, root).pipe(
             Effect.andThen(Effect.never),
             Effect.onInterrupt(() => Deferred.succeed(statusInterrupted, undefined)),
           ),
       }),
-      Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(true) }),
+      Layer.mock(AnalyticsService.AnalyticsService)({
+        record: () => Effect.succeed(true),
+        enabled: true,
+        sessionId: undefined,
+      }),
       // No provider logins or Connect link, so startup records no owners.
       FileSystem.layerNoop({}),
       Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),

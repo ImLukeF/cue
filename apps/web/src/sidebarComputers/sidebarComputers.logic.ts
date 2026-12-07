@@ -1,9 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import {
   filterSidebarV2VisibleThreads,
-  resolveSidebarThreadStatus,
   resolveThreadLastVisitedAt,
 } from "../components/Sidebar.logic";
 import type { RunCountGroup } from "../sidebarThreadRow/runCountBadge";
@@ -124,7 +124,7 @@ export function countComputerRuns(
 ): ReadonlyMap<EnvironmentId, ComputerRunCounts> {
   const counts = new Map<EnvironmentId, ComputerRunCounts>();
   for (const thread of filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent)) {
-    const status = resolveSidebarThreadStatus(thread);
+    const status = resolveThreadListStatus(thread);
     const kind: keyof ComputerRunCounts | null =
       status === "working"
         ? "working"

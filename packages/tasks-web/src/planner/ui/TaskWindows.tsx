@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useMemo, useState } from "react";
 import {
   ArchiveIcon,
@@ -58,7 +58,7 @@ function FullScreenDescription(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup className="max-w-4xl">
         <DialogHeader>
-          <DialogTitle>{gt("Description")}</DialogTitle>
+          <DialogTitle>{gt`Description`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <DescriptionField
@@ -91,6 +91,7 @@ export function TaskDetailWindow(
   },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const { store, windows, projects, preferences, agents, openInTable, openInPlanner } =
     usePlanner();
   const window = props.window;
@@ -134,7 +135,7 @@ export function TaskDetailWindow(
     }
     const next = title.trim();
     if (!next) {
-      toastManager.add({ type: "warning", title: gt("Please enter a task title") });
+      toastManager.add({ type: "warning", title: gt`Please enter a task title` });
       return;
     }
     // The draft store, not this render: Escape can close in the event that
@@ -165,13 +166,13 @@ export function TaskDetailWindow(
         <>
           <TitleInput
             value={title}
-            placeholder={gt("Enter task title")}
+            placeholder={gt`Enter task title`}
             onChange={(value) => updateDraft({ title: value })}
             onBlur={saveTitle}
           />
           <Menu>
             <MenuTrigger
-              render={<Button size="icon-sm" variant="outline" aria-label={gt("More actions")} />}
+              render={<Button size="icon-sm" variant="outline" aria-label={gt`More actions`} />}
             >
               <MoreHorizontalIcon />
             </MenuTrigger>
@@ -182,10 +183,10 @@ export function TaskDetailWindow(
                   setFullScreen(true);
                 }}
               >
-                {gt("Open full screen")}
+                {gt`Open full screen`}
               </MenuItem>
               <MenuItem disabled={!task} onClick={() => openInTable(props.taskId)}>
-                {gt("Open in table (runs)")}
+                {gt`Open in table (runs)`}
               </MenuItem>
               {routine ? null : <MenuSeparator />}
               {routine ? null : task?.audience === "agent" ? (
@@ -193,25 +194,25 @@ export function TaskDetailWindow(
                   onClick={() =>
                     void store.updateTask(task.id, { audience: "person" }).then((moved) => {
                       if (moved)
-                        toastAudienceMoved("person", task.title, () => openInPlanner(task.id), gt);
+                        toastAudienceMoved("person", task.title, () => openInPlanner(task.id), m);
                     })
                   }
                 >
-                  {gt("Take back from workers")}
+                  {gt`Take back from workers`}
                 </MenuItem>
               ) : (
                 <MenuItem disabled={!task} onClick={() => setHandingOff(true)}>
-                  {gt("Hand to a worker…")}
+                  {gt`Hand to a worker…`}
                 </MenuItem>
               )}
               <MenuSeparator />
               <MenuItem variant="destructive" disabled={!task} onClick={() => setMenuDelete(true)}>
-                {gt("Delete task")}
+                {gt`Delete task`}
               </MenuItem>
             </MenuPopup>
           </Menu>
           <IconAction
-            label={gt("Save and close")}
+            label={gt`Save and close`}
             variant="outline"
             size="icon-sm"
             onClick={saveAndClose}
@@ -223,10 +224,10 @@ export function TaskDetailWindow(
     >
       {missing && !task ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          {gt("This task was deleted.")}
+          {gt`This task was deleted.`}
         </p>
       ) : !task ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">{gt("Loading…")}</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">{gt`Loading…`}</p>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-1">
@@ -239,7 +240,7 @@ export function TaskDetailWindow(
             />
             {finished ? (
               <IconAction
-                label={gt("Restore", { $context: "button that unarchives the task" })}
+                label={gt({ context: "button that unarchives the task" })`Restore`}
                 variant="outline"
                 onClick={() => void store.restore([task.id])}
               >
@@ -248,14 +249,14 @@ export function TaskDetailWindow(
             ) : (
               <>
                 <IconAction
-                  label={gt("Mark as done")}
+                  label={gt`Mark as done`}
                   variant="outline"
                   onClick={() => void store.markDone([task.id])}
                 >
                   <CircleCheckIcon />
                 </IconAction>
                 <IconAction
-                  label={gt("Archive", { $context: "button that archives the task" })}
+                  label={gt({ context: "button that archives the task" })`Archive`}
                   variant="outline"
                   onClick={() => void store.archive([task.id])}
                 >
@@ -266,7 +267,7 @@ export function TaskDetailWindow(
             <RunSummary task={task} />
             {props.queueDate && preferences.weekViewMode === "queue" ? (
               <IconAction
-                label={gt("Add to queue for {date}", { date: props.queueDate })}
+                label={gt`Add to queue for ${{ date: props.queueDate }}`}
                 variant="outline"
                 onClick={() =>
                   void store.addEntries({ taskIds: [task.id], date: props.queueDate! })
@@ -276,9 +277,7 @@ export function TaskDetailWindow(
               </IconAction>
             ) : null}
             <IconAction
-              label={
-                viewMode === "description" ? gt("Show the schedule") : gt("Show the description")
-              }
+              label={viewMode === "description" ? gt`Show the schedule` : gt`Show the description`}
               variant={viewMode === "instances" ? "secondary" : "outline"}
               size={progress ? "xs" : "icon-xs"}
               pressed={viewMode === "instances"}
@@ -314,26 +313,24 @@ export function TaskDetailWindow(
       />
       <ConfirmHandOffDialog
         open={handingOff}
-        title={task?.title ?? gt("This task")}
+        title={task?.title ?? gt`This task`}
         agents={agentsForTask}
         onOpenChange={setHandingOff}
         onConfirm={(agentId) => {
           if (!task) return;
           const agent = agentsForTask.find(({ id }) => id === agentId) ?? null;
           void store.updateTask(task.id, handOffPatch(task, agent)).then((moved) => {
-            if (moved) toastAudienceMoved("agent", title, () => openInTable(props.taskId), gt);
+            if (moved) toastAudienceMoved("agent", title, () => openInTable(props.taskId), m);
           });
         }}
       />
       <ConfirmDeleteDialog
         open={menuDelete}
-        title={gt("Delete task")}
+        title={gt`Delete task`}
         description={
           task
-            ? gt('"{title}" and its schedule are deleted. This cannot be undone.', {
-                title: task.title,
-              })
-            : gt("This task and its schedule are deleted. This cannot be undone.")
+            ? gt`"${{ title: task.title }}" and its schedule are deleted. This cannot be undone.`
+            : gt`This task and its schedule are deleted. This cannot be undone.`
         }
         onOpenChange={setMenuDelete}
         onConfirm={() => {
@@ -371,7 +368,7 @@ export function CreateTaskWindow(
       toastManager.add({
         type: "warning",
         title:
-          kind === "routine" ? gt("Please enter a routine title") : gt("Please enter a task title"),
+          kind === "routine" ? gt`Please enter a routine title` : gt`Please enter a task title`,
       });
       return;
     }
@@ -399,17 +396,17 @@ export function CreateTaskWindow(
         <>
           <TitleInput
             value={draft.title ?? ""}
-            placeholder={kind === "routine" ? gt("Enter routine title") : gt("Enter task title")}
+            placeholder={kind === "routine" ? gt`Enter routine title` : gt`Enter task title`}
             onChange={(value) => updateDraft({ title: value })}
           />
           <Menu>
             <MenuTrigger
-              render={<Button size="icon-sm" variant="outline" aria-label={gt("More actions")} />}
+              render={<Button size="icon-sm" variant="outline" aria-label={gt`More actions`} />}
             >
               <MoreHorizontalIcon />
             </MenuTrigger>
             <MenuPopup align="end">
-              <MenuItem onClick={() => setFullScreen(true)}>{gt("Open full screen")}</MenuItem>
+              <MenuItem onClick={() => setFullScreen(true)}>{gt`Open full screen`}</MenuItem>
             </MenuPopup>
           </Menu>
         </>
@@ -417,10 +414,10 @@ export function CreateTaskWindow(
       footer={
         <div className="flex gap-2">
           <Button className="flex-1" disabled={saving} onClick={() => void create()}>
-            {gt("Create")}
+            {gt`Create`}
           </Button>
           <Button className="flex-1" variant="outline" onClick={close}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
         </div>
       }

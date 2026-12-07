@@ -51,12 +51,10 @@ function GrokBotMcpBanner(props: { readonly environmentId: EnvironmentId }) {
         <PlugIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/70" />
         <div className="min-w-0 space-y-0.5">
           <p className="text-foreground/90">
-            {gt("Connect Grok Bot to Cue over MCP so it can read threads and run tasks.")}
+            {gt`Connect Grok Bot to Cue over MCP so it can read threads and run tasks.`}
           </p>
           <p className="text-2xs leading-snug text-muted-foreground">
-            {gt(
-              "Optional third-party integration (not affiliated with xAI). Only accesses what you approve in MCP permissions.",
-            )}
+            {gt`Optional third-party integration (not affiliated with xAI). Only accesses what you approve in MCP permissions.`}
           </p>
         </div>
       </div>
@@ -66,12 +64,12 @@ function GrokBotMcpBanner(props: { readonly environmentId: EnvironmentId }) {
           variant="outline"
           onClick={() => openUseInAnotherApp(props.environmentId, { appId: "grok-bot" })}
         >
-          {gt("Connect via MCP")}
+          {gt`Connect via MCP`}
         </Button>
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Dismiss")}
+          aria-label={gt`Dismiss`}
           onClick={() => {
             dismissMcpHint();
             setDismissed(true);

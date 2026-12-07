@@ -9,7 +9,7 @@ import {
 } from "@t3tools/tasks-contracts/v1";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { gtFallback, useGT } from "gt-react";
+import { mFallback, msg, useGT, type M } from "gt-react";
 
 export interface TaskHistoryEntry {
   readonly id: string;
@@ -24,12 +24,10 @@ const decodeAgentNotice = Schema.decodeUnknownOption(
   Schema.Struct({ agentName: Schema.optional(Schema.String), reason: Schema.String }),
 );
 
-type GT = ReturnType<typeof useGT>;
-
 /** Events that explain why an agent did not act, so a waiting task is not silent. */
-function agentNoticeTitle(kind: string, gt: GT): string | undefined {
-  if (kind === "task.agent-not-started") return gt("Didn't start");
-  if (kind === "task.no-matching-agent") return gt("No worker will pick this up");
+function agentNoticeTitle(kind: string, resolve: M): string | undefined {
+  if (kind === "task.agent-not-started") return resolve(msg("Didn't start"));
+  if (kind === "task.no-matching-agent") return resolve(msg("No worker will pick this up"));
   return undefined;
 }
 const decodeArchiveChange = Schema.decodeUnknownOption(TaskArchiveChangedPayload);
@@ -37,29 +35,29 @@ const decodeArchiveChange = Schema.decodeUnknownOption(TaskArchiveChangedPayload
 function actorLabel(
   actor: TaskActor,
   agentNameForRun: (runId: string) => string | null,
-  gt: GT,
+  resolve: M,
 ): string {
   switch (actor.type) {
     case "person":
-      return gt("Person");
+      return resolve(msg("Person"));
     case "agent-run":
-      return agentNameForRun(actor.agentRunId) ?? gt("Worker run");
+      return agentNameForRun(actor.agentRunId) ?? resolve(msg("Worker run"));
     case "thread":
-      return gt("Chat agent");
+      return resolve(msg("Chat agent"));
     case "server":
-      return gt("Server");
+      return resolve(msg("Server"));
   }
 }
 
 /**
  * The task's status and archive history and why agents did not start, newest
  * first, as the server recorded it. Other event kinds and unreadable payloads
- * are left out. Components pass their `useGT()`; without it the labels stay English.
+ * are left out. Components pass their `useMessages()`; without it the labels stay English.
  */
 export function taskHistoryEntries(
   events: ReadonlyArray<TaskEvent>,
   agentNameForRun: (runId: string) => string | null,
-  gt: GT = gtFallback,
+  resolve: M = mFallback,
 ): TaskHistoryEntry[] {
   return events.flatMap((event): TaskHistoryEntry[] => {
     if (event.kind === TASK_STATUS_CHANGED_EVENT) {
@@ -69,7 +67,7 @@ export function taskHistoryEntries(
           {
             id: event.id,
             title: `${from} → ${to}`,
-            actor: actorLabel(actor, agentNameForRun, gt),
+            actor: actorLabel(actor, agentNameForRun, resolve),
             reason: null,
             at: event.createdAt,
           },
@@ -84,16 +82,16 @@ export function taskHistoryEntries(
             id: event.id,
             title:
               event.kind === TASK_ARCHIVED_EVENT
-                ? gt("Archived", { $context: "history entry: the task was archived" })
-                : gt("Unarchived", { $context: "history entry: the task was unarchived" }),
-            actor: actorLabel(actor, agentNameForRun, gt),
+                ? resolve(msg({ context: "history entry: the task was archived" })`Archived`)
+                : resolve(msg({ context: "history entry: the task was unarchived" })`Unarchived`),
+            actor: actorLabel(actor, agentNameForRun, resolve),
             reason: reason ?? null,
             at: event.createdAt,
           },
         ],
       });
     }
-    const noticeTitle = agentNoticeTitle(event.kind, gt);
+    const noticeTitle = agentNoticeTitle(event.kind, resolve);
     if (noticeTitle !== undefined) {
       return Option.match(decodeAgentNotice(event.payload), {
         onNone: () => [],
@@ -101,7 +99,7 @@ export function taskHistoryEntries(
           {
             id: event.id,
             title: noticeTitle,
-            actor: agentName ?? gt("Server"),
+            actor: agentName ?? resolve(msg("Server")),
             reason,
             at: event.createdAt,
           },
@@ -122,15 +120,15 @@ export function TaskHistory(props: {
     return (
       <p className="px-2 py-3 text-sm text-muted-foreground">
         {props.status === "loading"
-          ? gt("Loading history…")
+          ? gt`Loading history…`
           : props.status === "error"
-            ? gt("Could not load the history.")
-            : gt("No status changes recorded yet.")}
+            ? gt`Could not load the history.`
+            : gt`No status changes recorded yet.`}
       </p>
     );
   }
   return (
-    <ol className="flex min-w-0 flex-col gap-0.5" aria-label={gt("Task history")}>
+    <ol className="flex min-w-0 flex-col gap-0.5" aria-label={gt`Task history`}>
       {props.entries.map((entry) => (
         <li key={entry.id} className="flex min-w-0 flex-col px-2 py-1.5 text-sm">
           <div className="flex min-w-0 items-baseline gap-3">

@@ -1,5 +1,7 @@
-import { gtFallback } from "gt-react";
+import { getGT } from "gt-react/testing";
 import { describe, expect, it } from "vite-plus/test";
+
+const gtFallback = await getGT();
 
 import type { MessagesTimelineRow } from "../components/chat/MessagesTimeline.logic";
 import { deriveTimelineMinimapItems } from "../components/chat/timelineMinimapItems";

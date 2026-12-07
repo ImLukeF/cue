@@ -6,6 +6,7 @@ import {
   type TaskAutomationListItem,
   type TaskAutomationStatus,
 } from "@t3tools/tasks-contracts/v1";
+import { GTProvider } from "gt-react";
 import { act, createElement } from "react";
 import { create, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -197,7 +198,13 @@ describe("BotSchedulesSection", () => {
     ];
 
     const view = await act(async () =>
-      create(createElement(BotSchedulesSection, { bot: makeBot(), environmentId: ENV_ID })),
+      create(
+        createElement(
+          GTProvider,
+          { locale: "en", translations: {} },
+          createElement(BotSchedulesSection, { bot: makeBot(), environmentId: ENV_ID }),
+        ),
+      ),
     );
 
     const rows = view.root.findAll(
@@ -242,7 +249,13 @@ describe("BotSchedulesSection", () => {
     ];
 
     const view = await act(async () =>
-      create(createElement(BotSchedulesSection, { bot: makeBot(), environmentId: ENV_ID })),
+      create(
+        createElement(
+          GTProvider,
+          { locale: "en", translations: {} },
+          createElement(BotSchedulesSection, { bot: makeBot(), environmentId: ENV_ID }),
+        ),
+      ),
     );
 
     expect(textOf(view.root)).toContain("No schedules yet.");

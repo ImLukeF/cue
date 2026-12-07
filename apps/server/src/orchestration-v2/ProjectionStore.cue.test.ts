@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -10,7 +11,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 const layer = Layer.mergeAll(
   SqlitePersistence.layerMemory,
   ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
-);
+).pipe(Layer.provide(NodeCrypto.layer));
 
 it.layer(layer)("hasPersonMessageOutsideThread", (it) => {
   it.effect("leaves out messages to the free agent when asked", () =>

@@ -201,7 +201,7 @@ export function BotMentionNotificationCard(props: ExperimentalWebNotificationCar
       dismissActionedCard(props.threadId, notification.id, props.createdAt, trimmed);
     } catch (error) {
       setSendError(
-        error instanceof Error ? error.message : gt("Couldn't send your reply. Try again."),
+        error instanceof Error ? error.message : gt`Couldn't send your reply. Try again.`,
       );
     } finally {
       setSending(false);
@@ -216,16 +216,16 @@ export function BotMentionNotificationCard(props: ExperimentalWebNotificationCar
   const openChat = (
     <InlineButton
       tone="muted"
-      aria-label={gt("Open {name}'s chat", { name: source.name })}
+      aria-label={gt`Open ${{ name: source.name }}'s chat`}
       onClick={() => props.onOpenThread(source.botThreadId)}
     >
-      {gt("Open chat")}
+      {gt`Open chat`}
     </InlineButton>
   );
   const dismissButton = (
     <InlineButton
       tone="muted"
-      aria-label={gt("Dismiss message")}
+      aria-label={gt`Dismiss message`}
       onClick={() => dismissNotificationId(notification.id)}
     >
       <XIcon aria-hidden className="size-3.5" />
@@ -241,9 +241,7 @@ export function BotMentionNotificationCard(props: ExperimentalWebNotificationCar
       <div data-v2-item-type="notification" className="flex flex-col gap-1 px-0.5 py-1">
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <BotFace environmentId={props.environmentId} agentId={source.agentId} size={16} />
-          <span className="min-w-0 flex-1 truncate">
-            {gt("You asked {name}", { name: source.name })}
-          </span>
+          <span className="min-w-0 flex-1 truncate">{gt`You asked ${{ name: source.name }}`}</span>
           {time}
           {dismissButton}
         </div>
@@ -279,10 +277,10 @@ export function BotMentionNotificationCard(props: ExperimentalWebNotificationCar
         {canReplyInline ? (
           <InlineButton
             tone="muted"
-            aria-label={gt("Reply to {name}", { name: source.name })}
+            aria-label={gt`Reply to ${{ name: source.name }}`}
             onClick={() => setReplyOpen((open) => !open)}
           >
-            {replyOpen ? gt("Cancel") : gt("Reply")}
+            {replyOpen ? gt`Cancel` : gt`Reply`}
           </InlineButton>
         ) : null}
         {openChat}
@@ -325,10 +323,10 @@ export function BotMentionNotificationCard(props: ExperimentalWebNotificationCar
             onKeyDown={(event) => {
               if (event.key === "Escape") setReplyOpen(false);
             }}
-            placeholder={gt("Reply to {name}...", { name: source.name })}
+            placeholder={gt`Reply to ${{ name: source.name }}...`}
           />
           <Button type="submit" size="xs" disabled={sending || replyDraft.trim().length === 0}>
-            {sending ? gt("Sending...") : gt("Send")}
+            {sending ? gt`Sending...` : gt`Send`}
           </Button>
         </form>
       ) : null}

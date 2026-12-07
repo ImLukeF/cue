@@ -2,7 +2,7 @@ import type { ContextMenuSource } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { useGT } from "gt-react";
+import { n, part, plural, useGT } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 import {
   memo,
@@ -49,7 +49,7 @@ function draftPreview(composer: ComposerThreadDraftState, gt: ReturnType<typeof 
     composer.terminalContexts.length +
     composer.previewAnnotations.length +
     composer.reviewComments.length;
-  return gt("{count, plural, one {# attachment} other {# attachments}}", { count });
+  return gt`${plural({ count }, { one: part`${n} attachment`, other: part`${n} attachments` })}`;
 }
 
 /**
@@ -76,7 +76,7 @@ export const SidebarCompactDraftRow = memo(function SidebarCompactDraftRow(props
   const preview = draftPreview(props.composer, gt);
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
-    statusLabel: gt("Unsent draft"),
+    statusLabel: gt`Unsent draft`,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -160,7 +160,7 @@ export const SidebarCompactDraftRow = memo(function SidebarCompactDraftRow(props
           action={
             <button
               type="button"
-              aria-label={gt("Draft actions for {draft}", { draft: preview })}
+              aria-label={gt`Draft actions for ${{ draft: preview }}`}
               className={sidebarListRowActionClassName(menuOpen)}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={openMenu}

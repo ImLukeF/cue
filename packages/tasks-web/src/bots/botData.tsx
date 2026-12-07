@@ -2,7 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { describeError } from "@t3tools/client-runtime/errors";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
-import { gtFallback, msg, type useGT } from "gt-react";
+import { mFallback, msg, type M } from "gt-react";
 import {
   defaultBotAppearance,
   type Bot,
@@ -132,19 +132,17 @@ export function rememberedBotCount(environmentIds: ReadonlyArray<EnvironmentId>)
   return count;
 }
 
-type GT = ReturnType<typeof useGT>;
-
 /** A failed bot action in plain words; the raw text goes behind Details. */
-export const errorText = (error: unknown, gt: GT = gtFallback) => {
+export const errorText = (error: unknown, resolve: M = mFallback) => {
   const { reason } = describeError(error);
   return reason === undefined
-    ? gt("Something went wrong. Try again.")
+    ? resolve(msg("Something went wrong. Try again."))
     : `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
 };
 
 /** The reason inside a sentence, such as "Couldn't save Nova's settings: <reason>." */
-export const errorReason = (error: unknown, gt: GT = gtFallback) =>
-  describeError(error).reason ?? gt("something went wrong");
+export const errorReason = (error: unknown, resolve: M = mFallback) =>
+  describeError(error).reason ?? resolve(msg("something went wrong"));
 
 /**
  * A server without the bots methods, such as another computer on an older version, rejects

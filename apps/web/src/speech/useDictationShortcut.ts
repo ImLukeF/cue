@@ -141,7 +141,12 @@ export function useDictationShortcut(input: ShortcutInput) {
       if (!ownsShortcut(id.current)) return;
       if (event.isComposing || event.keyCode === 229) return;
       const { speech } = current.current;
-      if (event.defaultPrevented || isCommandPaletteOpen()) return;
+      if (
+        event.defaultPrevented ||
+        isCommandPaletteOpen() ||
+        (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
+      )
+        return;
       if (
         event.key === "Escape" &&
         (pressed.current !== null ||
@@ -158,14 +163,15 @@ export function useDictationShortcut(input: ShortcutInput) {
       const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
       const previewFocus = current.current.previewFocus ?? false;
       const command = resolveShortcutCommand(event, keybindings, {
-        context: {
+        matchCommand: (candidate) => candidate === "composer.dictation",
+        readContext: () => ({
           terminalFocus: getTerminalFocusOwner() !== null,
           terminalOpen,
           modelPickerOpen,
           previewFocus,
           previewOpen: previewFocus,
           ...(previewFocus ? { editableFocus: true } : {}),
-        },
+        }),
       });
       if (command !== "composer.dictation") return;
       for (const listener of dictationStartListeners) listener();

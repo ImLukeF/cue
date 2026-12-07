@@ -16,6 +16,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -51,6 +52,7 @@ const listToolsAsAgent = Effect.gen(function* () {
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
         Layer.mock(PullRequestService.PullRequestService)({}),
         Layer.mock(Orchestrator.OrchestratorV2)({}),
+        Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
         // The auth middleware reads the thread's forge on every request.
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadShell: () => Effect.succeed(null),

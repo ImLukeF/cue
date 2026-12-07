@@ -4,22 +4,22 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, part, plural } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 
-export const DPOP_CLOCK_HINT = msg(
+const DPOP_CLOCK_HINT = msg(
   "Hint: Check that automatic date and time is enabled on both devices, then try again.",
 );
 
 /** Older servers omit the DPoP category, but newer servers can also omit it for
  * a credential failure that happens after proof verification. */
-export const DPOP_UNKNOWN_HINT = msg(
+const DPOP_UNKNOWN_HINT = msg(
   "Hint: Try again. If it still fails, clock skew may be the cause; check that automatic date and time is enabled on both devices.",
 );
 
-export const DPOP_RETRY_HINT = msg("Hint: Try again. If the problem continues, copy the trace ID.");
+const DPOP_RETRY_HINT = msg("Hint: Try again. If the problem continues, copy the trace ID.");
 
 function dpopFailureHint(reason: DpopFailureReason | undefined): string {
   if (reason === "time_window") return DPOP_CLOCK_HINT;
@@ -84,14 +84,20 @@ function environmentClockSkewText(skewSeconds: number): MarkedText {
   const minutes = Math.max(1, Math.round(Math.abs(skewSeconds) / 60));
   return [
     skewSeconds < 0
-      ? msg(
-          "Relay rejected the environment link proof because the computer's clock is about {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} behind.",
+      ? msg`${plural(
           { minutes },
-        )
-      : msg(
-          "Relay rejected the environment link proof because the computer's clock is about {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} ahead.",
+          {
+            one: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minute behind.`,
+            other: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minutes behind.`,
+          },
+        )}`
+      : msg`${plural(
           { minutes },
-        ),
+          {
+            one: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minute ahead.`,
+            other: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minutes ahead.`,
+          },
+        )}`,
     CLOCK_SYNC_HINT,
   ];
 }
@@ -119,7 +125,7 @@ function environmentLinkFailureText(
 export function environmentLinkFailureDetail(
   error: Parameters<typeof relayRequestFailureText>[0],
   link: { readonly challenge: string; readonly proof: string },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   const text = environmentLinkFailureText(error, link);
   return text === null ? null : resolveMarkedText(text, resolve);
@@ -133,9 +139,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
         case "missing_bearer":
         case "invalid_bearer":
           return [
-            msg(
-              "Your Cue Connect sign-in is no longer valid. Sign in again, then reconnect.",
-            ),
+            msg("Your Cue Connect sign-in is no longer valid. Sign in again, then reconnect."),
           ];
         case "invalid_dpop":
           return dpopFailureText(
@@ -143,9 +147,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
             error.dpopFailureReason,
           );
         case "not_authorized":
-          return [
-            msg("Cue Connect didn't accept this request. Sign in again, then reconnect."),
-          ];
+          return [msg("Cue Connect didn't accept this request. Sign in again, then reconnect.")];
       }
     case "RelayEnvironmentLinkProofExpiredError":
       return LINK_PROOF_CLOCK_TEXT;
@@ -167,9 +169,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
       }
       if (error.reason === "managed_endpoint_allocation_not_ready") {
         return [
-          msg(
-            "That computer's Cue Connect access is still being set up. Try again in a minute.",
-          ),
+          msg("That computer's Cue Connect access is still being set up. Try again in a minute."),
         ];
       }
       if (error.reason === "endpoint_provider_not_managed") {
@@ -188,9 +188,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
       if (error.proofFailure === "key_mismatch") return [STALE_KEY_MESSAGE];
       if (error.proofFailure === "clock_skew") {
         return [
-          msg(
-            "Cue Connect rejected that computer's answer because its clock is probably wrong.",
-          ),
+          msg("Cue Connect rejected that computer's answer because its clock is probably wrong."),
           CLOCK_SYNC_HINT,
         ];
       }
@@ -212,10 +210,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
     case "RelayEnvironmentLinkUnavailableError":
       return error.provisioningStage
         ? [
-            msg(
-              "Cue Connect couldn't set up access for this computer right now (failed at {stage}). Try again in a few minutes.",
-              { stage: error.provisioningStage },
-            ),
+            msg`Cue Connect couldn't set up access for this computer right now (failed at ${{ stage: error.provisioningStage }}). Try again in a few minutes.`,
           ]
         : [
             msg(
@@ -224,10 +219,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
           ];
     case "RelayEnvironmentLinkLimitExceededError":
       return [
-        msg(
-          "Your account already has its maximum of {maxTunnels} computers on Cue Connect. Remove one you don't use, then try again.",
-          { maxTunnels: error.maxTunnels },
-        ),
+        msg`Your account already has its maximum of ${{ maxTunnels: error.maxTunnels }} computers on Cue Connect. Remove one you don't use, then try again.`,
       ];
     case "RelayAgentActivityPublishProofExpiredError":
       return [
@@ -248,16 +240,19 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
           "Notifications for this device are registered to another Cue Connect account. Sign in with that account, or remove this device there.",
         ),
       ];
+    case "RelayHostRequestInvalidError":
+      return error.reason === "key_mismatch"
+        ? [msg("This machine's key changed. Refresh and compare the code again.")]
+        : [msg`Relay rejected the machine request (${{ reason: error.reason }}).`];
+    case "RelayHostRequestNotFoundError":
+      return [msg("This machine request no longer exists.")];
+    case "RelayHostRequestConflictError":
+      return [msg("This machine request was already handled.")];
+    case "RelayHostRequestRateLimitedError":
+      return [msg("Too many machines are waiting for this address.")];
     case "RelayInternalError":
       return [RELAY_PROBLEM_MESSAGE];
   }
-}
-
-export function relayProtectedErrorMessage(
-  error: RelayProtectedError,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolveMarkedText(relayProtectedErrorText(error), resolve);
 }
 
 // The relay cuts off a request it cannot finish in time with a 504 that no
@@ -281,7 +276,7 @@ export function relayRequestFailureDetail(
     readonly relayError?: RelayProtectedError | undefined;
     readonly status?: number | undefined;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   const text = relayRequestFailureText(error);
   return text === null ? null : resolveMarkedText(text, resolve);
@@ -289,7 +284,7 @@ export function relayRequestFailureDetail(
 
 export function relayOfflineReasonMessage(
   status: Pick<RelayEnvironmentStatusResponse, "offlineReason">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   switch (status.offlineReason) {
     case "tunnel_released":

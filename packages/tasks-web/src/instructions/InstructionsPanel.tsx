@@ -292,9 +292,9 @@ function FrontmatterBlock(props: {
         ) : (
           <ChevronRightIcon className="size-3 shrink-0" />
         )}
-        <span>{gt("Frontmatter")}</span>
+        <span>{gt`Frontmatter`}</span>
         <span className="ml-auto font-mono text-[10px] text-muted-foreground/70 tabular-nums">
-          {gt("{count} lines", { count: lineCount })}
+          {gt`${{ count: lineCount }} lines`}
         </span>
       </button>
       {open ? (
@@ -304,7 +304,7 @@ function FrontmatterBlock(props: {
             disabled={props.disabled}
             spellCheck={false}
             rows={Math.min(Math.max(lineCount, 2), 12)}
-            aria-label={gt("YAML frontmatter")}
+            aria-label={gt`YAML frontmatter`}
             onChange={(event) => props.onChange(wrapFrontmatter(event.currentTarget.value))}
             className="w-full resize-y bg-transparent font-mono text-xs leading-relaxed text-foreground outline-none"
           />
@@ -517,7 +517,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
   const confirmDiscardIfDirty = async (): Promise<boolean> => {
     if (!isDirty) return true;
     return ensureLocalApi().dialogs.confirm(
-      gt("Discard your unsaved changes to this instruction file?"),
+      gt`Discard your unsaved changes to this instruction file?`,
       { variant: "destructive" },
     );
   };
@@ -544,7 +544,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
         if (result._tag === "Failure") throw squashAtomCommandFailure(result);
         setAllChatsDraft(null);
         setJustSavedId(CUE_ALL_CHATS_ID);
-        toastManager.add({ type: "success", title: gt("Instructions saved") });
+        toastManager.add({ type: "success", title: gt`Instructions saved` });
       } else if (fileState !== null) {
         const client = readTasksWebClient(props.environmentId);
         const written = await client.tasks.writeInstructionFile({
@@ -580,17 +580,17 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
         setJustSavedId(written.id);
         toastManager.add({
           type: "success",
-          title: gt("Saved {name}", { name: effectiveSelected.entry.name }),
+          title: gt`Saved ${{ name: effectiveSelected.entry.name }}`,
         });
       }
     } catch (error: unknown) {
       toastManager.add({
         type: "error",
-        title: gt("Could not save instructions"),
+        title: gt`Could not save instructions`,
         description:
           error instanceof Error && error.message.trim().length > 0
             ? error.message
-            : gt("Try saving again."),
+            : gt`Try saving again.`,
       });
     } finally {
       setSaving(false);
@@ -702,7 +702,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
             type="button"
             variant="ghost-muted"
             size="icon-xs"
-            aria-label={gt("Refresh instruction files")}
+            aria-label={gt`Refresh instruction files`}
             disabled={listLoading || listRefreshing}
             onClick={() => setListReloadToken((token) => token + 1)}
           >
@@ -712,7 +712,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
             type="button"
             variant="ghost-muted"
             size="icon-xs"
-            aria-label={gt("Open Instructions settings")}
+            aria-label={gt`Open Instructions settings`}
             onClick={() => {
               void navigate({
                 to: "/settings/$section",
@@ -729,9 +729,9 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
         <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-0.5">
           {(
             [
-              { id: "all", label: gt("All") },
-              { id: "project", label: gt("Project") },
-              { id: "global", label: gt("Universal") },
+              { id: "all", label: gt`All` },
+              { id: "project", label: gt`Project` },
+              { id: "global", label: gt`Universal` },
             ] as const
           ).map((tab) => (
             <button
@@ -756,14 +756,14 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
             type="text"
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
-            placeholder={gt("Filter instructions…")}
-            aria-label={gt("Filter instruction files")}
+            placeholder={gt`Filter instructions…`}
+            aria-label={gt`Filter instruction files`}
             className="h-7 w-full rounded-md border border-border/60 bg-background pr-7 pl-7 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-ring"
           />
           {search.length > 0 ? (
             <button
               type="button"
-              aria-label={gt("Clear filter")}
+              aria-label={gt`Clear filter`}
               onClick={() => setSearch("")}
               className="absolute right-1.5 flex size-4 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
             >
@@ -802,7 +802,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                 <div className="mb-1.5 flex items-center gap-1.5 px-2">
                   <FolderIcon className="size-3 shrink-0 text-muted-foreground/75" />
                   <span className="truncate text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground/85">
-                    {project?.title ?? gt("Project")}
+                    {project?.title ?? gt`Project`}
                   </span>
                   {listData?.isWorktree ? (
                     <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
@@ -819,14 +819,14 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                       active={entry.exists}
                       selected={selectedId === entry.id}
                       missing={!entry.exists}
-                      trailing={entry.exists ? formatByteSize(entry.sizeBytes) : gt("Not set")}
+                      trailing={entry.exists ? formatByteSize(entry.sizeBytes) : gt`Not set`}
                       updatedAt={entry.exists ? entry.updatedAt : null}
                       onClick={() => void selectDoc({ kind: "file", entry })}
                     />
                   ))}
                 </div>
                 <SkillSection
-                  label={gt("Project skills")}
+                  label={gt`Project skills`}
                   entries={projectSkills}
                   selectedId={selectedId}
                   forceOpen={normalizedQuery.length > 0}
@@ -856,15 +856,15 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                       active={entry.exists}
                       selected={selectedId === entry.id}
                       missing={!entry.exists}
-                      trailing={entry.exists ? formatByteSize(entry.sizeBytes) : gt("Not set")}
+                      trailing={entry.exists ? formatByteSize(entry.sizeBytes) : gt`Not set`}
                       updatedAt={entry.exists ? entry.updatedAt : null}
                       onClick={() => void selectDoc({ kind: "file", entry })}
                     />
                   ))}
                   {showCueAllChats ? (
                     <InstructionRow
-                      title={gt("All chats")}
-                      subtitle={gt("Cue · Global custom instructions")}
+                      title={gt`All chats`}
+                      subtitle={gt`Cue · Global custom instructions`}
                       badge="Cue"
                       active={savedAllChats.trim().length > 0}
                       selected={selectedId === CUE_ALL_CHATS_ID}
@@ -872,14 +872,14 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                       trailing={
                         savedAllChats.trim().length > 0
                           ? formatByteSize(new TextEncoder().encode(savedAllChats).length)
-                          : gt("Empty")
+                          : gt`Empty`
                       }
                       onClick={() => void selectDoc({ kind: "cue-all-chats" })}
                     />
                   ) : null}
                 </div>
                 <SkillSection
-                  label={gt("Universal skills")}
+                  label={gt`Universal skills`}
                   entries={globalSkills}
                   selectedId={selectedId}
                   forceOpen={normalizedQuery.length > 0}
@@ -918,9 +918,9 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
       );
     }
 
-    const title = isCueAllChats ? gt("All chats") : effectiveSelected.entry.name;
+    const title = isCueAllChats ? gt`All chats` : effectiveSelected.entry.name;
     const displayPath = isCueAllChats
-      ? gt("Settings → Instructions → All chats")
+      ? gt`Settings → Instructions → All chats`
       : effectiveSelected.entry.displayPath;
     const scopeTone = isCueAllChats
       ? "cue"
@@ -930,10 +930,10 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
     const scopeText = isCueAllChats
       ? "Cue"
       : effectiveSelected.entry.scope === "global"
-        ? gt("Universal")
-        : gt("Project");
+        ? gt`Universal`
+        : gt`Project`;
     const description = isCueAllChats
-      ? gt("Added to the prompt of every chat and worker run on this machine.")
+      ? gt`Added to the prompt of every chat and worker run on this machine.`
       : m(instructionSlotDescription(effectiveSelected.entry));
 
     const isMissingFile =
@@ -960,7 +960,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                 type="button"
                 variant="ghost-muted"
                 size="icon-xs"
-                aria-label={railOpen ? gt("Hide file list") : gt("Show file list")}
+                aria-label={railOpen ? gt`Hide file list` : gt`Show file list`}
                 onClick={() => setRailOpen((open) => !open)}
               >
                 <PanelLeftIcon className="size-3.5" />
@@ -970,7 +970,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                 type="button"
                 variant="ghost-muted"
                 size="icon-xs"
-                aria-label={gt("Back to all instructions")}
+                aria-label={gt`Back to all instructions`}
                 onClick={() => void selectDoc(null)}
               >
                 <ArrowLeftIcon className="size-3.5" />
@@ -984,7 +984,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
             {!isMissingFile ? (
               <div
                 role="tablist"
-                aria-label={gt("Editor mode")}
+                aria-label={gt`Editor mode`}
                 className="flex items-center rounded-md bg-muted/60 p-0.5"
               >
                 <button
@@ -1072,7 +1072,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                 <FilePlus2Icon className="size-4.5" />
               </div>
               <h3 className="font-medium text-sm text-foreground">
-                {gt("No {name} yet", { name: title })}
+                {gt`No ${{ name: title }} yet`}
               </h3>
               <code className="mt-1.5 rounded-md bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
                 {displayPath}
@@ -1092,7 +1092,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                     }}
                   >
                     <FilePlus2Icon className="size-3.5" />
-                    <span>{gt("Create {name}", { name: title })}</span>
+                    <span>{gt`Create ${{ name: title }}`}</span>
                   </Button>
                 </div>
               ) : null}
@@ -1106,12 +1106,12 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                   </h2>
                   {!isCueAllChats ? (
                     <SharedTooltipTrigger
-                      label={copiedPath ? gt("Copied") : gt("Copy path")}
+                      label={copiedPath ? gt`Copied` : gt`Copy path`}
                       render={
                         <button
                           type="button"
                           onClick={() => copyPath(displayPath)}
-                          aria-label={gt("Copy path")}
+                          aria-label={gt`Copy path`}
                           className="inline-flex max-w-[60%] cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground/80 transition-colors hover:bg-muted/70 hover:text-foreground"
                         >
                           <span className="truncate">{displayPath}</span>
@@ -1135,9 +1135,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                 ) : null}
                 {isCueAllChats && allChatsTooLong ? (
                   <p className="mt-2 text-xs text-destructive">
-                    {gt("Exceeds the {max} character limit for All chats instructions.", {
-                      max: CUSTOM_INSTRUCTIONS_MAX_CHARS.toLocaleString(),
-                    })}
+                    {gt`Exceeds the ${{ max: CUSTOM_INSTRUCTIONS_MAX_CHARS.toLocaleString() }} character limit for All chats instructions.`}
                   </p>
                 ) : null}
               </div>
@@ -1164,7 +1162,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                     disabled={editorDisabled}
                     autoFocus={!isCueAllChats && fileState?.creating === true}
                     ariaLabel={title}
-                    placeholder={gt("Write clear rules, conventions, or context for your agents…")}
+                    placeholder={gt`Write clear rules, conventions, or context for your agents…`}
                     className="min-h-64 flex-1 text-[13.5px] leading-relaxed"
                     onChange={(nextBody) => {
                       setJustSavedId(null);
@@ -1194,7 +1192,7 @@ export default function InstructionsPanel(props: ExperimentalWebRightPanelSurfac
                   autoFocus={!isCueAllChats && fileState?.creating === true}
                   spellCheck={false}
                   aria-label={title}
-                  placeholder={gt("Write markdown instructions…")}
+                  placeholder={gt`Write markdown instructions…`}
                   onChange={(event) => {
                     const nextValue = event.currentTarget.value;
                     setJustSavedId(null);

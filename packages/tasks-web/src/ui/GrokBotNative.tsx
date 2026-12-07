@@ -172,7 +172,7 @@ export function GrokBotNative(props: {
       {/* Holds the keyboard for the app; Cue's own type-anywhere focus skips editable fields. */}
       <textarea
         ref={typingRef}
-        aria-label={gt("Type to Grok Bot")}
+        aria-label={gt`Type to Grok Bot`}
         autoComplete="off"
         spellCheck={false}
         className="pointer-events-none absolute top-0 left-0 size-px resize-none opacity-0"
@@ -192,10 +192,10 @@ export function GrokBotNative(props: {
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-8 text-center">
           <p className="max-w-xs text-sm text-muted-foreground">
             {status === "starting"
-              ? gt("Opening Grok Bot…")
+              ? gt`Opening Grok Bot…`
               : status === "needs-restart"
-                ? gt("Grok Bot is open on its own. Restart it so it can show here.")
-                : (message ?? gt("Grok Bot couldn't open here."))}
+                ? gt`Grok Bot is open on its own. Restart it so it can show here.`
+                : (message ?? gt`Grok Bot couldn't open here.`)}
           </p>
           {status === "needs-restart" || status === "error" ? (
             <Button
@@ -208,7 +208,7 @@ export function GrokBotNative(props: {
                 }));
               }}
             >
-              {status === "needs-restart" ? gt("Restart Grok Bot") : gt("Try again")}
+              {status === "needs-restart" ? gt`Restart Grok Bot` : gt`Try again`}
             </Button>
           ) : null}
         </div>

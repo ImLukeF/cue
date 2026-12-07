@@ -1,9 +1,11 @@
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
-import { gtFallback } from "gt-react";
+import { getGT } from "gt-react/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ProviderInstanceEntry } from "../providerInstances";
 import { composerModelPickerLabel } from "./composerFooterSurface";
+
+const gtFallback = await getGT();
 
 const instanceId = ProviderInstanceId.make("opencode");
 const glm = "opencode/glm-5.3-flash-free";

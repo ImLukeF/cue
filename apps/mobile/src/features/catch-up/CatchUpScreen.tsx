@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { useGT } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import { useEffectEvent, useMemo, useState } from "react";
 import { Pressable, Text as SystemText, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -61,15 +61,15 @@ function formatRelativeTime(timestampMs: number): string {
 function reasonLabel(reason: CatchUpReason, gt: ReturnType<typeof useGT>): string {
   switch (reason) {
     case "approval":
-      return gt("Approval needed");
+      return gt`Approval needed`;
     case "question":
-      return gt("Needs input");
+      return gt`Needs input`;
     case "plan":
-      return gt("Plan ready");
+      return gt`Plan ready`;
     case "failed":
-      return gt("Run failed");
+      return gt`Run failed`;
     case "finished":
-      return gt("Finished");
+      return gt`Finished`;
   }
 }
 
@@ -83,7 +83,7 @@ function CatchUpVoiceReplyBar(props: {
   const onCommitted = useEffectEvent(props.onTranscriptCommitted);
   const voiceInput = useVoiceInputController({
     ownerKey: `catch-up:${draftKey}`,
-    label: thread.title || gt("Untitled thread"),
+    label: thread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
     selection: { start: 0, end: 0 },
     onChangeDraftMessage: (text) => setComposerDraftText(draftKey, text),
@@ -114,7 +114,7 @@ function CatchUpVoiceReplyBar(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Hold to reply by voice")}
+      accessibilityLabel={gt`Hold to reply by voice`}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       className="h-[46px] flex-row items-center justify-between gap-2.5 rounded-full border border-border bg-screen/90 pl-4 pr-1.5 active:opacity-90"
@@ -133,10 +133,10 @@ function CatchUpVoiceReplyBar(props: {
       ) : (
         <Text className="min-w-0 flex-1 font-sans text-xs text-foreground-muted" numberOfLines={1}>
           {isBusy
-            ? gt("Transcribing…")
+            ? gt`Transcribing…`
             : props.item.reason === "approval"
-              ? gt("Hold mic to steer by voice…")
-              : gt("Hold mic to reply by voice…")}
+              ? gt`Hold mic to steer by voice…`
+              : gt`Hold mic to reply by voice…`}
         </Text>
       )}
       <View className="size-[34px] shrink-0 items-center justify-center rounded-full bg-primary">
@@ -169,14 +169,18 @@ function CatchUpCardContent(props: {
   const codeDetail = errorPreview ?? goalPreview;
   const summaryCopy =
     props.item.reason === "approval"
-      ? gt("An agent action is waiting for your approval.")
+      ? gt`An agent action is waiting for your approval.`
       : props.item.reason === "question"
-        ? gt("The agent asked a question and is paused waiting for your reply.")
+        ? gt`The agent asked a question and is paused waiting for your reply.`
         : props.item.reason === "plan"
-          ? gt("A proposed plan is ready to review.")
-          : gt("{count, plural, one {# turn item} other {# turn items}} ready to review.", {
-              count: thread.visibleItemCount,
-            });
+          ? gt`A proposed plan is ready to review.`
+          : gt`${plural(
+              { count: thread.visibleItemCount },
+              {
+                one: part`${{ count: thread.visibleItemCount }} turn item`,
+                other: part`${{ count: thread.visibleItemCount }} turn items`,
+              },
+            )} ready to review.`;
 
   const canSettle =
     props.item.reason !== "approval" &&
@@ -211,7 +215,7 @@ function CatchUpCardContent(props: {
             numberOfLines={1}
             ellipsizeMode="tail"
           >
-            {props.item.projectTitle ?? gt("Workspace")}
+            {props.item.projectTitle ?? gt`Workspace`}
             {props.item.activityAtMs > 0 ? ` · ${formatRelativeTime(props.item.activityAtMs)}` : ""}
           </Text>
         </View>
@@ -220,7 +224,7 @@ function CatchUpCardContent(props: {
           className="font-t3-bold text-xl leading-snug tracking-tight text-foreground"
           numberOfLines={3}
         >
-          {thread.title || gt("Untitled thread")}
+          {thread.title || gt`Untitled thread`}
         </Text>
 
         <Text className="font-sans text-sm leading-relaxed text-foreground-muted" numberOfLines={3}>
@@ -254,9 +258,13 @@ function CatchUpCardContent(props: {
                   type="monochrome"
                 />
                 <Text className="font-mono text-xs text-foreground-muted">
-                  {gt("{count, plural, one {# PR} other {# PRs}}", {
-                    count: thread.pullRequests.length,
-                  })}
+                  {gt`${plural(
+                    { count: thread.pullRequests.length },
+                    {
+                      one: part`${{ count: thread.pullRequests.length }} PR`,
+                      other: part`${{ count: thread.pullRequests.length }} PRs`,
+                    },
+                  )}`}
                 </Text>
               </View>
             ) : null}
@@ -268,14 +276,14 @@ function CatchUpCardContent(props: {
         <View className="flex-row gap-2">
           <View className="min-w-0 flex-1 overflow-hidden rounded-full border border-border">
             <Button
-              label={canSettle ? gt("Settle") : gt("Snooze 1h")}
+              label={canSettle ? gt`Settle` : gt`Snooze 1h`}
               tone="secondary"
               onPress={canSettle ? props.onSettle : props.onSnooze}
               fullWidth
             />
           </View>
           <View className="min-w-0 flex-1">
-            <Button label={gt("Open")} tone="primary" onPress={props.onOpen} fullWidth />
+            <Button label={gt`Open`} tone="primary" onPress={props.onOpen} fullWidth />
           </View>
         </View>
         <CatchUpVoiceReplyBar item={props.item} onTranscriptCommitted={props.onOpen} />
@@ -286,7 +294,7 @@ function CatchUpCardContent(props: {
             className="items-center justify-center py-1 active:opacity-70"
           >
             <Text className="font-t3-medium text-xs text-foreground-muted">
-              {gt("Snooze for 1 hour")}
+              {gt`Snooze for 1 hour`}
             </Text>
           </Pressable>
         ) : null}
@@ -393,7 +401,7 @@ function SwipeableCatchUpCard(props: {
           className="absolute left-5 top-5 rounded-full bg-foreground px-3 py-1.5"
         >
           <Text className="font-t3-bold text-xs text-screen">
-            {canSettle ? gt("Settle →") : gt("Snooze 1h →")}
+            {canSettle ? gt`Settle →` : gt`Snooze 1h →`}
           </Text>
         </Animated.View>
         <Animated.View
@@ -401,7 +409,7 @@ function SwipeableCatchUpCard(props: {
           style={openBadgeStyle}
           className="absolute right-5 top-5 rounded-full bg-primary px-3 py-1.5"
         >
-          <Text className="font-t3-bold text-xs text-primary-foreground">{gt("← Open")}</Text>
+          <Text className="font-t3-bold text-xs text-primary-foreground">{gt`← Open`}</Text>
         </Animated.View>
       </Animated.View>
     </GestureDetector>
@@ -521,13 +529,13 @@ export function CatchUpRouteScreen() {
   return (
     <ScreenContent surface="screen">
       <AppBar
-        title={queue.length > 0 ? gt("{count} Left", { count: queue.length }) : gt("Catch Up")}
+        title={queue.length > 0 ? gt`${{ count: queue.length }} Left` : gt`Catch Up`}
         onClose={() => navigation.goBack()}
         actions={
           undoStack.length > 0
             ? [
                 {
-                  accessibilityLabel: gt("Undo last action"),
+                  accessibilityLabel: gt`Undo last action`,
                   icon: "arrow.uturn.backward",
                   onPress: handleUndo,
                 },
@@ -588,9 +596,7 @@ export function CatchUpRouteScreen() {
             </View>
 
             <View className="flex-row items-center justify-between pt-4">
-              <Text className="font-sans text-xs text-foreground-muted">
-                {gt("← Swipe to open")}
-              </Text>
+              <Text className="font-sans text-xs text-foreground-muted">{gt`← Swipe to open`}</Text>
               {settleableQueue.length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -599,12 +605,12 @@ export function CatchUpRouteScreen() {
                   className="rounded-full border border-border bg-card px-3.5 py-1.5 active:opacity-75"
                 >
                   <Text className="font-t3-medium text-xs text-foreground">
-                    {settlingAll ? gt("Settling…") : gt("Settle All")}
+                    {settlingAll ? gt`Settling…` : gt`Settle All`}
                   </Text>
                 </Pressable>
               ) : null}
               <Text className="font-sans text-xs text-foreground-muted">
-                {frontCanSettle ? gt("Settle →") : gt("Snooze →")}
+                {frontCanSettle ? gt`Settle →` : gt`Snooze →`}
               </Text>
             </View>
           </>
@@ -620,16 +626,16 @@ export function CatchUpRouteScreen() {
               />
             </View>
             <View className="items-center gap-1.5">
-              <Text className="font-t3-bold text-xl text-foreground">{gt("All caught up")}</Text>
+              <Text className="font-t3-bold text-xl text-foreground">{gt`All caught up`}</Text>
               <Text className="text-center font-sans text-sm text-foreground-muted">
-                {gt("Every approval, question, and finished run has been reviewed.")}
+                {gt`Every approval, question, and finished run has been reviewed.`}
               </Text>
             </View>
             <View className="flex-row gap-2 pt-2">
               {undoStack.length > 0 ? (
-                <Button label={gt("Undo")} tone="secondary" onPress={handleUndo} />
+                <Button label={gt`Undo`} tone="secondary" onPress={handleUndo} />
               ) : null}
-              <Button label={gt("Done")} tone="primary" onPress={() => navigation.goBack()} />
+              <Button label={gt`Done`} tone="primary" onPress={() => navigation.goBack()} />
             </View>
           </View>
         )}

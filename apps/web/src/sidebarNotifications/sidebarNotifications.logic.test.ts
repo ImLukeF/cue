@@ -1,6 +1,8 @@
-import { gtFallback } from "gt-react";
+import { getGT } from "gt-react/testing";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { describe, expect, it } from "vite-plus/test";
+
+const gtFallback = await getGT();
 
 import { EnvironmentId, type BackgroundNotice } from "@t3tools/contracts";
 

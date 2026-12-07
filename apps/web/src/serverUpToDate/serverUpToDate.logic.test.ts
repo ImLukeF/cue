@@ -1,4 +1,4 @@
-import { gtFallback } from "gt-react";
+import { getGT } from "gt-react/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,6 +6,8 @@ import {
   isStillUpToDate,
   upToDateReportToRemember,
 } from "./serverUpToDate.logic";
+
+const gtFallback = await getGT();
 
 const stable = "0.0.37";
 const nightly = "0.0.38-nightly.20261108.749";

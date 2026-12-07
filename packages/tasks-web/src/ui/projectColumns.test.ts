@@ -55,6 +55,7 @@ async function loadModules(context: { onTestFinished: (fn: () => Promise<void>) 
     sidebarRows: (await vite.ssrLoadModule(
       `/@fs/${publicWebSource}/sidebarProjects/sidebarProjects.logic.ts`,
     )) as typeof import("../../../../apps/web/src/sidebarProjects/sidebarProjects.logic.ts"),
+    gt: (await vite.ssrLoadModule("gt-react")) as typeof import("gt-react"),
   };
 }
 
@@ -74,7 +75,7 @@ const project = {
 };
 
 test("Agents show the project as an icon, a global agent as All projects, none for one project", async (context) => {
-  const { agents } = await loadModules(context);
+  const { agents, gt } = await loadModules(context);
   const agent = (projectId: string | null, projectName: string | null) =>
     ({
       id: `agent-${projectId}`,
@@ -91,23 +92,27 @@ test("Agents show the project as an icon, a global agent as All projects, none f
   const row = (props: { agent: ScopedTaskAgent; showProject: boolean }) =>
     renderToStaticMarkup(
       createElement(
-        "table",
-        null,
+        gt.GTProvider,
+        { locale: "en", translations: {} },
         createElement(
-          "tbody",
+          "table",
           null,
-          createElement(agents.AgentTableRow, {
-            ...props,
-            agentProject: props.agent.projectId ? (project as never) : null,
-            editable: true,
-            saving: false,
-            triggerLabel: "To Do",
-            modelLabel: "Codex",
-            openLabel: "Open worker",
-            toggleLabel: "Pause",
-            onOpen: () => undefined,
-            onToggleEnabled: () => undefined,
-          }),
+          createElement(
+            "tbody",
+            null,
+            createElement(agents.AgentTableRow, {
+              ...props,
+              agentProject: props.agent.projectId ? (project as never) : null,
+              editable: true,
+              saving: false,
+              triggerLabel: "To Do",
+              modelLabel: "Codex",
+              openLabel: "Open worker",
+              toggleLabel: "Pause",
+              onOpen: () => undefined,
+              onToggleEnabled: () => undefined,
+            }),
+          ),
         ),
       ),
     );
@@ -133,7 +138,7 @@ test("Agents show the project as an icon, a global agent as All projects, none f
 });
 
 test("the project select lists each project once, in the sidebar's order and icons", async (context) => {
-  const { select, sidebarIcons, sidebarRows } = await loadModules(context);
+  const { select, sidebarIcons, sidebarRows, gt } = await loadModules(context);
   const group = (projectKey: string, displayName: string, text: string) =>
     ({
       ...favicon,
@@ -169,11 +174,15 @@ test("the project select lists each project once, in the sidebar's order and ico
   // The closed select shows the chosen project's icon; a stale choice falls back to All.
   const trigger = (value: string | null) =>
     renderToStaticMarkup(
-      createElement(select.ProjectFilterSelect, {
-        projectGroups: groups,
-        value,
-        onChange: () => undefined,
-      }),
+      createElement(
+        gt.GTProvider,
+        { locale: "en", translations: {} },
+        createElement(select.ProjectFilterSelect, {
+          projectGroups: groups,
+          value,
+          onChange: () => undefined,
+        }),
+      ),
     );
   const chosen = trigger("cue");
   NodeAssert.match(chosen, /aria-label="Filter by project"/);

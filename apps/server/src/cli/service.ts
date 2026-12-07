@@ -311,7 +311,9 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
               ? `Queued a restart of the Cue service${onVersion}. This session runs inside the service and disconnects when it goes down.\nLogs: ${status.logPath}`
               : status.otherBaseDir !== undefined
                 ? `The Cue service serves ${status.otherBaseDir}, so it was not restarted. Pass \`${BootService.formatBootServiceBaseDirOption(status.otherBaseDir)}\` to restart it.`
-                : "Cue service is not installed.",
+                : status.installed
+                  ? `A Cue service definition was found, but its Cue home could not be determined, so it was not restarted. Check ${status.unitPath}.`
+                  : "Cue service is not installed.",
         );
       }),
     ),
@@ -337,9 +339,7 @@ const serviceUninstallCommand = Command.make("uninstall", projectLocationFlags).
           return;
         }
         const removed = yield* service.uninstall;
-        yield* Console.log(
-          removed ? "Removed the Cue service." : "Cue service is not installed.",
-        );
+        yield* Console.log(removed ? "Removed the Cue service." : "Cue service is not installed.");
       }),
     ),
   ),

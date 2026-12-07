@@ -1,8 +1,8 @@
-import type { BotCharacterState } from "../../../../apps/web/src/components/bot-character-configurable/catalog.ts";
 import {
   hasUnseenCompletion,
-  resolveSidebarThreadStatus,
-} from "../../../../apps/web/src/components/Sidebar.logic.ts";
+  resolveThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import type { BotCharacterState } from "../../../../apps/web/src/components/bot-character-configurable/catalog.ts";
 import { resolveSidebarV2TopStatus } from "../../../../apps/web/src/sidebarThreadRow/topStatus.ts";
 import {
   THREAD_STATUS_LABELS,
@@ -24,8 +24,9 @@ export interface BotStatus {
 
 type BotStatusCandidate = { readonly kind: ThreadStatusLabelKind; readonly detail: string | null };
 
-export type BotChatInput = Parameters<typeof resolveSidebarThreadStatus>[0] &
-  Parameters<typeof hasUnseenCompletion>[0];
+export type BotChatInput = Parameters<typeof resolveThreadListStatus>[0] &
+  Parameters<typeof hasUnseenCompletion>[0] &
+  Pick<SidebarThreadSummary, "interactionMode" | "hasActionableProposedPlan">;
 
 const CHARACTER_STATE: { readonly [Kind in ThreadStatusLabelKind]: BotCharacterState } = {
   preparing: "working",
@@ -60,7 +61,7 @@ const PRIORITY: ReadonlyArray<ThreadStatusLabelKind> = [
  */
 export function botChatStatus(chat: BotChatInput | null): BotStatusCandidate | null {
   if (!chat) return null;
-  const status = resolveSidebarThreadStatus(chat);
+  const status = resolveThreadListStatus(chat);
   if (status === "ready" && chat.interactionMode === "plan" && chat.hasActionableProposedPlan)
     return { kind: "input", detail: msg("Plan ready for review") };
   const kind = resolveSidebarV2TopStatus({

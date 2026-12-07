@@ -254,7 +254,11 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const resolved = resolveProjectSettings(settings, project.value.id, project.value).settings;
+      const resolved = resolveProjectSettings(
+        settings,
+        project.value.projectId,
+        project.value,
+      ).settings;
       if (resolved.defaultModelSelection !== null) {
         return {
           modelSelection: resolved.defaultModelSelection,

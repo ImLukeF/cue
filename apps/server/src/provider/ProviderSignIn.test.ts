@@ -79,6 +79,7 @@ const setup = (providers: ReadonlyArray<ServerProvider>) => {
           record: (event, properties) =>
             Effect.sync(() => {
               harness.recorded.push([event, properties]);
+              return true;
             }),
         }),
         Layer.mock(ServerEnvironment)({
@@ -105,19 +106,20 @@ const setup = (providers: ReadonlyArray<ServerProvider>) => {
         }),
       ),
     ),
+    Layer.provideMerge(ThreadViewers.layer),
   );
   return { harness, layer };
 };
 
 /** Runs `effect` while a client follows the thread, unless `watched` is false. */
-const withViewer = <A, E, R>(effect: Effect.Effect<A, E, R>, watched = true) => {
-  const viewers = ThreadViewers.make();
-  const provided = Effect.provideService(effect, ThreadViewers.ThreadViewers, viewers);
-  if (!watched) return provided;
-  return viewers
-    .track(threadId, Stream.fromEffect(provided))
-    .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
-};
+const withViewer = <A, E, R>(effect: Effect.Effect<A, E, R>, watched = true) =>
+  Effect.gen(function* () {
+    if (!watched) return yield* effect;
+    const viewers = yield* ThreadViewers.ThreadViewers;
+    return yield* viewers
+      .track(threadId, Stream.fromEffect(effect))
+      .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+  });
 
 /** The terminal manager's subprocess poll seeing the sign-in shell start or finish a command. */
 const subprocess = (harness: Harness, running: boolean) =>

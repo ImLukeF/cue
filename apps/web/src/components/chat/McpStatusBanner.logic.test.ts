@@ -1,7 +1,16 @@
-import { gtFallback } from "gt-react";
+import { mFallback, msg, type GT, type GTOptions, type Placeholder } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mcpStatusNotices } from "./McpStatusBanner.logic";
+
+const gtFallback = ((
+  first: TemplateStringsArray | GTOptions,
+  ...values: ReadonlyArray<Placeholder>
+) =>
+  Array.isArray(first)
+    ? mFallback(msg(first as TemplateStringsArray, ...values))
+    : (strings: TemplateStringsArray, ...rest: ReadonlyArray<Placeholder>) =>
+        mFallback(msg(first as GTOptions)(strings, ...rest))) as GT;
 
 describe("mcpStatusNotices", () => {
   it("says nothing while the t3-code server is attached and no user server failed", () => {
@@ -28,9 +37,7 @@ describe("mcpStatusNotices", () => {
       "Cue",
       gtFallback,
     );
-    expect(notices.t3?.title).toBe(
-      "This agent can't use Cue tools right now (tasks, delegation)",
-    );
+    expect(notices.t3?.title).toBe("This agent can't use Cue tools right now (tasks, delegation)");
     expect(notices.t3?.description).toContain("The connection dropped during this session.");
     expect(notices.userServers?.title).toBe('MCP servers "notes", "crm" are not available');
   });

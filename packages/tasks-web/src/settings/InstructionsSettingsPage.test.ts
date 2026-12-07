@@ -8,6 +8,7 @@ import {
   type TaskPromptSettings,
   type TaskPromptSettingsUpdateInput,
 } from "@t3tools/tasks-contracts/v1";
+import { GTProvider } from "gt-react";
 import { act, createElement, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -186,7 +187,13 @@ function updateServerTexts(input: TaskPromptSettingsUpdateInput) {
 
 async function render() {
   await act(async () => {
-    renderer = create(createElement(InstructionsSettingsPage));
+    renderer = create(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(InstructionsSettingsPage),
+      ),
+    );
   });
 }
 
@@ -194,7 +201,13 @@ async function render() {
 async function deliverConfigs() {
   setup.configs = new Map(setup.configs);
   await act(async () => {
-    renderer.update(createElement(InstructionsSettingsPage));
+    renderer.update(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(InstructionsSettingsPage),
+      ),
+    );
   });
 }
 
@@ -224,7 +237,13 @@ async function save() {
 async function chooseScope(projectKey: string | undefined) {
   setup.selectedProject = projectKey;
   await act(async () => {
-    renderer.update(createElement(InstructionsSettingsPage));
+    renderer.update(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: {} },
+        createElement(InstructionsSettingsPage),
+      ),
+    );
   });
 }
 

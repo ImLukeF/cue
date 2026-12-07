@@ -1,4 +1,5 @@
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "../../../../apps/web/src/i18n/messages.ts";
 
 import { useNowMinute } from "../../../../apps/web/src/hooks/useNowMinute.ts";
 import { cn } from "../../../../apps/web/src/lib/utils.ts";
@@ -60,11 +61,7 @@ function RunningLabel(props: { readonly startedAt: string }) {
   const m = useMessages();
   const now = useNowMinute();
   const elapsed = formatElapsedDurationLabel(props.startedAt, Date.parse(`${now}:00Z`), m);
-  return (
-    <span className="truncate font-medium text-primary">
-      {gt("Running · {elapsed}", { elapsed })}
-    </span>
-  );
+  return <span className="truncate font-medium text-primary">{gt`Running · ${{ elapsed }}`}</span>;
 }
 
 /** The task's stage as a segmented bar, and how long its agent has been running. */
@@ -82,7 +79,7 @@ export function TaskStageProgress(props: {
       <div
         className="flex gap-0.5"
         role="img"
-        aria-label={gt("Stage {stage} of {count}", { stage: stage.stage, count: STAGE_COUNT })}
+        aria-label={gt`Stage ${{ stage: stage.stage }} of ${{ count: STAGE_COUNT }}`}
       >
         {Array.from({ length: STAGE_COUNT }, (_, index) => (
           <span
@@ -97,7 +94,7 @@ export function TaskStageProgress(props: {
       <div className="mt-1 flex items-center justify-between gap-2 text-[11px] leading-4 text-muted-foreground">
         {running ? <RunningLabel startedAt={props.latestRunStartedAt!} /> : <span />}
         <span className="shrink-0 tabular-nums">
-          {gt("{stage} of {count}", { stage: stage.stage, count: STAGE_COUNT })}
+          {gt`${{ stage: stage.stage }} of ${{ count: STAGE_COUNT }}`}
         </span>
       </div>
     </div>

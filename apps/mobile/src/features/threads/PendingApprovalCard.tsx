@@ -13,14 +13,14 @@ import {
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { T, useGT, useMessages } from "gt-react-native";
+import { T, useGT, useMessages, plural, part as gtPart } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { cn } from "../../lib/cn";
-import type { PendingApproval } from "../../lib/threadActivity";
 import { CompactDotMatrixWaveform } from "../voice-input/DotMatrixWaveform";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { partitionApprovalOptions, resolveApprovalOptionTone } from "./approvalOptions";
@@ -44,11 +44,11 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const gt = useGT();
   const m = useMessages();
   const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [
-    { decision: "accept", label: gt("Allow once") },
-    { decision: "acceptForSession", label: gt("Allow session") },
+    { decision: "accept", label: gt`Allow once` },
+    { decision: "acceptForSession", label: gt`Allow session` },
     {
       decision: "decline",
-      label: gt("Decline", { $context: "verb, rejects the approval request" }),
+      label: gt({ context: "verb, rejects the approval request" })`Decline`,
     },
   ];
   const { approveOptions, declineOption } = partitionApprovalOptions(options);
@@ -139,10 +139,13 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             <>
               <ApprovalTextScroll parts={detail.parts} />
               <Text className="font-sans text-xs leading-normal text-warning-foreground">
-                {gt(
-                  "{count, plural, one {… {hidden} character in the middle is not shown.} other {… {hidden} characters in the middle are not shown.}} The text ends with:",
-                  { count: detail.hiddenLength, hidden: detail.hiddenLength.toLocaleString() },
-                )}
+                {gt`${plural(
+                  { count: detail.hiddenLength },
+                  {
+                    one: gtPart`… ${{ hidden: detail.hiddenLength.toLocaleString() }} character in the middle is not shown.`,
+                    other: gtPart`… ${{ hidden: detail.hiddenLength.toLocaleString() }} characters in the middle are not shown.`,
+                  },
+                )} The text ends with:`}
               </Text>
               <ApprovalTextScroll parts={detail.tail} fromEnd />
             </>
@@ -215,12 +218,12 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             <View className="min-w-0 flex-1 flex-row items-center gap-2 py-1">
               <CompactDotMatrixWaveform audioLevels={voiceInput.audioLevels} />
               <Text className="font-sans text-xs text-foreground-muted" numberOfLines={1}>
-                {voiceInput.state.phase === "transcribing" ? gt("Transcribing…") : gt("Listening…")}
+                {voiceInput.state.phase === "transcribing" ? gt`Transcribing…` : gt`Listening…`}
               </Text>
             </View>
           ) : (
             <TextInput
-              accessibilityLabel={gt("Tell it what to do instead")}
+              accessibilityLabel={gt`Tell it what to do instead`}
               className="min-h-[34px] min-w-0 flex-1 py-1 font-sans text-sm text-foreground"
               editable={!actionsDisabled}
               onChangeText={(next) => {
@@ -231,7 +234,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
               onSubmitEditing={() => {
                 if (hasRedirect) void handleDeclineOrRedirect();
               }}
-              placeholder={gt("Tell it what to do instead")}
+              placeholder={gt`Tell it what to do instead`}
               placeholderTextColor={placeholderStyle.color}
               returnKeyType="send"
               value={redirectText}
@@ -240,7 +243,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
           {voiceInput.isAvailable && props.canOperateThread ? (
             <Pressable
               accessibilityLabel={
-                isVoiceActive ? gt("Finish dictation") : gt("Dictate alternative instruction")
+                isVoiceActive ? gt`Finish dictation` : gt`Dictate alternative instruction`
               }
               accessibilityRole="button"
               className={cn(
@@ -267,7 +270,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             </Pressable>
           ) : null}
           <Pressable
-            accessibilityLabel={hasRedirect ? gt("Decline and redirect") : declineOption.label}
+            accessibilityLabel={hasRedirect ? gt`Decline and redirect` : declineOption.label}
             accessibilityRole="button"
             accessibilityState={{ disabled: actionsDisabled, busy: submittingRedirect }}
             className={cn(
@@ -287,7 +290,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
                     : "text-danger-foreground",
               )}
             >
-              {hasRedirect ? gt("Send") : declineOption.label}
+              {hasRedirect ? gt`Send` : declineOption.label}
             </Text>
           </Pressable>
         </View>

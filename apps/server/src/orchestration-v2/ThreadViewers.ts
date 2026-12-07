@@ -1,3 +1,4 @@
+import type { HtmlPreviewTheme } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,10 +14,13 @@ export interface ThreadViewersShape {
     stream: Stream.Stream<A, E, R>,
   ) => Stream.Stream<A, E, R>;
   readonly isWatched: (threadId: string) => Effect.Effect<boolean>;
+  readonly previewTheme: (threadId: string) => HtmlPreviewTheme | undefined;
+  readonly watchPreviewTheme: (threadId: string, theme: HtmlPreviewTheme) => Stream.Stream<true>;
 }
 
 export const make = (): ThreadViewersShape => {
   const counts = new Map<string, number>();
+  const previewThemes = new Map<string, Set<HtmlPreviewTheme>>();
   const acquire = (threadId: string) => {
     counts.set(threadId, (counts.get(threadId) ?? 0) + 1);
   };
@@ -39,6 +43,25 @@ export const make = (): ThreadViewersShape => {
         return stream.pipe(Stream.ensuring(Effect.sync(() => release(threadId))));
       }),
     isWatched: (threadId) => Effect.sync(() => counts.has(threadId)),
+    previewTheme: (threadId) => [...(previewThemes.get(threadId) ?? [])].at(-1),
+    // Once a viewer leaves, use the previous viewer's palette without persisting device settings.
+    watchPreviewTheme: (threadId, theme) =>
+      Stream.unwrap(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const active = previewThemes.get(threadId) ?? new Set<HtmlPreviewTheme>();
+            const entry = { ...theme };
+            active.add(entry);
+            previewThemes.set(threadId, active);
+            return { active, entry };
+          }),
+          ({ active, entry }) =>
+            Effect.sync(() => {
+              active.delete(entry);
+              if (active.size === 0) previewThemes.delete(threadId);
+            }),
+        ).pipe(Effect.as(Stream.succeed(true as const).pipe(Stream.concat(Stream.never)))),
+      ),
   };
 };
 

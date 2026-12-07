@@ -4,7 +4,9 @@ import { ChevronDownIcon } from "lucide-react";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { ThreadDetailsItemsMenuItems } from "../chat/ThreadDetailsItemsMenu";
 import {
+  isDefaultThreadDetailsOrder,
   isDefaultThreadDetailsVisibility,
+  resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
   shownThreadDetailsItems,
@@ -19,17 +21,17 @@ export function ThreadDetailsItemsRow() {
   const searchableSetting = useSearchableSetting();
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const items = shownThreadDetailsItems();
+  const order = useClientSettings(resolveThreadDetailsOrder);
   const enabled = items.filter((item) => visibility[item.id]).length;
   return (
     <SettingsRow
       {...searchableSetting("thread-details-items")}
-      description={gt(
-        "Choose what the thread details card shows. You can also right-click the card.",
-      )}
+      description={gt`Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.`}
       resetAction={
-        isDefaultThreadDetailsVisibility(visibility) ? null : (
+        isDefaultThreadDetailsVisibility(visibility) &&
+        isDefaultThreadDetailsOrder(order) ? null : (
           <SettingResetButton
-            ariaLabel={gt("Reset thread details to default")}
+            ariaLabel={gt`Reset thread details to default`}
             onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
           />
         )
@@ -42,10 +44,7 @@ export function ThreadDetailsItemsRow() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-40"
-                aria-label={gt("Thread details: {enabled} of {total} on", {
-                  enabled,
-                  total: items.length,
-                })}
+                aria-label={gt`Thread details: ${{ enabled }} of ${{ total: items.length }} on`}
               />
             }
           >

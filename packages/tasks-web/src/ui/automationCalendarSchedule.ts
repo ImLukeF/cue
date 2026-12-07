@@ -1,4 +1,4 @@
-import { gtFallback, mFallback, msg, type useGT, type useMessages } from "gt-react";
+import { mFallback, msg, n, ordinal, part, type M } from "gt-react";
 
 export type CalendarScheduleMode = "daily" | "weekly" | "monthly" | "custom";
 
@@ -115,36 +115,38 @@ export function calendarScheduleToCron(schedule: CalendarSchedule): string | nul
 }
 
 /**
- * The schedule in words. Components pass their `useGT()` and `useMessages()`; without them the
+ * The schedule in words. Components pass their `useMessages()`; without it the
  * text stays English.
  */
 export function describeCalendarSchedule(
   schedule: CalendarSchedule,
-  gt: ReturnType<typeof useGT> = gtFallback,
-  m: ReturnType<typeof useMessages> = mFallback,
+  resolve: M = mFallback,
 ): string {
   const { time } = schedule;
   if (schedule.mode === "custom") {
-    return gt("Custom schedule · {cron}", { cron: schedule.customCron.trim() });
+    return resolve(msg`Custom schedule · ${{ cron: schedule.customCron.trim() }}`);
   }
-  if (schedule.mode === "daily") return gt("Every day at {time}", { time });
+  if (schedule.mode === "daily") return resolve(msg`Every day at ${{ time }}`);
   if (schedule.mode === "monthly") {
-    return gt(
-      "Monthly on the {day, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} at {time}",
-      { day: schedule.monthDay, time },
+    return resolve(
+      msg`Monthly on the ${ordinal(
+        { day: schedule.monthDay },
+        {
+          one: part`${n}st`,
+          two: part`${n}nd`,
+          few: part`${n}rd`,
+          other: part`${n}th`,
+        },
+      )} at ${{ time }}`,
     );
   }
   const labels = WEEKDAYS.filter((day) => schedule.weekdays.includes(day.value)).map((day) =>
-    m(day.shortLabel),
+    resolve(day.shortLabel),
   );
-  if (labels.length === 7) return gt("Every week on every day at {time}", { time });
-  return gt("Every week on {days} at {time}", { days: labels.join(", "), time });
+  if (labels.length === 7) return resolve(msg`Every week on every day at ${{ time }}`);
+  return resolve(msg`Every week on ${{ days: labels.join(", ") }} at ${{ time }}`);
 }
 
-export function describeCron(
-  cron: string,
-  gt: ReturnType<typeof useGT> = gtFallback,
-  m: ReturnType<typeof useMessages> = mFallback,
-): string {
-  return describeCalendarSchedule(calendarScheduleFromCron(cron), gt, m);
+export function describeCron(cron: string, resolve: M = mFallback): string {
+  return describeCalendarSchedule(calendarScheduleFromCron(cron), resolve);
 }

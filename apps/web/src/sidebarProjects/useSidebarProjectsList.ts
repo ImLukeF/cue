@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";
 import {
-  resolveSidebarProjectScopeKey,
+  resolveSidebarProjectScopeKeys,
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
@@ -61,7 +61,11 @@ export function useSidebarProjectsList(allProjectGroups: ReadonlyArray<SidebarPr
         })
       : 0;
   // A key of no listed project (not listed yet, or gone) reads as All projects, as Threads does.
-  const resolvedKey = resolveSidebarProjectScopeKey({ groups: projectGroups, key: scopeKey });
+  const resolvedKey =
+    resolveSidebarProjectScopeKeys({
+      groups: projectGroups,
+      keys: scopeKey !== null ? [scopeKey] : [],
+    })[0] ?? null;
   const selectedKey =
     resolvedKey !== null && projectGroups.some((group) => group.projectKey === resolvedKey)
       ? resolvedKey

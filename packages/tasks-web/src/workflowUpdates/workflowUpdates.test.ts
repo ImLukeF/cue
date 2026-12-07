@@ -4,13 +4,15 @@ import {
   TASK_STATUSES,
   type InstructionUpdates,
 } from "@t3tools/tasks-contracts/v1";
-import { gtFallback } from "gt-react";
+import { getGT } from "gt-react/testing";
 import { assert, describe, test } from "vite-plus/test";
 
 import { DEFAULT_STATUS_GROUP_ORDER, LEGACY_STATUS_GROUP_ORDER } from "../ui/taskStatusGroups.ts";
 import { beforeAfterListLines } from "./BeforeAfterText.tsx";
 import { instructionUpdateCopy, instructionUpdatesNoticeDetail } from "./instructionUpdateCopy.ts";
 import { instructionUpdatesView, withInstructionUpdates } from "./workflowUpdates.ts";
+
+const gt = await getGT();
 
 const ENTRY = "task-statuses-v2";
 const status = (
@@ -60,7 +62,7 @@ describe("entry copy", () => {
   // Without copy an entry shows its English text in every language.
   test("every entry has translatable copy matching its English text", () => {
     for (const entry of INSTRUCTION_UPDATES) {
-      const copy = instructionUpdateCopy(gtFallback, entry);
+      const copy = instructionUpdateCopy(gt, entry);
       assert.deepStrictEqual(
         { title: copy.title, summary: copy.summary, why: copy.why },
         { title: entry.title, summary: entry.summary, why: entry.why },
@@ -72,7 +74,7 @@ describe("entry copy", () => {
 
 describe("the bell's card", () => {
   const notice = (mode: "ask" | "auto", ...statuses: ReturnType<typeof status>[]) =>
-    instructionUpdatesNoticeDetail(gtFallback, instructionUpdatesView({ mode, entries: statuses }));
+    instructionUpdatesNoticeDetail(gt, instructionUpdatesView({ mode, entries: statuses }));
 
   test("says what waits for whom in the install's mode", () => {
     const touching = { ...status(ENTRY, "pending"), touchesEditedText: true };

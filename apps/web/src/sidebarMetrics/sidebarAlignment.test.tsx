@@ -56,18 +56,14 @@ vi.mock("../product/productEntry", async () => {
   const { TASKS_WEB_FEATURE } = await import("@t3tools/tasks-web/feature");
   const { CUE_PRODUCT_FLAGS, CUE_PRODUCT_SURFACES, UPSTREAM_PRODUCT_SURFACES } =
     await import("@t3tools/shared/productFlags");
-  const { threadRowAccessory: _row, chatHeaderAccessory: _header, ...tasks } = TASKS_WEB_FEATURE;
+  const tasksFeature: import("../product/WebFeature").ExperimentalWebFeatureContribution =
+    TASKS_WEB_FEATURE;
+  const { threadRowAccessory: _row, chatHeaderAccessory: _header, ...tasks } = tasksFeature;
   const composed = composeExperimentalWebFeatures(
     [
       {
         ...tasks,
-        navigation: (tasks.navigation ?? []).map(({ id, label, path, order, icon }) => ({
-          id,
-          label,
-          path,
-          order,
-          icon,
-        })),
+        navigation: (tasks.navigation ?? []).map(({ accessory: _accessory, ...item }) => item),
       },
     ],
     { flags: CUE_PRODUCT_FLAGS, surfaces: CUE_PRODUCT_SURFACES },
@@ -154,8 +150,7 @@ const { DndContext } = await import("@dnd-kit/core");
 const { SortableContext } = await import("@dnd-kit/sortable");
 const { SidebarCompactThreadRow } = await import("../sidebarThreadRow/SidebarCompactThreadRow");
 const { WorkspaceViewLayout } = await import("@t3tools/tasks-web");
-const { getThemeColorsForMode, getThemeColorVariable, CUE_THEME } =
-  await import("../themePalette");
+const { getThemeColorsForMode, getThemeColorVariable, CUE_THEME } = await import("../themePalette");
 
 const WEB_ROOT = NodeURL.fileURLToPath(new URL("../..", import.meta.url));
 

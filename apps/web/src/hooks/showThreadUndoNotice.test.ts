@@ -1,9 +1,9 @@
-import { Cause } from "effect";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { toastManager } from "../components/ui/toast";
 import { announce, cancelAnnouncement } from "../lib/announce";
+import { toastManager } from "../components/ui/toast";
 import {
   releaseThreadUndoShortcut,
   showThreadUndoNotice,

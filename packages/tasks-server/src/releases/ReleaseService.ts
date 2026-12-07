@@ -1416,9 +1416,10 @@ export const ReleaseServiceLive = Layer.effect(
             isAppInstall ? "Building & installing app…" : "Running deploy build…",
           ),
         });
+        const runFork = Effect.runForkWith(yield* Effect.context<never>());
         const built = yield* Effect.promise(() =>
           runShell(command, runCwd, (liveLine) => {
-            Effect.runFork(updateJob(jobId, { step: TrimmedNonEmptyString.make(liveLine) }));
+            runFork(updateJob(jobId, { step: TrimmedNonEmptyString.make(liveLine) }));
           }),
         );
         if (!built.ok) {
@@ -1700,7 +1701,13 @@ export const ReleaseServiceLive = Layer.effect(
           : false;
 
       // Atomically return an already-running (or just-succeeded) job for the same commit, or insert the new one.
-      const insertion = yield* Ref.modify(state, (current) => {
+      type InsertionResult =
+        | { readonly existing: ReleaseJob; readonly snapshot: null }
+        | { readonly existing: null; readonly snapshot: ReadonlyArray<ReleaseJob> };
+      const insertion = yield* Ref.modify<
+        ReadonlyMap<string, StoredReleaseJobEntry>,
+        InsertionResult
+      >(state, (current) => {
         for (const existing of current.values()) {
           if (existing.job.kind !== input.kind || existing.job.headSha !== headSha) continue;
           const sameThread = existing.job.threadId === input.threadId;

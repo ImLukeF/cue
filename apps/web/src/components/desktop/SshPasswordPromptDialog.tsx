@@ -114,7 +114,7 @@ function ActiveSshPasswordPrompt({
   const remainingLabel =
     remainingSeconds === null ? null : formatRemainingSeconds(remainingSeconds);
   const visibleResponseError = isExpired
-    ? gt("This SSH verification prompt expired. Try connecting again.")
+    ? gt`This SSH verification prompt expired. Try connecting again.`
     : responseError;
 
   const respond = async (nextPassword: string | null) => {
@@ -124,7 +124,7 @@ function ActiveSshPasswordPrompt({
 
     const requestId = request.requestId;
     if (nextPassword !== null && isExpired) {
-      setResponseError(gt("This SSH verification prompt expired. Try connecting again."));
+      setResponseError(gt`This SSH verification prompt expired. Try connecting again.`);
       return;
     }
 
@@ -177,8 +177,8 @@ function ActiveSshPasswordPrompt({
               <code>
                 <Var>{target}</Var>
               </code>
-              . Cue passes your response to the local SSH process and keeps it in memory to
-              reuse for this host. Cue does not write it to disk.
+              . Cue passes your response to the local SSH process and keeps it in memory to reuse
+              for this host. Cue does not write it to disk.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -202,7 +202,7 @@ function ActiveSshPasswordPrompt({
                         : "shrink-0 text-xs text-muted-foreground"
                     }
                   >
-                    {isExpired ? gt("Expired") : remainingLabel}
+                    {isExpired ? gt`Expired` : remainingLabel}
                   </span>
                 ) : null}
               </div>
@@ -230,7 +230,7 @@ function ActiveSshPasswordPrompt({
         </DialogPanel>
         <DialogFooter>
           <Button disabled={isResponding} type="button" variant="outline" onClick={cancelPrompt}>
-            {isExpired ? gt("Dismiss") : gt("Cancel")}
+            {isExpired ? gt`Dismiss` : gt`Cancel`}
           </Button>
           <Button disabled={isResponding || isExpired} form={formId} type="submit">
             <T>Continue</T>

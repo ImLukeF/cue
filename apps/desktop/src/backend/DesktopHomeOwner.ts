@@ -108,30 +108,18 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg(
-                "The Cue background service is using this Cue home (PID {pid}, port {port}, version {version}). Stop it with `cue service uninstall`, passing `--base-dir` with this Cue home, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.",
-              ),
-              variables,
+              msg`The Cue background service is using this Cue home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`cue service uninstall\`, passing \`--base-dir\` with this Cue home, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg(
-                "The Cue background service is using this Cue home (PID {pid}, port {port}). Stop it with `cue service uninstall`, passing `--base-dir` with this Cue home, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.",
-              ),
-              variables,
+              msg`The Cue background service is using this Cue home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`cue service uninstall\`, passing \`--base-dir\` with this Cue home, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg(
-              "Another Cue server (for example `cue serve`, or one started over SSH) is using this Cue home (PID {pid}, port {port}, version {version}). If an Cue app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.",
-            ),
-            variables,
+            msg`Another Cue server (for example \`cue serve\`, or one started over SSH) is using this Cue home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Cue app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
         : m(
-            msg(
-              "Another Cue server (for example `cue serve`, or one started over SSH) is using this Cue home (PID {pid}, port {port}). If an Cue app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.",
-            ),
-            variables,
+            msg`Another Cue server (for example \`cue serve\`, or one started over SSH) is using this Cue home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Cue app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.`,
           );
     },
   });

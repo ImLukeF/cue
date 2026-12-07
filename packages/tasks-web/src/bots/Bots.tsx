@@ -23,7 +23,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { CalendarClockIcon, PlusIcon, SettingsIcon } from "lucide-react";
-import { useGT, useMessages } from "gt-react";
+import { n, part, plural, useGT, useMessages } from "gt-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -249,15 +249,11 @@ function LoadingBotsSection({ rows }: { readonly rows: number }) {
     <div aria-hidden inert data-bots-loading="">
       <div className={SIDEBAR_SECTION_GAP}>
         <SidebarSectionHeader
-          title={gt("Bots")}
+          title={gt`Bots`}
           open={open}
           onToggle={() => {}}
           action={
-            <SidebarSectionHeaderAction
-              label={gt("New bot")}
-              track="bots.create"
-              onClick={() => {}}
-            >
+            <SidebarSectionHeaderAction label={gt`New bot`} track="bots.create" onClick={() => {}}>
               <PlusIcon />
             </SidebarSectionHeaderAction>
           }
@@ -267,7 +263,7 @@ function LoadingBotsSection({ rows }: { readonly rows: number }) {
         <div className={`${SIDEBAR_SECTION_HEADER_GAP} ${SIDEBAR_MENU_SCOPE}`}>
           <SidebarMenu>
             {rows === 0 ? (
-              <SidebarEmptyRow label={gt("New bot")} disabled onClick={() => {}} />
+              <SidebarEmptyRow label={gt`New bot`} disabled onClick={() => {}} />
             ) : (
               Array.from({ length: rows }, (_, index) => (
                 <SidebarMenuItem key={index}>
@@ -310,13 +306,13 @@ function UnavailableComputerBots({ environmentId }: { readonly environmentId: En
   if (!connected && lastBots.length === 0) return null;
   return (
     <div className={SIDEBAR_SECTION_GAP} data-computer-bots={connected ? "unsupported" : "offline"}>
-      <SidebarSectionHeader title={gt("Bots")} open onToggle={() => {}} />
+      <SidebarSectionHeader title={gt`Bots`} open onToggle={() => {}} />
       <div className={`${SIDEBAR_SECTION_HEADER_GAP} ${SIDEBAR_MENU_SCOPE}`}>
         {connected ? (
           <p className="px-3 pt-1 text-xs text-sidebar-muted-foreground [[data-sidebar-compact=true]_&]:hidden">
             {name
-              ? gt("Bots need a newer Cue on {name}.", { name })
-              : gt("Bots need a newer Cue on this computer.")}
+              ? gt`Bots need a newer Cue on ${{ name }}.`
+              : gt`Bots need a newer Cue on this computer.`}
           </p>
         ) : (
           <div className="opacity-55" aria-disabled>
@@ -497,16 +493,12 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
     <Collapsible open={open}>
       <div className={SIDEBAR_SECTION_GAP}>
         <SidebarSectionHeader
-          title={gt("Bots")}
+          title={gt`Bots`}
           open={open}
           onToggle={() => setOpen(!open)}
           action={
             canWrite ? (
-              <SidebarSectionHeaderAction
-                label={gt("New bot")}
-                track="bots.create"
-                onClick={create}
-              >
+              <SidebarSectionHeaderAction label={gt`New bot`} track="bots.create" onClick={create}>
                 <PlusIcon />
               </SidebarSectionHeaderAction>
             ) : undefined
@@ -553,10 +545,10 @@ export function BotsSection({ lists }: { readonly lists: ReadonlyArray<BotSectio
             {/* The section always shows; the Projects filter only picks its rows. */}
             {shown.length > 0 ? null : lists.some((list) => list.bots.length > 0) ? (
               <li className="px-3 py-1 text-xs text-sidebar-muted-foreground [[data-sidebar-compact=true]_&]:hidden">
-                {gt("No bots in this project")}
+                {gt`No bots in this project`}
               </li>
             ) : (
-              <SidebarEmptyRow label={gt("New bot")} disabled={!canWrite} onClick={create} />
+              <SidebarEmptyRow label={gt`New bot`} disabled={!canWrite} onClick={create} />
             )}
           </SidebarMenu>
         </div>
@@ -630,9 +622,13 @@ export function BotRow({
   const [tasksMenuOpen, setTasksMenuOpen] = useState(false);
   const draftSummary =
     draftScheduleCount > 0
-      ? gt("{count, plural, one {# draft schedule} other {# draft schedules}}", {
-          count: draftScheduleCount,
-        })
+      ? gt`${plural(
+          { count: draftScheduleCount },
+          {
+            one: part`${n} draft schedule`,
+            other: part`${n} draft schedules`,
+          },
+        )}`
       : null;
   const compactDetail = detail ?? draftSummary;
   useTasksWebAccessRevision();
@@ -643,7 +639,7 @@ export function BotRow({
     setRenaming(null);
     const trimmed = title.trim();
     if (trimmed.length === 0) {
-      toastManager.add({ type: "warning", title: gt("Bot name cannot be empty") });
+      toastManager.add({ type: "warning", title: gt`Bot name cannot be empty` });
       return;
     }
     if (trimmed === bot.agent.name) return;
@@ -655,16 +651,13 @@ export function BotRow({
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt("Couldn't save the bot"),
+          title: gt`Couldn't save the bot`,
           description: errorToastDescription(
             error,
             undefined,
-            gt("Couldn't save {name}'s settings: {reason}. Try again.", {
-              name: bot.agent.name,
-              reason: errorReason(error, gt),
-            }),
+            gt`Couldn't save ${{ name: bot.agent.name }}'s settings: ${{ reason: errorReason(error, m) }}. Try again.`,
           ),
-          actionProps: { children: gt("Retry"), onClick: () => commitRename(trimmed) },
+          actionProps: { children: gt`Retry`, onClick: () => commitRename(trimmed) },
         });
       }
     });
@@ -722,7 +715,7 @@ export function BotRow({
                   <input
                     autoFocus
                     value={renaming}
-                    aria-label={gt("Bot name")}
+                    aria-label={gt`Bot name`}
                     onChange={(event) => setRenaming(event.target.value)}
                     onFocus={(event) => event.currentTarget.select()}
                     onKeyDown={(event) => {
@@ -757,7 +750,7 @@ export function BotRow({
                   action={
                     <button
                       type="button"
-                      aria-label={gt("Settings for {name}", { name: bot.agent.name })}
+                      aria-label={gt`Settings for ${{ name: bot.agent.name }}`}
                       className={sidebarListRowActionClassName(tasksMenuOpen)}
                       onClick={onSettings}
                     >
@@ -771,10 +764,13 @@ export function BotRow({
                         render={
                           <button
                             type="button"
-                            aria-label={gt(
-                              "{count, plural, one {# draft schedule for {name}} other {# draft schedules for {name}}}",
-                              { count: draftScheduleCount, name: bot.agent.name },
-                            )}
+                            aria-label={gt`${plural(
+                              { count: draftScheduleCount },
+                              {
+                                one: part`${n} draft schedule for ${{ name: bot.agent.name }}`,
+                                other: part`${n} draft schedules for ${{ name: bot.agent.name }}`,
+                              },
+                            )}`}
                             className="inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-[11px] font-medium leading-none text-warning-foreground transition-colors hover:bg-warning/25 [[data-sidebar-compact=true]_&]:hidden"
                             onClick={(event) => {
                               event.stopPropagation();
@@ -787,10 +783,13 @@ export function BotRow({
                         }
                       />
                       <TooltipPopup side="top">
-                        {gt(
-                          "{count, plural, one {# draft schedule waiting to be enabled} other {# draft schedules waiting to be enabled}}",
+                        {gt`${plural(
                           { count: draftScheduleCount },
-                        )}
+                          {
+                            one: part`${n} draft schedule waiting to be enabled`,
+                            other: part`${n} draft schedules waiting to be enabled`,
+                          },
+                        )}`}
                       </TooltipPopup>
                     </Tooltip>
                   ) : enabledScheduleCount > 0 ? (
@@ -799,10 +798,13 @@ export function BotRow({
                         render={
                           <button
                             type="button"
-                            aria-label={gt(
-                              "{count, plural, one {# active schedule for {name}} other {# active schedules for {name}}}",
-                              { count: enabledScheduleCount, name: bot.agent.name },
-                            )}
+                            aria-label={gt`${plural(
+                              { count: enabledScheduleCount },
+                              {
+                                one: part`${n} active schedule for ${{ name: bot.agent.name }}`,
+                                other: part`${n} active schedules for ${{ name: bot.agent.name }}`,
+                              },
+                            )}`}
                             className="inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-sm px-1 text-[11px] leading-none text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground [[data-sidebar-compact=true]_&]:hidden"
                             onClick={(event) => {
                               event.stopPropagation();
@@ -815,9 +817,13 @@ export function BotRow({
                         }
                       />
                       <TooltipPopup side="top">
-                        {gt("{count, plural, one {# active schedule} other {# active schedules}}", {
-                          count: enabledScheduleCount,
-                        })}
+                        {gt`${plural(
+                          { count: enabledScheduleCount },
+                          {
+                            one: part`${n} active schedule`,
+                            other: part`${n} active schedules`,
+                          },
+                        )}`}
                       </TooltipPopup>
                     </Tooltip>
                   ) : null}
@@ -829,7 +835,7 @@ export function BotRow({
                         <TaskThreadTasksButton
                           environmentId={environmentId}
                           threadId={bot.threadId}
-                          label={gt("Tasks for {name}", { name: bot.agent.name })}
+                          label={gt`Tasks for ${{ name: bot.agent.name }}`}
                           className={sidebarListRowExtraActionClassName(tasksMenuOpen)}
                           onOpenChange={setTasksMenuOpen}
                         />
@@ -847,7 +853,7 @@ export function BotRow({
             entry === "settings" ? (
               <MenuItem key={entry} onClick={onSettings}>
                 <SettingsIcon />
-                {gt("Settings")}
+                {gt`Settings`}
               </MenuItem>
             ) : (
               <TaskThreadTasksSubmenu
@@ -900,7 +906,7 @@ export function BotHeader({
         render={
           <button
             type="button"
-            aria-label={gt("Bot settings for {name}", { name: bot.agent.name })}
+            aria-label={gt`Bot settings for ${{ name: bot.agent.name }}`}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => void navigate(botPage(environmentId, { bot: bot.agent.id }))}
           >
@@ -908,7 +914,7 @@ export function BotHeader({
           </button>
         }
       />
-      <TooltipPopup side="bottom">{gt("Bot settings")}</TooltipPopup>
+      <TooltipPopup side="bottom">{gt`Bot settings`}</TooltipPopup>
     </Tooltip>
   );
 }

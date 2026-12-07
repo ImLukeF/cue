@@ -72,6 +72,7 @@ import {
   CUSTOM_INSTRUCTIONS_MAX_CHARS,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   ProjectId,
+  ThreadId,
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
@@ -414,7 +415,7 @@ function newTask(
       : undefined;
   const metadataThreadId =
     typeof rawMetadataThreadId === "string" && rawMetadataThreadId.trim().length > 0
-      ? rawMetadataThreadId.trim()
+      ? ThreadId.make(rawMetadataThreadId.trim())
       : null;
   return {
     id: input.id,
