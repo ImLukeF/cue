@@ -1,8 +1,7 @@
 cask "cue" do
   arch arm: "arm64"
-
-  version "0.2.2"
-  sha256 "353981dfdb757f320bedf825f9a3635cd57904987038ec6e3874ce1bfe39fd42"
+  version "0.2.3"
+  sha256 "a0fd113dd93c09f025039e0c3948aa254dd63372a653d2f46845d22371e51be7"
 
   url "https://github.com/ImLukeF/cue/releases/download/core-v#{version}/Cue-#{version}-#{arch}.dmg",
       verified: "github.com/ImLukeF/cue/"
