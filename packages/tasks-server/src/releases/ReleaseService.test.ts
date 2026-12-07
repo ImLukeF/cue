@@ -22,6 +22,7 @@ import {
   resolveDeployCommand,
   resolveReleaseStatePath,
   resolveRestartAppTarget,
+  resolveUndeployedCommits,
 } from "./ReleaseService.ts";
 
 describe("resolveDeployCommand", () => {
@@ -1488,3 +1489,101 @@ it.effect(
     );
   },
 );
+
+describe("resolveUndeployedCommits", () => {
+  it("clears undeployed commits when the installed app bundle was rebuilt externally after the commit", async () => {
+    const repoDir = createTempGitRepo("cue-external-install-repo-");
+    const appsDir = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "cue-external-install-apps-"),
+    );
+    const git = (args: ReadonlyArray<string>, commitEpochSec?: number) =>
+      NodeChildProcess.execFileSync("git", args, {
+        cwd: repoDir,
+        env:
+          commitEpochSec === undefined
+            ? process.env
+            : {
+                ...process.env,
+                GIT_AUTHOR_DATE: `${commitEpochSec} +0000`,
+                GIT_COMMITTER_DATE: `${commitEpochSec} +0000`,
+              },
+      })
+        .toString()
+        .trim();
+
+    try {
+      const baseEpoch = 1_796_680_000;
+      NodeFS.writeFileSync(NodePath.join(repoDir, "v1.txt"), "v1\n");
+      git(["add", "v1.txt"]);
+      git(["commit", "-m", "v1"], baseEpoch);
+      const deployedSha = git(["rev-parse", "HEAD"]);
+
+      const appPath = NodePath.join(appsDir, "Parley.app");
+      const plistPath = NodePath.join(appPath, "Contents", "Info.plist");
+      NodeFS.mkdirSync(NodePath.dirname(plistPath), { recursive: true });
+      NodeFS.writeFileSync(plistPath, '<plist version="1.0"><dict/></plist>');
+
+      const record = {
+        lastDeployedSha: deployedSha,
+        lastDeployedAt: new Date((baseEpoch + 30) * 1000).toISOString(),
+        appPath,
+        isSelfApp: false,
+      };
+
+      // Commit landed after Cue's last recorded deploy.
+      NodeFS.writeFileSync(NodePath.join(repoDir, "v2.txt"), "v2\n");
+      git(["add", "v2.txt"]);
+      git(["commit", "-m", "v2"], baseEpoch + 600);
+      const v2Sha = git(["rev-parse", "HEAD"]);
+
+      // App bundle still matches Cue's old deploy timestamp -> 1 commit ready.
+      const oldTime = new Date((baseEpoch + 25) * 1000);
+      NodeFS.utimesSync(plistPath, oldTime, oldTime);
+      NodeFS.utimesSync(appPath, oldTime, oldTime);
+      expect(
+        await resolveUndeployedCommits({
+          cwd: repoDir,
+          headSha: v2Sha,
+          projectTitle: "parley",
+          isSelfApp: false,
+          record,
+          applicationsDir: appsDir,
+        }),
+      ).toEqual({ lastDeployedSha: deployedSha, undeployedCommits: 1 });
+
+      // Agent thread rebuilt & reinstalled Parley.app after committing v2 -> 0 commits ready.
+      const rebuiltTime = new Date((baseEpoch + 660) * 1000);
+      NodeFS.utimesSync(plistPath, rebuiltTime, rebuiltTime);
+      NodeFS.utimesSync(appPath, rebuiltTime, rebuiltTime);
+      expect(
+        await resolveUndeployedCommits({
+          cwd: repoDir,
+          headSha: v2Sha,
+          projectTitle: "parley",
+          isSelfApp: false,
+          record,
+          applicationsDir: appsDir,
+        }),
+      ).toEqual({ lastDeployedSha: deployedSha, undeployedCommits: 0 });
+
+      // A subsequent commit made after that external install counts only the new commit.
+      NodeFS.writeFileSync(NodePath.join(repoDir, "v3.txt"), "v3\n");
+      git(["add", "v3.txt"]);
+      git(["commit", "-m", "v3"], baseEpoch + 900);
+      const v3Sha = git(["rev-parse", "HEAD"]);
+      expect(
+        await resolveUndeployedCommits({
+          cwd: repoDir,
+          headSha: v3Sha,
+          projectTitle: "parley",
+          isSelfApp: false,
+          record,
+          applicationsDir: appsDir,
+        }),
+      ).toEqual({ lastDeployedSha: deployedSha, undeployedCommits: 1 });
+    } finally {
+      NodeFS.rmSync(repoDir, { recursive: true, force: true });
+      NodeFS.rmSync(appsDir, { recursive: true, force: true });
+    }
+  });
+});

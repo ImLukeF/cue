@@ -600,6 +600,7 @@ function getBundleMtimeMs(appPath: string): number {
   let latest = 0;
   for (const target of [
     NodePath.join(appPath, "Contents", "Resources", "app.asar"),
+    NodePath.join(appPath, "Contents", "MacOS"),
     NodePath.join(appPath, "Contents", "Info.plist"),
     appPath,
   ]) {
@@ -886,6 +887,119 @@ async function countCommitsSince(cwd: string, baseSha: string): Promise<number> 
   if (!counted.ok) return 1;
   const parsed = Number.parseInt(counted.stdout, 10);
   return Number.isNaN(parsed) ? 1 : parsed;
+}
+
+const EXTERNAL_INSTALL_MTIME_GRACE_MS = 5_000;
+
+async function countCommitsAfterTimestamp(
+  cwd: string,
+  afterSec: number,
+  baseSha?: string,
+): Promise<number> {
+  const range = baseSha ? `${baseSha}..HEAD` : "HEAD";
+  const listed = await runCommand("git", ["log", "--format=%ct", "-n", "200", range], cwd, 5_000);
+  if (listed.ok) {
+    if (!listed.stdout) return 0;
+    let count = 0;
+    for (const line of listed.stdout.split("\n")) {
+      const ts = Number.parseInt(line.trim(), 10);
+      if (Number.isFinite(ts) && ts > afterSec) count += 1;
+    }
+    return count;
+  }
+  if (baseSha) {
+    return countCommitsAfterTimestamp(cwd, afterSec);
+  }
+  return 0;
+}
+
+/**
+ * Computes undeployed commits by combining Cue's stored deploy record with any newer external
+ * install of the macOS app bundle (e.g. an agent thread that built and restarted the app itself).
+ */
+export async function resolveUndeployedCommits(input: {
+  readonly cwd: string;
+  readonly headSha: string;
+  readonly projectTitle: string;
+  readonly isSelfApp: boolean;
+  readonly record: StoredDeployRecord | null;
+  readonly applicationsDir?: string;
+}): Promise<{
+  readonly lastDeployedSha: string | null;
+  readonly undeployedCommits: number;
+}> {
+  const { cwd, headSha, projectTitle, isSelfApp, record, applicationsDir } = input;
+  const installedApp =
+    record?.appPath && NodeFS.existsSync(record.appPath)
+      ? record.appPath
+      : findInstalledAppForBaseline(projectTitle, isSelfApp, applicationsDir);
+
+  if (record?.lastDeployedSha) {
+    if (record.lastDeployedSha === headSha) {
+      return { lastDeployedSha: record.lastDeployedSha, undeployedCommits: 0 };
+    }
+    const commitsSinceRecord = await countCommitsSince(cwd, record.lastDeployedSha);
+    if (commitsSinceRecord === 0) {
+      return { lastDeployedSha: record.lastDeployedSha, undeployedCommits: 0 };
+    }
+
+    if (installedApp) {
+      const bundleMtimeMs = getBundleMtimeMs(installedApp);
+      const recordDeployedAtMs = Date.parse(record.lastDeployedAt);
+      const externalInstallNewer =
+        bundleMtimeMs > 0 &&
+        (!Number.isFinite(recordDeployedAtMs) ||
+          bundleMtimeMs > recordDeployedAtMs + EXTERNAL_INSTALL_MTIME_GRACE_MS);
+
+      if (externalInstallNewer) {
+        const plistSha = await readPlistCommitSha(
+          NodePath.join(installedApp, "Contents", "Info.plist"),
+        );
+        if (plistSha) {
+          return {
+            lastDeployedSha: plistSha,
+            undeployedCommits: plistSha === headSha ? 0 : await countCommitsSince(cwd, plistSha),
+          };
+        }
+        const undeployedCommits = await countCommitsAfterTimestamp(
+          cwd,
+          Math.floor(bundleMtimeMs / 1000),
+          record.lastDeployedSha,
+        );
+        return {
+          lastDeployedSha: record.lastDeployedSha,
+          undeployedCommits,
+        };
+      }
+    }
+
+    return {
+      lastDeployedSha: record.lastDeployedSha,
+      undeployedCommits: commitsSinceRecord,
+    };
+  }
+
+  if (installedApp) {
+    const plistSha = await readPlistCommitSha(
+      NodePath.join(installedApp, "Contents", "Info.plist"),
+    );
+    if (plistSha) {
+      return {
+        lastDeployedSha: plistSha,
+        undeployedCommits: plistSha === headSha ? 0 : await countCommitsSince(cwd, plistSha),
+      };
+    }
+    const bundleMtimeMs = getBundleMtimeMs(installedApp);
+    if (bundleMtimeMs > 0) {
+      const undeployedCommits = await countCommitsAfterTimestamp(
+        cwd,
+        Math.floor(bundleMtimeMs / 1000),
+      );
+      return { lastDeployedSha: null, undeployedCommits };
+    }
+  }
+
+  return { lastDeployedSha: null, undeployedCommits: 0 };
 }
 
 /** Runs independent background Merge (PR + CI + merge to main) and Deploy jobs in temp worktrees. */
@@ -1835,43 +1949,17 @@ export const ReleaseServiceLive = Layer.effect(
 
       // A dirty worktree cannot start a deploy yet, so do not advertise commits as ready to deploy.
       if (hasDeployScript && headSha && cwd && dirtyFiles.length === 0) {
-        if (record?.lastDeployedSha) {
-          undeployedCommits =
-            record.lastDeployedSha === headSha
-              ? 0
-              : yield* Effect.promise(() => countCommitsSince(cwd, record.lastDeployedSha));
-        } else {
-          const installedApp = findInstalledAppForBaseline(projectTitle, isSelfApp);
-          if (installedApp) {
-            const plistSha = yield* Effect.promise(() =>
-              readPlistCommitSha(NodePath.join(installedApp, "Contents", "Info.plist")),
-            );
-            if (plistSha) {
-              lastDeployedSha = plistSha;
-              undeployedCommits =
-                plistSha === headSha
-                  ? 0
-                  : yield* Effect.promise(() => countCommitsSince(cwd, plistSha));
-            } else {
-              const mtimeMs = getBundleMtimeMs(installedApp);
-              if (mtimeMs > 0) {
-                const mtimeSec = Math.floor(mtimeMs / 1000);
-                const sinceRes = yield* Effect.promise(() =>
-                  runCommand(
-                    "git",
-                    ["rev-list", "--count", `--since=${mtimeSec + 60}`, "HEAD"],
-                    cwd,
-                    5_000,
-                  ),
-                );
-                if (sinceRes.ok) {
-                  const parsed = Number.parseInt(sinceRes.stdout, 10);
-                  undeployedCommits = Number.isNaN(parsed) ? 0 : parsed;
-                }
-              }
-            }
-          }
-        }
+        const baseline = yield* Effect.promise(() =>
+          resolveUndeployedCommits({
+            cwd,
+            headSha,
+            projectTitle,
+            isSelfApp,
+            record,
+          }),
+        );
+        lastDeployedSha = baseline.lastDeployedSha;
+        undeployedCommits = baseline.undeployedCommits;
       }
 
       return {
