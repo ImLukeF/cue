@@ -133,37 +133,38 @@ describe("Cue theme", () => {
     expect(themeAllowsSidebarArtwork(CUE_THEME.id)).toBe(false);
   });
 
-  it("keeps the Dimmed Cream & Forest surfaces in light and their charcoal match in dark", () => {
+  it("keeps the neutral monochrome Alabaster & Obsidian surfaces in light and dark", () => {
     const light = CUE_THEME.colors;
     const dark = CUE_THEME.variants!.dark!;
     const expectations = [
       [
         light,
         {
-          canvas: "#e8e4da",
-          sidebar: "#dfdbd0",
-          surface: "#efece4",
-          sidebarRowHover: "#d6d2c5",
-          sidebarRowSelected: "#d4dfd6",
-          codeBackground: "#d4dfd6",
-          border: "#ccc7b9",
-          text: "#1c2520",
-          messageAction: "#2b5743",
-          messageSurface: "#cfdcd2",
+          canvas: "#fbfbfc",
+          sidebar: "#f4f4f6",
+          surface: "#fefefe",
+          sidebarRowHover: "#ebebef",
+          sidebarRowSelected: "#e4e4e9",
+          codeBackground: "#f0f0f3",
+          border: "#e4e4e7",
+          text: "#0f1012",
+          messageAction: "#18181b",
+          messageSurface: "#f1f1f4",
         },
       ],
       [
         dark,
         {
-          canvas: "#1c1d1f",
-          sidebar: "#16181a",
-          surface: "#232528",
-          sidebarBorder: "#34383c",
-          sidebarRowSelected: "#2c2f32",
-          codeBackground: "#2c2f32",
-          text: "#d4d7db",
-          messageAction: "#4e6ca3",
-          sidebarMutedForeground: "#979ca4",
+          canvas: "#111214",
+          sidebar: "#0c0d0f",
+          surface: "#18191c",
+          sidebarBorder: "#23252a",
+          sidebarRowHover: "#1b1d21",
+          sidebarRowSelected: "#24262c",
+          codeBackground: "#1a1c20",
+          text: "#e8eaed",
+          messageAction: "#f0f1f4",
+          sidebarMutedForeground: "#989ca5",
         },
       ],
     ] as const;
@@ -176,10 +177,10 @@ describe("Cue theme", () => {
     for (const value of [...Object.values(light), ...Object.values(dark)]) {
       expect(["#ffffff", "#000000"]).not.toContain(asHex(value));
     }
-    // Dark keeps one tone for every row state.
-    expect(dark.sidebarRowHover).toBe(dark.sidebarRowSelected);
+    // Hover and selected rows stay visibly distinct in both modes.
+    expect(light.sidebarRowSelected).not.toBe(light.sidebarRowHover);
+    expect(dark.sidebarRowSelected).not.toBe(dark.sidebarRowHover);
     expect(dark.sidebarRowActive).toBe(dark.sidebarRowSelected);
-    expect(dark.sidebarControlSurface).toBe(dark.sidebarRowSelected);
   });
 
   it("passes the contrast floors upstream holds its built-in palettes to", () => {

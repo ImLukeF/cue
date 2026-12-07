@@ -69,31 +69,30 @@ html[data-theme-id="cue"] {
 }
 
 html[data-theme-id="cue"]:not(.dark) {
-  --bg-right-panel: #dfdbd0;
-  --status-active: #2f636e;
-  --status-done: #265c42;
-  --link: #2f636e;
-  --alert-border: #d2b0aa;
-  --scrollbar-thumb: #ccc7b9;
-  --scrollbar-thumb-hover: #a5a79b;
+  --bg-right-panel: #f4f4f6;
+  --status-active: #2563eb;
+  --status-done: #15803d;
+  --link: #18181b;
+  --alert-border: #fca5a5;
+  --scrollbar-thumb: #d4d4d8;
+  --scrollbar-thumb-hover: #a1a1aa;
 
-  /* Tailwind's white and black (text-white, shadows, ink alphas) become the
-   * palette's lightest surface and its ink, so neither pure tone shows. */
+  /* Tailwind's white and black stay aligned to Cue's neutral paper and ink. */
   --color-white: var(--bg-elevated);
   --color-black: var(--text-primary);
 }
 
 html[data-theme-id="cue"].dark {
-  --bg-right-panel: #16181a;
-  --status-active: #7fa2d8;
-  --status-done: #6dbb8e;
-  --link: #8faee0;
-  --alert-border: #5a3a37;
-  --scrollbar-thumb: #34373f;
-  --scrollbar-thumb-hover: #4b4f5a;
+  --bg-right-panel: #0e0f12;
+  --status-active: #60a5fa;
+  --status-done: #4ade80;
+  --link: #e8eaed;
+  --alert-border: #5c2629;
+  --scrollbar-thumb: #2e3036;
+  --scrollbar-thumb-hover: #484b54;
 
-  /* In dark, white is soft off-white ink to prevent halation over long sessions. */
-  --color-white: #d6d8de;
+  /* In dark, white is soft anti-halation off-white ink. */
+  --color-white: #e8eaed;
   --color-black: var(--bg-sidebar);
 }
 
@@ -153,92 +152,13 @@ html[data-theme-id="cue"] {
   }
 }
 
-/* Every text size is 1px larger in Cue light, and 1px larger again in Cue dark
- * to offset dark-mode irradiance where light ink reads slightly thinner on dark
- * surfaces. The 2xs and 3xs sizes are inlined at build time and the few fixed
- * pixel sizes are literal, so those step up by class. */
-html[data-theme-id="cue"] {
-  --text-xs: calc(0.75rem + 1px);
-  --text-sm: calc(0.875rem + 1px);
-  --text-base: calc(1rem + 1px);
-  --text-lg: calc(1.125rem + 1px);
-  --text-xl: calc(1.25rem + 1px);
-
-  & .text-2xs {
-    font-size: calc(0.6875rem + 1px);
-  }
-  & .text-3xs {
-    font-size: calc(0.625rem + 1px);
-  }
-  & .text-\[10px\] {
-    font-size: 11px;
-  }
-  & .text-\[10\.5px\] {
-    font-size: 11.5px;
-  }
-  & .text-\[11px\] {
-    font-size: 12px;
-  }
-  & .text-\[11\.5px\] {
-    font-size: 12.5px;
-  }
-  & .text-\[13px\] {
-    font-size: 14px;
-  }
-  & :is(.chat-markdown, .composer-tiptap) pre code {
-    font-size: calc(var(--font-size-code, 0.875rem) + 1px);
-  }
-}
-
-html[data-theme-id="cue"].dark {
-  --text-xs: calc(0.75rem + 2px);
-  --text-sm: calc(0.875rem + 2px);
-  --text-base: calc(1rem + 2px);
-  --text-lg: calc(1.125rem + 2px);
-  --text-xl: calc(1.25rem + 2px);
-
-  & .text-2xs {
-    font-size: calc(0.6875rem + 2px);
-  }
-  & .text-3xs {
-    font-size: calc(0.625rem + 2px);
-  }
-  & .text-\[10px\] {
-    font-size: 12px;
-  }
-  & .text-\[10\.5px\] {
-    font-size: 12.5px;
-  }
-  & .text-\[11px\] {
-    font-size: 13px;
-  }
-  & .text-\[11\.5px\] {
-    font-size: 13.5px;
-  }
-  & .text-\[13px\] {
-    font-size: 15px;
-  }
-  & :is(.chat-markdown, .composer-tiptap) pre code {
-    font-size: calc(var(--font-size-code, 0.875rem) + 2px);
-  }
-}
-
-/* Reading sizes: chat and composer at 15px, inline code at 0.9em (13.5px). */
+/* Keep reading line-height relaxed without altering global font sizes across themes. */
 html[data-theme-id="cue"] {
   & .chat-markdown.text-sm {
     line-height: 1.6;
   }
   & .chat-markdown :not(pre) > code {
     font-size: 0.9em;
-  }
-  & [data-sidebar-thread-title] {
-    line-height: calc(1.25rem + 1px);
-  }
-  & [data-side-panel] .text-xs {
-    font-size: calc(var(--text-xs) + 0.5px);
-  }
-  & [data-side-panel] .text-\[11px\] {
-    font-size: 12.5px;
   }
 }
 
@@ -263,9 +183,9 @@ html[data-theme-id="cue"] {
   --sidebar-icon-color: var(--sidebar-text-muted);
 
   @variant dark {
-    --sidebar-foreground: rgb(214 216 222 / 94%);
-    --sidebar-muted-foreground: rgb(214 216 222 / 70%);
-    --sidebar-icon-color: rgb(214 216 222 / 64%);
+    --sidebar-foreground: rgb(232 234 237 / 94%);
+    --sidebar-muted-foreground: rgb(232 234 237 / 68%);
+    --sidebar-icon-color: rgb(232 234 237 / 62%);
   }
 }
 
