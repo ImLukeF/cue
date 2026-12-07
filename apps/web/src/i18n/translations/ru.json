@@ -11775,7 +11775,6 @@
   "3a3f4e11d96f1028": "Threads in a worktree cannot move",
   "5efd4c9a999f4490": "Available when the thread is idle",
   "82dea614e20cdd61": "No other project on this computer",
-  "6812b206d45ffb8f": "Move to project",
   "4be8d47710dcc9a6": "This connection cannot change threads",
   "ea8f4652017ddda9": "Move thread to project...",
   "bf1f2ca254aadce1": "Earlier",
@@ -14506,8 +14505,9 @@
     " с этого устройства?"
   ],
   "e4881cc289fa945c": "Здесь будут забыты его сопряжение, учётные данные и кешированные треды.",
-  "90de116500aa5499": [
-    "It stays on your Cue Connect account and keeps its host space. Deregister it in ",
+  "43944e850644353a": [
+    "It stays on your Cue Connect account and keeps its host space. Deregister it in",
+    " ",
     {
       "i": 1,
       "v": "v"
@@ -14678,7 +14678,7 @@
   "f86e7e678621647e": "Не удалось добавить компьютер",
   "8b883c038d6b98a6": "Не удалось отклонить компьютер",
   "cd54512f1e4f9f95": "Компьютеры, ожидающие добавления",
-  "2e6afec1c2787d6e": [
+  "167fa476f8a7b47b": [
     "Reported: ",
     {
       "i": 1,
@@ -14689,8 +14689,7 @@
       "i": 2,
       "v": "v"
     },
-    ", Cue",
-    " ",
+    ", Cue ",
     {
       "i": 3,
       "v": "v"
@@ -19248,9 +19247,8 @@
   "e1fcc4b74faaae02": "Удалить сочетание…",
   "efa55bbb1d3aa45e": "Проверить изменения",
   "3e02b74615e20d82": "Ручная настройка",
-  "ca0f8b13a1b6f726": [
-    "Turn capture off in Cue to stop it. Remove the shortcut from",
-    " ",
+  "c7985f8687cc843e": [
+    "Turn capture off in Cue to stop it. Remove the shortcut from ",
     {
       "i": 1,
       "v": "v"

@@ -1,12 +1,8 @@
 import { COMPUTER_USE_WEB_FEATURE } from "@t3tools/computer-use-web/feature";
 import { TASKS_WEB_FEATURE } from "@t3tools/tasks-web/feature";
-import {
-  CUE_PRODUCT_FLAGS,
-  CUE_PRODUCT_SURFACES,
-} from "@t3tools/shared/productFlags";
+import { CUE_PRODUCT_FLAGS, CUE_PRODUCT_SURFACES } from "@t3tools/shared/productFlags";
 
 import { LINKED_PROJECTS_WEB_FEATURE } from "../linkedProjects/feature";
-import { THREAD_PROJECT_MOVE_WEB_FEATURE } from "../threadProjectMove/feature";
 import { USER_SURVEYS_WEB_FEATURE } from "../userSurvey/feature";
 import { composeExperimentalWebFeatures } from "./WebProduct";
 
@@ -20,7 +16,6 @@ export const WEB_PRODUCT = composeExperimentalWebFeatures(
   [
     COMPUTER_USE_WEB_FEATURE,
     LINKED_PROJECTS_WEB_FEATURE,
-    THREAD_PROJECT_MOVE_WEB_FEATURE,
     TASKS_WEB_FEATURE,
     USER_SURVEYS_WEB_FEATURE,
   ],

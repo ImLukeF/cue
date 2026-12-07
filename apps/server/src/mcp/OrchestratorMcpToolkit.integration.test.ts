@@ -110,7 +110,7 @@ const readDelegatedTaskStatusTranscript = Effect.fn("readDelegatedTaskStatusTran
       text
         .replaceAll(queuedFollowupResult, followupResult)
         // Cue: the branded sender note the recording predates.
-        .replaceAll("[T3 Code: the agent in T3 thread ", "[Cue: the agent in Cue thread ")
+        .replaceAll("[Cue: the agent in Cue thread ", "[Cue: the agent in Cue thread ")
         .replace(
           /"name":"Replay fixture: delegated_task_status"/g,
           () => `"name":${JSON.stringify(threadNames.shift())}`,

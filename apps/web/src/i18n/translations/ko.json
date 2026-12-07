@@ -10336,7 +10336,6 @@
   "3a3f4e11d96f1028": "Threads in a worktree cannot move",
   "5efd4c9a999f4490": "Available when the thread is idle",
   "82dea614e20cdd61": "No other project on this computer",
-  "6812b206d45ffb8f": "Move to project",
   "4be8d47710dcc9a6": "This connection cannot change threads",
   "ea8f4652017ddda9": "Move thread to project...",
   "bf1f2ca254aadce1": "Earlier",
@@ -12876,8 +12875,9 @@
     "을(를) 제거할까요?"
   ],
   "e4881cc289fa945c": "이 기기에 저장된 페어링, 자격 증명, 캐시된 스레드를 삭제합니다.",
-  "90de116500aa5499": [
-    "It stays on your Cue Connect account and keeps its host space. Deregister it in ",
+  "43944e850644353a": [
+    "It stays on your Cue Connect account and keeps its host space. Deregister it in",
+    " ",
     {
       "i": 1,
       "v": "v"
@@ -13045,7 +13045,7 @@
   "f86e7e678621647e": "컴퓨터를 추가할 수 없음",
   "8b883c038d6b98a6": "컴퓨터를 거부할 수 없음",
   "cd54512f1e4f9f95": "참여 대기 중인 컴퓨터",
-  "2e6afec1c2787d6e": [
+  "167fa476f8a7b47b": [
     "Reported: ",
     {
       "i": 1,
@@ -13056,8 +13056,7 @@
       "i": 2,
       "v": "v"
     },
-    ", Cue",
-    " ",
+    ", Cue ",
     {
       "i": 3,
       "v": "v"
@@ -17213,9 +17212,8 @@
   "e1fcc4b74faaae02": "단축키 제거…",
   "efa55bbb1d3aa45e": "변경 사항 검토",
   "3e02b74615e20d82": "수동 설정",
-  "ca0f8b13a1b6f726": [
-    "Turn capture off in Cue to stop it. Remove the shortcut from",
-    " ",
+  "c7985f8687cc843e": [
+    "Turn capture off in Cue to stop it. Remove the shortcut from ",
     {
       "i": 1,
       "v": "v"
