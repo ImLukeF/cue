@@ -17,6 +17,7 @@ import {
 import {
   ReleaseService,
   ReleaseServiceLive,
+  buildSelfRestartScript,
   detectInstalledMacApp,
   isSelfCueApp,
   resolveDeployCommand,
@@ -1585,5 +1586,16 @@ describe("resolveUndeployedCommits", () => {
       NodeFS.rmSync(repoDir, { recursive: true, force: true });
       NodeFS.rmSync(appsDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("buildSelfRestartScript", () => {
+  it("produces valid POSIX shell syntax and waits for host_pid before reopening", () => {
+    const script = buildSelfRestartScript();
+    const check = NodeChildProcess.spawnSync("/bin/sh", ["-n", "-c", script], { encoding: "utf8" });
+    expect(check.status).toBe(0);
+    expect(script).toContain('kill -0 "$host_pid"');
+    expect(script).toContain('open -a "$app"');
+    expect(script).toContain('open -n -a "$app"');
   });
 });

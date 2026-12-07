@@ -740,7 +740,7 @@ export async function restartMacApp(
       5_000,
     );
 
-    const deadline = Date.now() + 4_000;
+    const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       const running = await runCommand(
         "osascript",
@@ -753,6 +753,7 @@ export async function restartMacApp(
       }
       await Effect.runPromise(Effect.sleep("250 millis"));
     }
+    await Effect.runPromise(Effect.sleep("350 millis"));
   }
 
   const opened = await runCommand("open", ["-a", appPath], "/", 10_000);
@@ -768,29 +769,88 @@ export async function restartMacApp(
   };
 }
 
-/** Detaches a tiny shell helper so Cue can quit gracefully and reopen its updated bundle. */
+async function resolveSelfHostPid(appPath: string): Promise<number | null> {
+  const ppid = process.ppid;
+  if (!Number.isInteger(ppid) || ppid <= 1) return null;
+  const res = await runCommand("ps", ["-o", "command=", "-p", String(ppid)], "/", 3_000);
+  if (!res.ok || !res.stdout) return null;
+  const cmd = res.stdout.trim();
+  const appName = NodePath.basename(appPath);
+  if (cmd.includes(`${appName}/Contents/MacOS/`) || cmd.includes(appPath)) {
+    return ppid;
+  }
+  return null;
+}
+
+/** Builds the detached POSIX shell helper that waits for Cue to fully exit before reopening it. */
+export function buildSelfRestartScript(): string {
+  return [
+    "sleep 0.25",
+    'bid="$1"',
+    'app="$2"',
+    'host_pid="$3"',
+    "quit_app() {",
+    '  if [ -n "$bid" ]; then',
+    "    osascript -e 'on run argv' -e 'set bid to item 1 of argv' -e 'if application id bid is running then tell application id bid to quit' -e 'end run' \"$bid\" >/dev/null 2>&1 || {",
+    '      [ -n "$host_pid" ] && kill -TERM "$host_pid" 2>/dev/null || true',
+    "    }",
+    '  elif [ -n "$host_pid" ]; then',
+    '    kill -TERM "$host_pid" 2>/dev/null || true',
+    "  fi",
+    "}",
+    "is_alive() {",
+    '  if [ -n "$host_pid" ] && kill -0 "$host_pid" 2>/dev/null; then',
+    "    return 0",
+    "  fi",
+    '  if [ -n "$bid" ]; then',
+    "    running=$(osascript -e 'on run argv' -e 'application id (item 1 of argv) is running' -e 'end run' \"$bid\" 2>/dev/null || echo false)",
+    '    if [ "$running" = "true" ]; then',
+    "      return 0",
+    "    fi",
+    "  fi",
+    "  return 1",
+    "}",
+    "quit_app",
+    "i=0",
+    // DesktopLifecycle can spend up to ~10s shutting down embedded backends before exiting;
+    // launching before host_pid exits races Electron's single-instance lock and drops the relaunch.
+    'while [ "$i" -lt 100 ]; do',
+    "  if ! is_alive; then break; fi",
+    '  if [ "$i" -eq 48 ]; then',
+    "    quit_app",
+    "  fi",
+    "  sleep 0.25",
+    "  i=$((i + 1))",
+    "done",
+    "sleep 0.5",
+    'open -a "$app" >/dev/null 2>&1 || true',
+    'if [ -n "$bid" ]; then',
+    "  sleep 1.5",
+    "  running=$(osascript -e 'on run argv' -e 'application id (item 1 of argv) is running' -e 'end run' \"$bid\" 2>/dev/null || echo false)",
+    '  if [ "$running" != "true" ]; then',
+    '    open -n -a "$app" >/dev/null 2>&1 || true',
+    "  fi",
+    "fi",
+  ].join("\n");
+}
+
+/** Detaches a shell helper so Cue can finish shutting down and reopen its updated bundle. */
 async function restartSelfMacApp(
   appPath: string,
 ): Promise<{ readonly restarted: boolean; readonly detail: string }> {
-  const bundleId = (await readMacAppBundleId(appPath)) ?? "";
-  const script = [
-    "sleep 0.25",
-    'if [ -n "$1" ]; then',
-    "  osascript -e 'on run argv' -e 'set bid to item 1 of argv' -e 'if application id bid is running then tell application id bid to quit' -e 'end run' \"$1\" >/dev/null 2>&1 || true",
-    "  i=0",
-    '  while [ "$i" -lt 24 ]; do',
-    "    running=$(osascript -e 'on run argv' -e 'application id (item 1 of argv) is running' -e 'end run' \"$1\" 2>/dev/null || echo false)",
-    '    if [ "$running" != "true" ]; then break; fi',
-    "    sleep 0.25",
-    "    i=$((i + 1))",
-    "  done",
-    "fi",
-    'open -a "$2" >/dev/null 2>&1 || true',
-  ].join("\n");
-  const child = NodeChildProcess.spawn("/bin/sh", ["-c", script, "--", bundleId, appPath], {
-    detached: true,
-    stdio: "ignore",
-  });
+  const [bundleId, hostPid] = await Promise.all([
+    readMacAppBundleId(appPath),
+    resolveSelfHostPid(appPath),
+  ]);
+  const script = buildSelfRestartScript();
+  const child = NodeChildProcess.spawn(
+    "/bin/sh",
+    ["-c", script, "--", bundleId ?? "", appPath, hostPid ? String(hostPid) : ""],
+    {
+      detached: true,
+      stdio: "ignore",
+    },
+  );
   child.unref();
   return { restarted: true, detail: `Restarting ${NodePath.basename(appPath, ".app")}…` };
 }
