@@ -27,6 +27,8 @@ const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
 
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
+// The keycap with transparent corners, so it sits cleanly on the light and dark splash.
+const CUE_SPLASH_ICON = fromRepoRoot("assets/prod/cue-splash-1024.png");
 
 if (
   isIosPersonalTeamBuild &&
@@ -437,9 +439,19 @@ const config: ExpoConfig = {
     [
       "expo-splash-screen",
       {
+        image: CUE_SPLASH_ICON,
+        resizeMode: "contain",
         backgroundColor: "#ffffff",
+        imageWidth: 220,
         dark: {
+          image: CUE_SPLASH_ICON,
           backgroundColor: "#000000",
+        },
+        android: {
+          // Android 12+ masks the splash to a 192dp circle, so the keycap has to fit inside it.
+          image: CUE_SPLASH_ICON,
+          imageWidth: 140,
+          dark: { image: CUE_SPLASH_ICON },
         },
       },
     ],

@@ -470,7 +470,7 @@ it.layer(NodeServices.layer)("cue update checks the database before switching", 
     stderrInvalidUtf8: false,
   });
   // Cue: an older target is older than our 0.0.x versions.
-  const blockedReason = "This database has migrations that t3@0.0.1 does not know: 79_example.";
+  const blockedReason = "This database has migrations that Cue 0.0.1 does not know: 79_example.";
 
   it.effect.each([
     {
@@ -497,7 +497,7 @@ it.layer(NodeServices.layer)("cue update checks the database before switching", 
       launcherProtocol: 3,
       preflight: preflightOutput("", 1),
       failure:
-        "t3@0.0.1 could not confirm it supports this database (its check exited with code 1), so up did not switch to it.",
+        "Cue 0.0.1 could not confirm it supports this database (its check exited with code 1), so cue did not switch to it.",
     },
     {
       // Newer builds keep accepting the current launcher protocol, which may drop 3.
@@ -541,7 +541,7 @@ it.layer(NodeServices.layer)("cue update checks the database before switching", 
           }
           // A target's --version always answers, whatever its database support.
           return input.args?.includes("--version") === true
-            ? Effect.succeed(preflightOutput(`t3 v${targetVersion}\n`))
+            ? Effect.succeed(preflightOutput(`cue v${targetVersion}\n`))
             : unrelatedLsof.run(input);
         },
       });

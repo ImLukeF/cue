@@ -128,9 +128,9 @@ describe("web product composition", () => {
     expect(composeExperimentalWebFeatures([], { flags: CUE_PRODUCT_FLAGS }).flags).toEqual(
       CUE_PRODUCT_FLAGS,
     );
-    expect(
-      composeExperimentalWebFeatures([], { surfaces: CUE_PRODUCT_SURFACES }).surfaces,
-    ).toEqual(CUE_PRODUCT_SURFACES);
+    expect(composeExperimentalWebFeatures([], { surfaces: CUE_PRODUCT_SURFACES }).surfaces).toEqual(
+      CUE_PRODUCT_SURFACES,
+    );
     expect(
       threadRowAccessoryElement(product, {
         environmentId,

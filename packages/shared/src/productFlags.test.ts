@@ -81,9 +81,9 @@ describe("product flags", () => {
       expect(isProductSettingsSearchItemShown(CUE_PRODUCT_FLAGS, id)).toBe(false);
     }
     expect(isProductSettingsSearchItemShown(CUE_PRODUCT_FLAGS, "device-hub")).toBe(true);
-    expect(
-      isProductSettingsSearchItemShown(CUE_PRODUCT_FLAGS, "keybinding-terminal.toggle"),
-    ).toBe(false);
+    expect(isProductSettingsSearchItemShown(CUE_PRODUCT_FLAGS, "keybinding-terminal.toggle")).toBe(
+      false,
+    );
     expect(isProductSettingsSearchItemShown(CUE_PRODUCT_FLAGS, "code-font")).toBe(true);
     expect(
       isProductSettingsSearchItemShown(CUE_PRODUCT_FLAGS, "keybinding-rightPanel.toggle"),

@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { act, createElement, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -84,17 +85,21 @@ async function render(
 ) {
   await act(async () => {
     renderer = create(
-      createElement(AgentTaskCard, {
-        task: item,
-        project: null,
-        statuses: ["To Do", "Done"],
-        canMutate: options?.reorderable ?? true,
-        dragged: false,
-        reorderable: options?.reorderable ?? true,
-        ...(options?.quoteDraggable === undefined
-          ? {}
-          : { quoteDraggable: options.quoteDraggable }),
-        ...handlers,
+      createElement(GTProvider, {
+        locale: "en",
+        translations: {},
+        children: createElement(AgentTaskCard, {
+          task: item,
+          project: null,
+          statuses: ["To Do", "Done"],
+          canMutate: options?.reorderable ?? true,
+          dragged: false,
+          reorderable: options?.reorderable ?? true,
+          ...(options?.quoteDraggable === undefined
+            ? {}
+            : { quoteDraggable: options.quoteDraggable }),
+          ...handlers,
+        }),
       }),
     );
   });

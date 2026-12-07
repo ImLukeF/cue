@@ -8,8 +8,16 @@ import { assertCoordinateClickSupported } from "./ComputerUseBackendArgs.ts";
 // Node SEA executable, where a bundled ESM import of it cannot.
 const requireMcp = NodeModule.createRequire(import.meta.url);
 const loadMcp = () => ({
-  Client: (requireMcp("@modelcontextprotocol/sdk/client/index.js") as typeof import("@modelcontextprotocol/sdk/client/index.js")).Client,
-  StdioClientTransport: (requireMcp("@modelcontextprotocol/sdk/client/stdio.js") as typeof import("@modelcontextprotocol/sdk/client/stdio.js")).StdioClientTransport,
+  Client: (
+    requireMcp(
+      "@modelcontextprotocol/sdk/client/index.js",
+    ) as typeof import("@modelcontextprotocol/sdk/client/index.js")
+  ).Client,
+  StdioClientTransport: (
+    requireMcp(
+      "@modelcontextprotocol/sdk/client/stdio.js",
+    ) as typeof import("@modelcontextprotocol/sdk/client/stdio.js")
+  ).StdioClientTransport,
 });
 
 interface McpTool {

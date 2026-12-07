@@ -12,7 +12,6 @@ export function CueWordmark(props: {
   const aspectRatio = 1.9;
   return (
     <Svg
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- product name stays English
       accessibilityLabel="Cue"
       height={props.height}
       width={props.height * aspectRatio}

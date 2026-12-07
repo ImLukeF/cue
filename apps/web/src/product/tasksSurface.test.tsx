@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import type { ComponentProps } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -313,51 +314,53 @@ function renderPanel(
   root = createRoot(container);
   act(() =>
     root!.render(
-      <RightPanelTabs
-        mode="inline"
-        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
-        getShortcutContext={() => ({
-          terminalFocus: false,
-          terminalOpen: false,
-          previewFocus: false,
-          previewOpen: false,
-          isWeb: true,
-          isDesktop: false,
-        })}
-        surfaces={surfaces}
-        environmentId={null}
-        activeSurfaceId={surfaces[0]?.id ?? null}
-        pendingSurfaceIds={new Set()}
-        previewSessions={{}}
-        desktopByTabId={{}}
-        terminalLabelsById={new Map()}
-        onActivate={() => undefined}
-        onCloseSurface={() => undefined}
-        onCloseSelectedSurfaces={() => undefined}
-        onCloseOtherSurfaces={() => undefined}
-        onCloseSurfacesToRight={() => undefined}
-        onCloseAllSurfaces={() => undefined}
-        onCopyFilePath={() => undefined}
-        onAddBrowser={() => undefined}
-        onAddBrowserInProfile={() => undefined}
-        onAddTerminal={() => undefined}
-        onAddPullRequest={() => undefined}
-        onAddPullRequests={() => undefined}
-        onAddDiff={() => undefined}
-        onAddFiles={() => undefined}
-        onAddDevice={() => undefined}
-        {...(onAddFeatureSurface ? { onAddFeatureSurface } : {})}
-        browserAvailable
-        terminalAvailable
-        diffAvailable
-        filesAvailable
-        pullRequestAvailable
-        pullRequestsAvailable
-        deviceAvailable
-        {...overrides}
-      >
-        <div>content</div>
-      </RightPanelTabs>,
+      <GTProvider locale="en" translations={{}}>
+        <RightPanelTabs
+          mode="inline"
+          keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+          getShortcutContext={() => ({
+            terminalFocus: false,
+            terminalOpen: false,
+            previewFocus: false,
+            previewOpen: false,
+            isWeb: true,
+            isDesktop: false,
+          })}
+          surfaces={surfaces}
+          environmentId={null}
+          activeSurfaceId={surfaces[0]?.id ?? null}
+          pendingSurfaceIds={new Set()}
+          previewSessions={{}}
+          desktopByTabId={{}}
+          terminalLabelsById={new Map()}
+          onActivate={() => undefined}
+          onCloseSurface={() => undefined}
+          onCloseSelectedSurfaces={() => undefined}
+          onCloseOtherSurfaces={() => undefined}
+          onCloseSurfacesToRight={() => undefined}
+          onCloseAllSurfaces={() => undefined}
+          onCopyFilePath={() => undefined}
+          onAddBrowser={() => undefined}
+          onAddBrowserInProfile={() => undefined}
+          onAddTerminal={() => undefined}
+          onAddPullRequest={() => undefined}
+          onAddPullRequests={() => undefined}
+          onAddDiff={() => undefined}
+          onAddFiles={() => undefined}
+          onAddDevice={() => undefined}
+          {...(onAddFeatureSurface ? { onAddFeatureSurface } : {})}
+          browserAvailable
+          terminalAvailable
+          diffAvailable
+          filesAvailable
+          pullRequestAvailable
+          pullRequestsAvailable
+          deviceAvailable
+          {...overrides}
+        >
+          <div>content</div>
+        </RightPanelTabs>
+      </GTProvider>,
     ),
   );
 }
@@ -385,7 +388,13 @@ function renderSettings() {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  act(() => root!.render(<RightPanelSurfacesSettingsSection />));
+  act(() =>
+    root!.render(
+      <GTProvider locale="en" translations={{}}>
+        <RightPanelSurfacesSettingsSection />
+      </GTProvider>,
+    ),
+  );
 }
 
 function launcherKeys() {
@@ -499,6 +508,8 @@ describe("the Tasks surface in the right panel", () => {
     product.bots = [
       { id: "bot-1", label: "Reviewer", threadId: "thread-bot-1" as never },
       { id: "bot-2", label: "Deployer", threadId: "thread-bot-2" as never },
+      { id: "bot-3", label: "Planner", threadId: "thread-bot-3" as never },
+      { id: "bot-4", label: "Tester", threadId: "thread-bot-4" as never },
     ];
     renderPanel([previewSurface], vi.fn(), {
       pullRequestAvailable: false,
@@ -515,18 +526,24 @@ describe("the Tasks surface in the right panel", () => {
       "FilesF",
       "DiffD",
       "DeviceM",
+      "InstructionsC",
       "CueK",
       "Grok BotI",
-      "Bots2",
+      "Your bots4",
       "Tasks & Automations",
     ]);
 
-    const botsTrigger = topLevelItems.find((item) => item.textContent === "Bots2")!;
+    const botsTrigger = topLevelItems.find((item) => item.textContent === "Your bots4")!;
     await openSubmenu(botsTrigger);
 
     const subPopup = document.querySelector('[data-slot="menu-sub-content"]');
     const botItems = [...subPopup!.querySelectorAll('[role="menuitem"]')];
-    expect(botItems.map((item) => item.textContent)).toEqual(["Reviewer", "Deployer"]);
+    expect(botItems.map((item) => item.textContent)).toEqual([
+      "Reviewer",
+      "Deployer",
+      "Planner",
+      "Tester",
+    ]);
 
     await act(async () => {
       (botItems[1] as HTMLElement).click();
@@ -550,11 +567,11 @@ describe("the Tasks surface in the right panel", () => {
     expect(document.querySelectorAll('[data-slot="menu-separator"]')).toHaveLength(0);
   });
 
-  it("titles the open surface's tab Cue", () => {
+  it("titles the open surface's tab Cue and offers no way to close it", () => {
     renderPanel([tasksSurface], vi.fn());
     const tabBar = document.querySelector("[data-right-panel-tab-list]");
     expect(tabBar?.textContent).toContain("Cue");
-    expect(document.querySelector('[aria-label="Close Cue"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Close Cue"]')).toBeNull();
   });
 
   it("leaves the entries switched off in Settings out of the panel menu and the palette", () => {
@@ -574,10 +591,12 @@ describe("the Tasks surface in the right panel", () => {
       [...document.querySelectorAll("[data-palette-items] li")].map((item) => item.textContent);
     act(() =>
       root!.render(
-        <>
-          <RightPanelSurfacesSettingsSection />
-          <PaletteItems />
-        </>,
+        <GTProvider locale="en" translations={{}}>
+          <>
+            <RightPanelSurfacesSettingsSection />
+            <PaletteItems />
+          </>
+        </GTProvider>,
       ),
     );
     const panelSwitch = (label: string) =>
@@ -607,7 +626,7 @@ describe("the Tasks surface in the right panel", () => {
 
     const onAddFeatureSurface = vi.fn();
     renderPanel([], onAddFeatureSurface);
-    expect(launcherKeys()).toBe("BTFDPLMIYWA");
+    expect(launcherKeys()).toBe("BTFDPLMCIYWA");
     pressKey(document.body, "k");
     pressKey(document.body, "r");
     expect(onAddFeatureSurface).not.toHaveBeenCalled();
@@ -620,7 +639,7 @@ describe("the Tasks surface in the right panel", () => {
     act(() => root?.unmount());
     container.remove();
     renderPanel([], onAddFeatureSurface);
-    expect(launcherKeys()).toBe("BTFDPLMKIYWA");
+    expect(launcherKeys()).toBe("BTFDPLMKCIYWA");
   });
 
   it("leaves Tasks out of a build without the feature and of panels not beside a thread", () => {
@@ -655,14 +674,16 @@ describe("the Tasks surface's content", () => {
     root = createRoot(container);
     act(() =>
       root!.render(
-        <SidebarProvider>
-          <ProductRightPanelSurface
-            featureSurfaceId={featureSurfaceId}
-            environmentId={"local" as never}
-            threadId={"thread" as never}
-            projectId={"life-os" as never}
-          />
-        </SidebarProvider>,
+        <GTProvider locale="en" translations={{}}>
+          <SidebarProvider>
+            <ProductRightPanelSurface
+              featureSurfaceId={featureSurfaceId}
+              environmentId={"local" as never}
+              threadId={"thread" as never}
+              projectId={"life-os" as never}
+            />
+          </SidebarProvider>
+        </GTProvider>,
       ),
     );
   }

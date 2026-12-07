@@ -119,11 +119,11 @@ Paths below are relative to the core repo unless they start with `wande:`.
 
 ## 2. Model overview
 
-| wande                                | Cue                                                                  |
+| wande                                | Cue                                                                         |
 | ------------------------------------ | --------------------------------------------------------------------------- |
 | `tasks` row                          | `tasks` row with `audience = 'person'`, `kind = 'task'`                     |
 | `routines` row                       | `tasks` row with `audience = 'person'`, `kind = 'routine'` (phase 4)        |
-| `projects` row                       | a Cue project; no project means the Inbox project                   |
+| `projects` row                       | a Cue project; no project means the Inbox project                           |
 | `dayQueues` + `queueInstances`       | `task_schedule_entries` rows only                                           |
 | instance title/description copies    | none: joined from `tasks` at read time                                      |
 | task `order` (float)                 | task `rank` (existing global order)                                         |
@@ -666,7 +666,7 @@ queue add/move/copy/schedule, timing drag and resize, entry status.
 
 ### 8.5 Component mapping
 
-| wande                                                                                 | Cue                                                                 |
+| wande                                                                                 | Cue                                                                        |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | shadcn `Dialog`, `custom-dialog`                                                      | `ui/dialog`                                                                |
 | confirm dialogs (delete)                                                              | `ui/alert-dialog`                                                          |

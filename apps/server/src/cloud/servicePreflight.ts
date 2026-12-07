@@ -51,8 +51,8 @@ export function runServicePreflight(input: {
       // launcher and report success, so name the version and the path check.
       reason: [
         `The installed service launcher speaks protocol ${launcherProtocol}, but Cue ${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
-        `On the server machine, update the Cue desktop app to ${version} or newer (https://github.com/ImLukeF/cue/releases); its \`up\` command updates with it.`,
-        `Check that \`cue --version\` prints ${version} and that \`which -a up\` lists no older up first, then run \`cue service install\`.`,
+        `On the server machine, update the Cue desktop app to ${version} or newer (https://github.com/ImLukeF/cue/releases); its \`cue\` command updates with it.`,
+        `Check that \`cue --version\` prints ${version} and that \`which -a cue\` lists no older cue first, then run \`cue service install\`.`,
       ].join(" "),
     };
   }

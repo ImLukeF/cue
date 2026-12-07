@@ -30,7 +30,7 @@ it.each([1])("blocks legacy launcher protocol %i with exact recovery steps", (la
   expect(reason).toContain("update the Cue desktop app to 9.8.7 or newer");
   expect(reason).toContain("`cue service install`");
   expect(reason).toContain("cue --version");
-  expect(reason).toContain("which -a up");
+  expect(reason).toContain("which -a cue");
 });
 
 // regression: #34502 every installed launcher was protocol 3, so protocol 4 blocked every remote update

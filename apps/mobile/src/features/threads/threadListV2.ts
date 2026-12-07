@@ -23,6 +23,7 @@ import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
   filterVisibleThreadListThreads,
+  isHiddenFromMobileThreadList,
   partitionThreadList,
   projectFolderListItemsAreEqual,
   resolveThreadListSection,
@@ -336,16 +337,6 @@ export function threadListV2RowAccessibilityLabel(
 }
 
 export const resolveThreadListV2RowStatus = resolveThreadListRowStatus;
-
-function isHiddenFromMobileThreadList(
-  thread: Pick<EnvironmentThreadShell, "id" | "sidebarHidden">,
-): boolean {
-  return (
-    thread.sidebarHidden === true ||
-    thread.id.startsWith("bot-chat:") ||
-    thread.id.startsWith("bot-chat-")
-  );
-}
 
 export function getThreadListV2OrderedSection(input: {
   readonly threads: readonly EnvironmentThreadShell[];

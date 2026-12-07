@@ -533,8 +533,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message:
-          "Cue could not determine the Pi version. Update Pi, then refresh its status.",
+        message: "Cue could not determine the Pi version. Update Pi, then refresh its status.",
       },
     });
   }

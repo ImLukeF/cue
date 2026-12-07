@@ -228,9 +228,9 @@ describe("workspace readiness", () => {
     registry.set(shells(REMOTE), shellState("live"));
     registry.set(configs(REMOTE), {});
     expect(settled()).toBe(true);
-    expect(
-      filterSidebarThreadsBySettledEnvironment(threads, "cue", settledEnvironments()),
-    ).toBe(threads);
+    expect(filterSidebarThreadsBySettledEnvironment(threads, "cue", settledEnvironments())).toBe(
+      threads,
+    );
     registry.dispose();
   });
 

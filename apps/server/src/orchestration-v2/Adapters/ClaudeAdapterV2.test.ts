@@ -622,6 +622,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         gmail,
         ...T3_MCP_SERVERS,
       },
+      orchestrationInstructions: true,
       sdkSettings: { skillOverrides: { "grill-me": "off" } },
     });
 
@@ -8057,14 +8058,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       name: "an unflagged result with surrounding whitespace",
       isError: false,
       result: "  API Error: 400 Request rejected by a safeguard.\n",
-      expected: REJECTED_400,
-      detail: "Request rejected by a safeguard.",
+      expected: "API Error: 400 Request rejected by a safeguard.",
     },
     {
       name: "a secret crossing the truncation boundary",
       isError: true,
       result: `API Error: 400 ${"x".repeat(440)} {"token":"${"synthetic-secret".repeat(100)}"} ${"y".repeat(100)}`,
-      expected: REJECTED_400,
+      expected: `API Error: 400 ${"x".repeat(440)} {"token":"[REDACTED]"} `.padEnd(500, "y"),
       detail: '{"token":"[REDACTED]"}',
     },
     {
@@ -8085,7 +8085,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       isError: true,
       result: "API Error: 400 Request rejected.",
       errors: ["[ede_diagnostic] internal detail", "Tool execution failed: EACCES"],
-      expected: REJECTED_400,
+      expected: "API Error: 400 Request rejected.",
       detail: "Tool execution failed: EACCES",
     },
     {

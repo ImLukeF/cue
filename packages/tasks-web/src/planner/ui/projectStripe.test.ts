@@ -40,10 +40,7 @@ test("a project's stripe and tint take its badge color: the icon's color, else t
   );
   const derived = deriveProjectIdentity("Cue").color;
   NodeAssert.equal(plannerProjectColor(project("Cue")), derived);
-  NodeAssert.equal(
-    plannerProjectColor(project("Cue", { kind: "emoji", emoji: "🚀" })),
-    derived,
-  );
+  NodeAssert.equal(plannerProjectColor(project("Cue", { kind: "emoji", emoji: "🚀" })), derived);
   NodeAssert.match(
     projectStripeClassName(project("Site", { kind: "monogram", text: "ST", color: "rose" })),
     /\btext-rose-600\b/,

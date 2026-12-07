@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 // The jsdom test environment cannot load this repo's test setup (it imports
@@ -186,7 +187,11 @@ async function renderMarkup(props: { attach: boolean }): Promise<string> {
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => {
-    root.render(<ComposerUnderTest {...props} />);
+    root.render(
+      <GTProvider locale="en" translations={{}}>
+        <ComposerUnderTest {...props} />
+      </GTProvider>,
+    );
   });
   const html = container.innerHTML;
   await act(async () => root.unmount());

@@ -16,6 +16,7 @@ import {
   pickableProjectGroups,
   resolveScratchProjectScopeKey,
 } from "./projectGrouping.ts";
+import { isHiddenFromMobileThreadList } from "./threadList.ts";
 import { getThreadSortTimestamp, toSortableTimestamp } from "./threadSort.ts";
 
 /** The project choices of a mobile thread list's filter: one per project group. */
@@ -157,7 +158,7 @@ export function sortHomeProjectScopes(input: {
   };
 
   for (const thread of input.threads) {
-    if (thread.archivedAt !== null) continue;
+    if (thread.archivedAt !== null || isHiddenFromMobileThreadList(thread)) continue;
     recordActivity(
       scopeKeyByProjectRef.get(projectKey(thread.environmentId, thread.projectId)),
       getThreadSortTimestamp(thread, input.projectSortOrder),

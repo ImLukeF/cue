@@ -42,7 +42,7 @@ instructions, until you apply the update: see [Instruction updates](#instruction
 | In Review   | A reviewer worker is checking it.                                    |
 | Needs You   | The worker stopped for your decision. Its question is in the output. |
 | Blocked     | The worker can't continue. The chat that created the task is told.   |
-| Failed      | The worker's run crashed. Cue sets this status itself.       |
+| Failed      | The worker's run crashed. Cue sets this status itself.               |
 | To Verify   | The workers are done. Check the output and the work.                 |
 | Done        | Finished.                                                            |
 | Cancelled   | Dropped.                                                             |

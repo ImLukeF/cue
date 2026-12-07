@@ -127,9 +127,9 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
 /** The MCP client label `t3 feedback` signs in with, so its reports count as `cli`. */
 export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
 
-/** Listed `t3` command paths a report may name. */
+/** Listed `cue` command paths a report may name. */
 const T3_CLI_COMMANDS: ReadonlyArray<string> = [
-  "t3",
+  "cue",
   "cue help",
   "cue serve",
   "cue app",
@@ -163,22 +163,22 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cue thread start",
   "cue thread send",
   "cue thread show",
-  "t3 feedback",
-  "t3 feedback list",
-  "t3 workflow",
-  "t3 workflow start",
-  "t3 workflow list",
-  "t3 workflow show",
-  "t3 workflow resume",
-  "t3 workflow cancel",
-  "t3 workflow signal",
-  "t3 workflow withdraw",
-  "t3 workflow questions",
-  "t3 workflow hooks",
-  "t3 workflow store",
-  "t3 workflow store list",
-  "t3 workflow store set",
-  "t3 workflow store delete",
+  "cue feedback",
+  "cue feedback list",
+  "cue workflow",
+  "cue workflow start",
+  "cue workflow list",
+  "cue workflow show",
+  "cue workflow resume",
+  "cue workflow cancel",
+  "cue workflow signal",
+  "cue workflow withdraw",
+  "cue workflow questions",
+  "cue workflow hooks",
+  "cue workflow store",
+  "cue workflow store list",
+  "cue workflow store set",
+  "cue workflow store delete",
   "cue remote",
   "cue status",
   "cue service",
@@ -188,7 +188,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cue service status",
   "cue service protect",
   "cue update",
-  "t3 install",
+  "cue install",
   "cue uninstall",
   "cue theme",
   "cue theme set",
@@ -213,6 +213,9 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cue connect request cancel",
   "cue connect status",
   "cue connect unlink",
+  "cue cutover-v1",
+  "cue tasks",
+  "cue tasks import-wande",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
@@ -234,7 +237,7 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
 };
 
 /**
- * The stored subject: a T3 tool, a `t3` command, or `general` for anything else. An agent names
+ * The stored subject: a T3 tool, a `cue` command, or `general` for anything else. An agent names
  * what it had trouble with, such as a bundled CLI; refusing that loses the report, and storing it
  * would send its free text.
  */

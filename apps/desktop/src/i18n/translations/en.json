@@ -36,7 +36,7 @@
   "b3b32bfa7854fcce": "WSL isn't available",
   "6c3c34f7555101f9": "Cue couldn't start in WSL ({reason}), so it's running on Windows for this launch. It tries WSL again the next time the app starts.",
   "1ac9ad9a0d7df214": "Cue couldn't start in WSL ({reason}), so it's running on Windows for now. Fix WSL, then turn it back on in Settings > Sharing & access.",
-  "c474370a09783414": "Another Cue server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `cue update`. If the older launcher cannot update, run `cue service uninstall` and optionally reinstall with `cue service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Cue home to each command. Then reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.",
+  "427c56f43d4d6f0c": "Another Cue server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `cue update`. If the older launcher cannot update, run `cue service uninstall` and optionally reinstall with `cue service install` from a current CLI. Get the current CLI from https://github.com/ImLukeF/cue/releases if `cue` is missing or outdated, and pass `--base-dir` with the service's Cue home to each command. Then reopen Cue. You can also set a separate T3CODE_HOME and pair with the running server.",
   "24dddab337fe9d90": [
     "The Cue background service is using this Cue home (PID ",
     ["pid"],

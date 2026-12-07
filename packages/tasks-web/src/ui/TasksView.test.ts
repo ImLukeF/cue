@@ -82,6 +82,7 @@ test("the rendered table preserves global order and exposes accessible isolated 
       },
     ],
     resolve: {
+      tsconfigPaths: true,
       dedupe: ["react", "react-dom"],
       alias: {
         "@t3tools/contracts": NodeURL.fileURLToPath(

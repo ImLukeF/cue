@@ -231,7 +231,8 @@ html[data-theme-id="cue"] {
   & .chat-markdown :not(pre) > code {
     font-size: 0.9em;
   }
-  & [data-sidebar-thread-title] {
+  /* A wrapping title keeps the 20px lines its card's height is summed from. */
+  & [data-sidebar-thread-title]:not(.line-clamp-2) {
     line-height: calc(1.25rem + 1px);
   }
   & [data-side-panel] .text-xs {

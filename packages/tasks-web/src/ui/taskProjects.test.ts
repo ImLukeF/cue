@@ -103,9 +103,12 @@ describe("taskProjectsOf", () => {
     expect(pickerProjectFor(options, server)?.id).toBe("cue");
     expect(server.favicon.workspaceRoot).toBe("/p/cue");
     // A picker whose list lost the group's own entry still offers the group once.
-    expect(
-      pickerProjects(projects.filter(({ id }) => id !== "cue")).map(({ id }) => id),
-    ).toEqual(["server", "remote-cue", "CSSynthesizer", "english"]);
+    expect(pickerProjects(projects.filter(({ id }) => id !== "cue")).map(({ id }) => id)).toEqual([
+      "server",
+      "remote-cue",
+      "CSSynthesizer",
+      "english",
+    ]);
   });
 
   it("treats the members of one group as one project for bulk changes", () => {

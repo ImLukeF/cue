@@ -660,8 +660,6 @@ export function PreviewView({
       status = description === undefined ? { type, title } : { type, title, description };
       renderCaptureToast();
     };
-    const failureDescription = (error: unknown) =>
-      thrownErrorMessage(error, m) ?? gt`An error occurred.`;
 
     function attachToChat() {
       if (attaching) return;
@@ -675,7 +673,7 @@ export function PreviewView({
         },
         (error) => {
           attaching = false;
-          setCaptureStatus("error", gt`Unable to add to chat`, failureDescription(error));
+          setCaptureStatus("error", gt`Unable to add to chat`, plainErrorSentence(error));
         },
       );
     }
@@ -704,7 +702,7 @@ export function PreviewView({
             renderCaptureToast();
           }, 2_000);
         },
-        (error) => reportCopyFailure(failureDescription(error)),
+        (error) => reportCopyFailure(plainErrorSentence(error)),
       );
     }
 

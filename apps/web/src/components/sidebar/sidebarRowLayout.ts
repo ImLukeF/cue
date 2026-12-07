@@ -1,6 +1,36 @@
-import type { SidebarRowToken } from "@t3tools/client-runtime/thread-row-layout";
+import * as SharedRowLayout from "@t3tools/client-runtime/thread-row-layout";
+import type {
+  SidebarRowLayout,
+  SidebarRowToken,
+  StoredSidebarRowLayout,
+} from "@t3tools/client-runtime/thread-row-layout";
+
+import { productSurface } from "../../product/productFlags";
 
 export * from "@t3tools/client-runtime/thread-row-layout";
+
+/** Cue's detailed card: two lines, with the thread's badges beside its title. */
+const CUE_DEFAULT_STORED_LAYOUT = {
+  top: ["projectIcon", "projectName", "environment:wide", "spacer", "time"],
+  middle: ["title", "terminals", "subagents", "pullRequest", "issues", "agents"],
+  bottom: [],
+  hidden: ["branch:wide"],
+} satisfies Parameters<typeof SharedRowLayout.resolveSidebarRowLayout>[1];
+
+/** Follows Cue's sidebar, not `sidebarThreadRow`: Cue ships upstream's card with that surface off. */
+export const isCueSidebarCard = () => productSurface("sidebarProjects") === "cue";
+
+const productDefaults = () => (isCueSidebarCard() ? CUE_DEFAULT_STORED_LAYOUT : undefined);
+
+// These shadow the shared exports, so the sidebar and Settings agree on this product's default.
+export const resolveSidebarRowLayout = (stored: StoredSidebarRowLayout) =>
+  SharedRowLayout.resolveSidebarRowLayout(stored, productDefaults());
+
+export const isDefaultSidebarRowLayout = (layout: SidebarRowLayout) =>
+  SharedRowLayout.isDefaultSidebarRowLayout(layout, productDefaults());
+
+export const storedSidebarRowLayout = (layout: SidebarRowLayout) =>
+  SharedRowLayout.storedSidebarRowLayout(layout, productDefaults());
 
 const SHARED_TEXT_CLASS_NAME = "min-w-0 max-w-max basis-0 grow-[100]";
 

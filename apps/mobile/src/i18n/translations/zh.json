@@ -7228,16 +7228,20 @@
   "bc5b3e98befaf0e5": ["环境 ", ["environmentId"], " 已离线。"],
   "a73d2c3ed489108b": ["环境 ", ["environmentId"], " 已被阻止。"],
   "c1600e511e771dce": ["环境 ", ["environmentId"], " 未连接。"],
-  "90164b8a5bf68c9f": [
-    "无法确认服务器已在 t3@",
+  "52339c679e919d92": [
+    "Could not confirm that the server resumed on Cue ",
     ["version"],
-    " 上恢复。请重新连接以查看更新结果。"
+    ". Reconnect to check the update outcome."
   ],
-  "0c081aa150cccda2": ["t3@", ["version"], " 更新在服务器接受重启前结束。"],
+  "f0e765df45f12561": [
+    "The Cue ",
+    ["version"],
+    " update ended before the server accepted the restart."
+  ],
   "a21dc78925a16ea3": "桌面应用已恢复，但未安装准备好的更新。",
-  "a39fc2719a7760d6": ["t3@", ["version"], " 更新已提交。"],
-  "94a4108f41bb9fa7": ["t3@", ["version"], " 更新已回滚。"],
-  "b0e78051d0f50f7d": ["t3@", ["version"], " 更新失败。"],
+  "20f5226e2fe7858e": ["The Cue ", ["version"], " update committed."],
+  "309ba1a2b54e718a": ["The Cue ", ["version"], " update rolled-back."],
+  "22237b5f88a422c4": ["The Cue ", ["version"], " update failed."],
   "271334d88b8554f9": "服务器更新失败。",
   "65a0c52354e19a48": [
     "此 ",
@@ -10219,6 +10223,11 @@
   "f85063dff043ecce": ["地址 ", ["url"], "。显示浏览器控件"],
   "c2e9b932ea44799a": "退出画中画",
   "ae2afe28c1d8d481": "画中画",
+  "09c9218991fedc4b": ["Update Cue on ", ["environment"]],
+  "4db514af7469aa2b": [
+    ["environment"],
+    " runs a version of Cue that can't open its localhost pages on this device. Update it there, then try again."
+  ],
   "ca6caf15eddf0fb3": "上传被拒绝。",
   "1e1462aa94650d01": "无法保存下载内容",
   "e0dba26c06830eb7": "选择文件",
@@ -10364,6 +10373,44 @@
   "607d719bf7cd6933": ["启用 ", ["environment"]],
   "a35685d9ad9de747": "正在加载关联的云环境。",
   "91ca3ba7b2f9d6b6": "没有其他关联的云环境。",
+  "c77fa7d2781e5942": [
+    ["device"],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove it in Settings → Access in Cue on that computer."
+  ],
+  "7ee85c2476567277": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
+      }
+    ],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove them in Settings → Access in Cue on that computer."
+  ],
+  "7f6e6bff4bf1d3f8": [
+    ["device"],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove it in Settings → Access in Cue on each computer."
+  ],
+  "f23ee2a705d5d9f4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
+      }
+    ],
+    " connected through ",
+    ["product"],
+    ". If this was not you, remove them in Settings → Access in Cue on each computer."
+  ],
   "30da3cd3e5597bc9": "可以尝试",
   "561f8e3097bf9636": ["折叠 ", ["environment"], " 的详情"],
   "e3bd74271920fc48": ["展开 ", ["environment"], " 的详情"],
@@ -10374,10 +10421,10 @@
   "ce40c21be0818962": "复制追踪 ID",
   "c084c4ddc415080e": ["复制追踪 ID ", ["traceId"]],
   "5cfe84c84ebab779": ["连接到 ", ["environment"]],
-  "063bcb497a48e505": [
-    "在 ",
+  "9dd0c5cd62bcf532": [
+    "Create a pairing code on ",
     ["environment"],
-    " 的设置 → 共享与访问中或使用 `t3 auth pairing create` 创建配对码，然后在此输入。"
+    ", in its Settings → Sharing & access or with `cue auth pairing create`, and enter it here."
   ],
   "7faad0b047fe4aa9": "扫描二维码",
   "b39cfcc77695cca9": "或手动输入",
@@ -10579,6 +10626,10 @@
     }
   ],
   "da26d922c7e1895b": ["强制停止 ", ["name"]],
+  "c303b795dd3f7de9": [
+    ["free"],
+    " left where Cue keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+  ],
   "c4664e872a13bbbb": "按环境筛选会话",
   "52df2c66071357de": "按项目筛选会话",
   "e0b74d6b4e32d3af": "重置会话筛选",
@@ -10634,6 +10685,7 @@
   "6fe4f3dc8564a2e4": "正在加载更多 issue",
   "916ef61df1b2381a": "重试加载更多 issue",
   "ceb3277ddbff1866": "加载更多 issue",
+  "340f97b2283c3fbf": "Update the environment's Cue server to browse issues.",
   "c0a2d58ea50122a3": "跟踪器拒绝了操作。",
   "f101ed3586e8039c": "关闭命令面板",
   "fc080539514cc277": "搜索命令、项目和会话",
@@ -11201,7 +11253,7 @@
   "06159fe223ae0433": "跳过代码块",
   "95be9183d2878d55": "停止试听",
   "92d17671e6a4dff8": "播放试听",
-  "184c28e16922152d": "这里是 T3 Code。你的代理回复已可以朗读。",
+  "de1282767130b6b4": "This is Cue. Your agent’s response is ready to read aloud.",
   "8ed56457c94b3078": "在所选环境上运行，朗读回复时文本不会离开该环境。",
   "635dac88b4f0e978": ["取消 ", ["name"], " 下载"],
   "f3df412f1662e110": ["已下载 ", ["percent"], "%"],
@@ -12376,7 +12428,7 @@
   ],
   "1f8486f9b5a75976": "无法保存用量访问设置",
   "411d9136c9e0dae3": "显示智能体用量吗？",
-  "b8621dc367f22530": "T3 Code 会在整个系统范围内读取每个智能体的这些内容。请选择允许哪些智能体。",
+  "abd5f68be5fb80e9": "Cue reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "你可以在网页版或桌面版的“设置”→“提供方”中为每个代理更改此项。",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "允许",

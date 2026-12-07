@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { GTProvider } from "gt-react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -72,14 +73,16 @@ afterEach(() => {
 function render(openBrowserOnStart: boolean) {
   act(() => {
     root.render(
-      <ProviderAuthenticationSection
-        environmentId={EnvironmentId.make("env")}
-        environmentLabel="This computer"
-        instanceId={ProviderInstanceId.make("cursor")}
-        provider={provider}
-        readOnly={false}
-        openBrowserOnStart={openBrowserOnStart}
-      />,
+      <GTProvider locale="en" translations={{}}>
+        <ProviderAuthenticationSection
+          environmentId={EnvironmentId.make("env")}
+          environmentLabel="This computer"
+          instanceId={ProviderInstanceId.make("cursor")}
+          provider={provider}
+          readOnly={false}
+          openBrowserOnStart={openBrowserOnStart}
+        />
+      </GTProvider>,
     );
   });
 }

@@ -645,32 +645,29 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     yield* resetUsage;
     if (!settings.enabled) return;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    const previousModes = yield* SubscriptionRef.modify(metadata, (state) => {
-      const { usageLimits: _clearedUsageLimits, ...draftWithoutUsage } = state.draft;
-      return [
-        state.draft.supportedRuntimeModes,
-        {
-          authRevision: state.authRevision + 1,
-          draft: {
-            ...draftWithoutUsage,
-            auth: {
-              status: "unauthenticated",
-              ...(usesCredentials ? options.auth : {}),
-            },
-            status: "warning",
-            message: signInMessage,
-            checkedAt: updatedAt,
-            models: [],
-            slashCommands: [],
-            skills: [],
-            workspaceSnapshots: [],
-            supportedRuntimeModes: RUNTIME_MODES_WITHOUT_AUTO,
-            supportsTextGeneration: false,
-            usageLimits: undefined,
+    const previousModes = yield* SubscriptionRef.modify(metadata, (state) => [
+      state.draft.supportedRuntimeModes,
+      {
+        authRevision: state.authRevision + 1,
+        draft: {
+          ...state.draft,
+          auth: {
+            status: "unauthenticated",
+            ...(usesCredentials ? options.auth : {}),
           },
-        } satisfies AntigravityProviderState,
-      ];
-    });
+          status: "warning",
+          message: signInMessage,
+          checkedAt: updatedAt,
+          models: [],
+          slashCommands: [],
+          skills: [],
+          workspaceSnapshots: [],
+          supportedRuntimeModes: RUNTIME_MODES_WITHOUT_AUTO,
+          supportsTextGeneration: false,
+          usageLimits: undefined,
+        },
+      } satisfies AntigravityProviderState,
+    ]);
     yield* rememberRuntimeModes(previousModes, RUNTIME_MODES_WITHOUT_AUTO);
     // Enrichment keeps published limits, so only a health check removes the old account's.
     yield* Deferred.await(republish).pipe(

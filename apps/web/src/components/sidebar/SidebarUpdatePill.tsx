@@ -521,11 +521,11 @@ function SidebarUpdateControl() {
           }
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
-            "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            "inline-flex size-8 items-center justify-center rounded-(--control-radius) outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
             isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
             showUpdateIconState
               ? cn(
-                  "bg-sidebar-control-surface text-sidebar-foreground",
+                  "text-sidebar-foreground",
                   !isInteractionDisabled && "hover:bg-sidebar-row-hover",
                 )
               : cn(
@@ -564,7 +564,7 @@ function SidebarUpdateControl() {
       );
 
       control = (
-        <SidebarMenuItem className="ml-auto shrink-0">
+        <SidebarMenuItem className="shrink-0">
           <Popover
             handle={releaseNotesPopoverHandle}
             open={releaseNotesOpen && showReleaseNotesPopover}

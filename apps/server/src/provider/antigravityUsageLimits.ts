@@ -63,10 +63,21 @@ const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(Usage
 
 const WINDOWS: Record<
   string,
-  { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
+  { kind: ServerProviderUsageWindow["kind"]; label: string; mins?: number }
 > = {
   "5h": { kind: "session", label: "5-hour", mins: 5 * 60 },
   weekly: { kind: "weekly", label: "Weekly", mins: 7 * 24 * 60 },
+  monthly: { kind: "monthly", label: "Monthly" },
+};
+
+/** Cue: the CLI's long group names, shortened to fit the usage rows. */
+const GROUP_LABELS: Record<string, string> = {
+  "gemini models": "Gemini",
+  "claude and gpt models": "Claude & GPT",
+};
+const groupLabel = (name: string | undefined) => {
+  const trimmed = name?.trim() || "Antigravity";
+  return GROUP_LABELS[trimmed.toLowerCase()] ?? trimmed;
 };
 
 /** Maps `agy usage --json` output; groups such as Gemini and Claude/GPT are metered apart. */
@@ -97,10 +108,10 @@ function antigravityUsageOutputToLimits(
       windows.push({
         id: bucket.id,
         kind: window?.kind ?? "other",
-        label: `${group.name?.trim() || "Antigravity"} · ${window?.label ?? (bucket.name?.trim() || "Quota")}`,
+        label: `${groupLabel(group.name)} · ${window?.label ?? (bucket.name?.trim() || "Quota")}`,
         usedPercent: clampPercent((1 - fraction) * 100),
         ...(resetsAt ? { resetsAt } : {}),
-        ...(window ? { windowDurationMins: window.mins } : {}),
+        ...(window?.mins ? { windowDurationMins: window.mins } : {}),
       });
     }
   }

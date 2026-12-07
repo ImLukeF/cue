@@ -2235,6 +2235,8 @@ it.live(
             "bot_forget",
             "bot_history_search",
             "bot_assign",
+            "bot_interject",
+            "thread_deploy",
           ]),
         );
 

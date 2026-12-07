@@ -145,12 +145,7 @@ it.effect("keeps local test and demo builds off the Alpha bundle id, schemes and
     for (const [version, appId, productName, menuBarStrings] of [
       ["0.0.46-localtest.1", V1.localTestAppId, V1.localTestProductName, undefined],
       // Only the localized name changes: Electron finds its helpers by the raw CFBundleName.
-      [
-        "0.0.46-demo.1",
-        "app.cue.desktop.demo",
-        "Cue Demo",
-        '"CFBundleName" = "Cue";\n',
-      ],
+      ["0.0.46-demo.1", "app.cue.desktop.demo", "Cue Demo", '"CFBundleName" = "Cue";\n'],
     ] as const) {
       const config = yield* createBuildConfig(
         "mac",

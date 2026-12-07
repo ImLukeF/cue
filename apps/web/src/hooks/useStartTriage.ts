@@ -53,7 +53,7 @@ export function useStartTriage() {
         type: "error",
         title: m(msg("Could not start triage")),
         description: m(
-          msg`${{ description }} Run ${{ command: TRIAGE_CLI_COMMAND }} in a terminal on that machine instead. If the terminal says up is not found, first choose Install next to up command in Settings, About.`,
+          msg`${{ description }} Run ${{ command: TRIAGE_CLI_COMMAND }} in a terminal on that machine instead. If the terminal says cue is not found, first choose Install next to cue command in Settings, About.`,
         ),
         timeout: 0,
         actionProps: {

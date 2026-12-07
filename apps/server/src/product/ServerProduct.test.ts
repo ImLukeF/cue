@@ -190,9 +190,9 @@ describe("server product composition", () => {
 
   it("keeps upstream's flags unless the product sets its own", () => {
     expect(composeExperimentalServerFeatures([]).flags).toEqual(UPSTREAM_PRODUCT_FLAGS);
-    expect(
-      composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS }).flags,
-    ).toEqual(CUE_PRODUCT_FLAGS);
+    expect(composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS }).flags).toEqual(
+      CUE_PRODUCT_FLAGS,
+    );
   });
 
   it.effect("builds a flagged layer only when the product shows that feature", () =>
@@ -233,9 +233,9 @@ describe("server product composition", () => {
         );
 
       expect(yield* read()).toBe("triage");
-      expect(
-        yield* read(composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS })),
-      ).toBe("hidden");
+      expect(yield* read(composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS }))).toBe(
+        "hidden",
+      );
     }),
   );
 });

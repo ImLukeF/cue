@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The jsdom test environment cannot load this repo's test setup (it imports
@@ -72,6 +73,7 @@ vi.mock("../components/ui/tooltip", () => ({
     <span data-testid="tooltip">{children}</span>
   ),
   useTooltipScrollTracker: () => null,
+  useTooltipHoldPositionOnExit: () => false,
 }));
 vi.mock("../components/ProjectFavicon", () => ({
   ProjectFavicon: ({ project }: { project: { title: string } }) => (
@@ -170,7 +172,13 @@ let container: HTMLDivElement;
 let root: Root;
 
 function render(element: ReactElement) {
-  return act(async () => root.render(element));
+  return act(async () =>
+    root.render(
+      <GTProvider locale="en" translations={{}}>
+        {element}
+      </GTProvider>,
+    ),
+  );
 }
 
 function click(element: Element) {

@@ -773,7 +773,11 @@ describe("DesktopShellEnvironment", () => {
 
           yield* runShellEnvironment({ env, platform, handler: () => testCase.probe });
 
-          assert.equal(env.PATH, testCase.expected(home));
+          const expected = testCase.expected(home).split(":");
+          const installerDirs = [".local/bin", ".opencode/bin", ".grok/bin"]
+            .map((dir) => `${home}/${dir}`)
+            .filter((dir) => !expected.includes(dir));
+          assert.equal(env.PATH, [...expected, ...installerDirs].join(":"));
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

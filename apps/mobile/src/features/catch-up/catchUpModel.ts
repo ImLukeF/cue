@@ -2,6 +2,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { isHiddenFromMobileThreadList } from "@t3tools/client-runtime/state/thread-list";
 import {
   resolveThreadActivityTimestamp,
   toSortableTimestamp,
@@ -56,9 +57,7 @@ export function classifyCatchUpReason(
   if (
     thread.deletedAt !== null ||
     thread.archivedAt !== null ||
-    thread.sidebarHidden === true ||
-    thread.id.startsWith("bot-chat:") ||
-    thread.id.startsWith("bot-chat-")
+    isHiddenFromMobileThreadList(thread)
   ) {
     return null;
   }

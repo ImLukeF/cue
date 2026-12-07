@@ -22,9 +22,7 @@ type WindowVibrancyOptions = Required<
 const TRANSPARENT_WINDOW_BACKGROUND = "#00000000";
 
 /** The main window's creation options for vibrancy, or `null` where it stays opaque. */
-export function cueWindowVibrancyOptions(
-  platform: NodeJS.Platform,
-): WindowVibrancyOptions | null {
+export function cueWindowVibrancyOptions(platform: NodeJS.Platform): WindowVibrancyOptions | null {
   if (platform !== "darwin") return null;
   return {
     backgroundColor: TRANSPARENT_WINDOW_BACKGROUND,
@@ -38,9 +36,6 @@ export function cueWindowVibrancyOptions(
  * The background color the main window keeps on appearance changes. Setting an
  * opaque color on a vibrant window would also make its page opaque.
  */
-export function cueWindowBackgroundColor(
-  platform: NodeJS.Platform,
-  opaqueColor: string,
-): string {
+export function cueWindowBackgroundColor(platform: NodeJS.Platform, opaqueColor: string): string {
   return cueWindowVibrancyOptions(platform)?.backgroundColor ?? opaqueColor;
 }

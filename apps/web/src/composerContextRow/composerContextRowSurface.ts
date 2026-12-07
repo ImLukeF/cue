@@ -38,8 +38,7 @@ export function showsDraftHeroNoProjectItem(): boolean {
 export function composerShortcutScope(form: Element | null | undefined): Element | null {
   if (!form) return null;
   return (
-    (showsCueComposerContextRow()
-      ? form.closest('[data-chat-composer-stack="true"]')
-      : null) ?? form.closest('[data-slot="composer-shell"]')
+    (showsCueComposerContextRow() ? form.closest('[data-chat-composer-stack="true"]') : null) ??
+    form.closest('[data-slot="composer-shell"]')
   );
 }

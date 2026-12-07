@@ -3509,20 +3509,20 @@
   "bc5b3e98befaf0e5": ["L’environnement ", ["environmentId"], " est hors ligne."],
   "a73d2c3ed489108b": ["L’environnement ", ["environmentId"], " est bloqué."],
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
-  "90164b8a5bf68c9f": [
-    "Impossible de confirmer que le serveur a redémarré sur t3@",
+  "52339c679e919d92": [
+    "Could not confirm that the server resumed on Cue ",
     ["version"],
-    ". Reconnectez-vous pour vérifier le résultat de la mise à jour."
+    ". Reconnect to check the update outcome."
   ],
-  "0c081aa150cccda2": [
-    "La mise à jour t3@",
+  "f0e765df45f12561": [
+    "The Cue ",
     ["version"],
-    " s’est arrêtée avant que le serveur n’accepte le redémarrage."
+    " update ended before the server accepted the restart."
   ],
   "a21dc78925a16ea3": "L’app de bureau a repris sans installer la mise à jour préparée.",
-  "a39fc2719a7760d6": ["La mise à jour t3@", ["version"], " a été validée."],
-  "94a4108f41bb9fa7": ["La mise à jour t3@", ["version"], " a été annulée."],
-  "b0e78051d0f50f7d": ["La mise à jour t3@", ["version"], " a échoué."],
+  "20f5226e2fe7858e": ["The Cue ", ["version"], " update committed."],
+  "309ba1a2b54e718a": ["The Cue ", ["version"], " update rolled-back."],
+  "22237b5f88a422c4": ["The Cue ", ["version"], " update failed."],
   "271334d88b8554f9": "Échec de la mise à jour du serveur.",
   "65a0c52354e19a48": [
     "Cette version ",
@@ -7849,15 +7849,15 @@
     ["reason"],
     ". Close and reopen this menu to try again."
   ],
-  "707019ccc7785f68": "Chargement des refs...",
-  "8dfc8635a4ea9bc3": "Chargement d’autres refs...",
-  "669c523c18fcea29": [
+  "80f07b79587c75c0": "Loading branches...",
+  "d5bbc3df17b18fa0": "Loading more branches...",
+  "0a369f8c83a65ace": [
     [
       "total",
       "plural",
       {
-        "one": [["shown"], " ref affichée sur ", ["total"]],
-        "other": [["shown"], " refs affichées sur ", ["total"]]
+        "one": ["Showing ", ["shown"], " of ", ["total"], " branch"],
+        "other": ["Showing ", ["shown"], " of ", ["total"], " branches"]
       }
     ]
   ],
@@ -9857,6 +9857,18 @@
   "cbbd08753f9cc234": ["Fermer le terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Fermer le terminal",
   "9b1326a11cfe3308": "Pas encore de session de terminal pour ce fil.",
+  "707019ccc7785f68": "Chargement des refs...",
+  "8dfc8635a4ea9bc3": "Chargement d’autres refs...",
+  "669c523c18fcea29": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["shown"], " ref affichée sur ", ["total"]],
+        "other": [["shown"], " refs affichées sur ", ["total"]]
+      }
+    ]
+  ],
   "f49a87f1d9610d58": "S’exécute au démarrage d’un fil dans un worktree et à la restauration de son dossier",
   "98afc858aabb8604": "S’exécute à la suppression du worktree d’un fil",
   "7e8476e7306acabe": "Autoriser ce projet à exécuter ses commandes de worktree ?",
@@ -10376,11 +10388,11 @@
   "5ddd22b70b76ed3e": "Ouvrir dans le panneau latéral",
   "8d739f39efade9eb": ["Copie impossible. Saisissez plutôt ", ["command"], "."],
   "5d3ec9d6b326fe06": "Impossible de lancer le tri",
-  "ab4e95d0a76f3b65": [
+  "a6762771c1772d76": [
     ["description"],
     " Run ",
     ["command"],
-    " in a terminal on that machine instead. If the terminal says up is not found, first choose Install next to up command in Settings, About."
+    " in a terminal on that machine instead. If the terminal says cue is not found, first choose Install next to cue command in Settings, About."
   ],
   "591ca3d5c57b04b5": "Cue could not open a new thread.",
   "6e01e12de3f3f856": "Cette machine ne peut pas démarrer de fils sans projet.",
@@ -12856,8 +12868,7 @@
       }
     ]
   ],
-  "6c7a46304d5a10a9": ["Limite d’utilisation atteinte. Réessayez après ", ["resetTime"], "."],
-  "1879b8ed43369156": "Limite d’utilisation atteinte.",
+  "bc1b84195bfcc542": [["label"], ". Resets at ", ["resetTime"]],
   "e897ef322c1c8052": "Switch provider or model",
   "f6d3932712b66fe8": [["label"], ", échec de l’appel d’outil"],
   "e294915783acc627": "Échec de l’appel d’outil",
@@ -12988,7 +12999,7 @@
   "a772b49a38a3db40": "Qu’est-ce qui n’a pas marché ?",
   "0782b024e14256fd": "The agent reads Cue's logs and source here, and asks before it applies a fix or posts anything.",
   "b29e1856c4aab31f": "Cette machine",
-  "4824a38573416fab": "Copy command, for a terminal. If up is not found, install it in Settings, About.",
+  "92e505b3c619365b": "Copy command, for a terminal. If cue is not found, install it in Settings, About.",
   "e7588632064e0364": "Copié",
   "b5d49146d29126c6": [
     "ou exécutez",
@@ -18348,7 +18359,7 @@
   "90f46dbf8782cfde": "Se connecter",
   "2c2103f711ffceb5": "Essayer la connexion dans votre navigateur",
   "f2400365e53495c3": "Autres moyens de connexion",
-  "90ad13e5c4703e22": "Utilisez T3 desktop pour un retour automatique",
+  "618378e5b0572434": "Use Cue desktop for automatic return",
   "ee07cdc25d1562d0": "Mettre à jour Codex",
   "c4e68ca143d1cb28": "Changer de compte",
   "d356add77d113720": "Déconnecter",
@@ -20712,7 +20723,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Octets logiques par opération",
-  "1f9cf5bf4b81c465": "Les compteurs natifs indiquent quel processus lit ou écrit. Ces compteurs applicatifs identifient des opérations T3 connues, pour relier les pics des processus à des chemins de persistance et de journalisation précis.",
+  "7f6cd182fed6d8a9": "Native counters identify which process is reading or writing. These application-level counters identify known Cue operations so process spikes can be correlated with specific persistence and logging paths.",
   "b2ee012aa931ff68": "Approval for new devices is off, so a revoked device signed in to your Cue Connect account can connect again on its own.",
   "080160002915c666": "Exiger l’approbation des nouveaux appareils",
   "73dd0f86f5363431": "L’appareil doit être approuvé ici avant de pouvoir se reconnecter.",
@@ -23337,8 +23348,8 @@
   "d503b7b5c884e329": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "4a586e2689f2d497": "à propos rechercher des mises à jour télécharger installer mettre à niveau version",
   "44d8a71d6a8af6ff": "canal de publication stable latest nightly préversion",
-  "7a16d5568a37665f": "up command",
-  "4d336e7ab54e383f": "up t3 cli terminal shell path install command line",
+  "a902eeadd8cf8c14": "cue command",
+  "a59e704fb105bc4e": "cue cli terminal shell path install command line",
   "91b2507cf21becbe": "App mobile",
   "9fd00997254ee3c0": "téléphone tablette iPhone iPad iOS Android App Store Google Play QR",
   "825e1b63c795798b": "About Cue guide",

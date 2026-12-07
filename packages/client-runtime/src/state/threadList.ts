@@ -93,6 +93,17 @@ export function createMemoizedSettledThreadSorter<
   };
 }
 
+/** Bot chats and task-agent workers, which mobile thread lists leave out. */
+export function isHiddenFromMobileThreadList(
+  thread: Pick<EnvironmentThreadShell, "id" | "sidebarHidden">,
+): boolean {
+  return (
+    thread.sidebarHidden === true ||
+    thread.id.startsWith("bot-chat:") ||
+    thread.id.startsWith("bot-chat-")
+  );
+}
+
 /**
  * Visible threads for a thread list: unarchived, not shown under a listed parent
  * (subagents, side chats, or delegated tasks in `delegatedUnderParent`), within

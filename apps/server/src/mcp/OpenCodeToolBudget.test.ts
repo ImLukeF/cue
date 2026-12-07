@@ -160,9 +160,7 @@ describe("OpenCode session tools", () => {
     Effect.gen(function* () {
       const exposure = exposureFor();
       // Listing everything would go over the limit.
-      expect(cueT3Tools.length + OPENCODE_OWN_TOOLS_ALLOWANCE).toBeGreaterThan(
-        API_TOOL_LIMIT,
-      );
+      expect(cueT3Tools.length + OPENCODE_OWN_TOOLS_ALLOWANCE).toBeGreaterThan(API_TOOL_LIMIT);
 
       const computerUse = yield* exposure.search(SESSION, "computer");
       expect(computerUse.map((tool) => tool.name).sort()).toEqual(
@@ -204,9 +202,7 @@ describe("OpenCode session tools", () => {
   it.effect("stay within the limit after a long session searched for every tool", () =>
     Effect.gen(function* () {
       const exposure = exposureFor();
-      const searchable = cueT3Tools.filter(
-        (tool) => tool.name !== McpToolExposure.TOOL_SEARCH,
-      );
+      const searchable = cueT3Tools.filter((tool) => tool.name !== McpToolExposure.TOOL_SEARCH);
       for (const tool of searchable) yield* exposure.search(SESSION, tool.name);
 
       for (const mode of ["core", "deferred"] as const) {

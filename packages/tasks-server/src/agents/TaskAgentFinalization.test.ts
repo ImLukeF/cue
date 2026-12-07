@@ -36,9 +36,7 @@ afterEach(() => {
 });
 
 test("finalization ownership and task truth commit atomically and idempotently", async () => {
-  const directory = NodeFS.mkdtempSync(
-    NodePath.join(NodeOS.tmpdir(), "cue-agent-finalization-"),
-  );
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cue-agent-finalization-"));
   directories.push(directory);
   const path = NodePath.join(directory, "tasks.sqlite");
   const sql = NodeSqliteClient.layer({ filename: path });

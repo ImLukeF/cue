@@ -91,14 +91,12 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
     if (actionsDisabled || declineOption === null) return;
     if (hasRedirect && props.onDeclineWithFeedback) {
       setSubmittingRedirect(true);
-      try {
-        const sent = await props.onDeclineWithFeedback(props.approval.requestId, trimmedRedirect);
-        if (sent !== false) {
-          redirectTextRef.current = "";
-          setRedirectText("");
-        }
-      } finally {
-        setSubmittingRedirect(false);
+      const sent = await props
+        .onDeclineWithFeedback(props.approval.requestId, trimmedRedirect)
+        .finally(() => setSubmittingRedirect(false));
+      if (sent !== false) {
+        redirectTextRef.current = "";
+        setRedirectText("");
       }
       return;
     }

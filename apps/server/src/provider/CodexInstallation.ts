@@ -4,6 +4,7 @@ import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
+import { VERSION_PROBE_TIMEOUT_MS } from "@t3tools/provider-core/server/snapshotProbe";
 import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -519,7 +520,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
           yield* runCommand(executablePath, ["app-server", "--help"]);
           return parsed;
         }).pipe(
-          Effect.timeout("5 seconds"),
+          Effect.timeout(VERSION_PROBE_TIMEOUT_MS),
           Effect.orElseSucceed(() => null),
         ),
       });

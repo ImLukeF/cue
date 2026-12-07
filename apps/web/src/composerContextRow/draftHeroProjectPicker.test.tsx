@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The jsdom test environment cannot load this repo's test setup (it imports
@@ -48,6 +49,7 @@ vi.mock("../components/ui/tooltip", () => ({
   TooltipPopup: () => null,
   TooltipScrollDismissArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   useTooltipScrollTracker: () => null,
+  useTooltipHoldPositionOnExit: () => false,
 }));
 vi.mock("../components/ProjectFavicon", () => ({
   ProjectFavicon: () => <span data-testid="favicon" />,
@@ -120,11 +122,13 @@ let root: Root;
 function renderHero(activeProject: typeof SCRATCH) {
   return act(async () =>
     root.render(
-      <DraftHeroHeadline
-        draftId={"draft-1" as never}
-        activeProjectRef={{ environmentId: ENV, projectId: activeProject.id }}
-        activeProjectTitle={activeProject.title}
-      />,
+      <GTProvider locale="en" translations={{}}>
+        <DraftHeroHeadline
+          draftId={"draft-1" as never}
+          activeProjectRef={{ environmentId: ENV, projectId: activeProject.id }}
+          activeProjectTitle={activeProject.title}
+        />
+      </GTProvider>,
     ),
   );
 }

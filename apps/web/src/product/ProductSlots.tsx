@@ -233,9 +233,12 @@ export function useProductRightPanelThreadLaunchers(
   environmentId: EnvironmentId | null,
 ): ReadonlyArray<ExperimentalWebRightPanelThreadLauncher> {
   // The feature list is fixed per build, so these hooks always run in the same order.
-  const launchers = WEB_PRODUCT.features.flatMap((feature) =>
-    feature.useRightPanelThreadLaunchers ? feature.useRightPanelThreadLaunchers(environmentId) : [],
-  );
+  const launchers: Array<ExperimentalWebRightPanelThreadLauncher> = [];
+  for (const feature of WEB_PRODUCT.features) {
+    if (feature.useRightPanelThreadLaunchers) {
+      launchers.push(...feature.useRightPanelThreadLaunchers(environmentId));
+    }
+  }
   return launchers;
 }
 

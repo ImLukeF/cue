@@ -119,8 +119,7 @@ function UpstreamRow(props: SidebarCompactThreadRowProps) {
 
 /** The sidebar's hook line: one list, and the row component follows the setting. */
 function ThreadList(props: { readonly rows: ReadonlyArray<SidebarCompactThreadRowProps> }) {
-  const ThreadRow =
-    useSidebarThreadRowSurface() === "cue" ? SidebarCompactThreadRow : UpstreamRow;
+  const ThreadRow = useSidebarThreadRowSurface() === "cue" ? SidebarCompactThreadRow : UpstreamRow;
   return (
     <ul>
       {props.rows.map((row) => (

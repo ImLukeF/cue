@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  cueWindowBackgroundColor,
-  cueWindowVibrancyOptions,
-} from "./CueWindowVibrancy.ts";
+import { cueWindowBackgroundColor, cueWindowVibrancyOptions } from "./CueWindowVibrancy.ts";
 
 describe("Cue window vibrancy", () => {
   it("creates the macOS window transparent over the active sidebar material", () => {

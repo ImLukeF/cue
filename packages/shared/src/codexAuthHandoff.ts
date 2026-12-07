@@ -2,10 +2,7 @@ import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { oauthCallbackUrl } from "./oauthCallback.ts";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
-import {
-  CUE_DEVELOPMENT_PROTOCOL_SCHEME,
-  CUE_PROTOCOL_SCHEME,
-} from "./cueIdentity.ts";
+import { CUE_DEVELOPMENT_PROTOCOL_SCHEME, CUE_PROTOCOL_SCHEME } from "./cueIdentity.ts";
 
 export const CodexAuthHandoff = Schema.Struct({
   authorizationUrl: Schema.String.check(Schema.isMaxLength(16_384)),

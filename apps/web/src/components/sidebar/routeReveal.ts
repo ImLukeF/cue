@@ -2,10 +2,7 @@ import { useRef } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 
-import {
-  filterVisibleThreadListThreads,
-  type VisibleThreadListThread,
-} from "@t3tools/client-runtime/state/thread-list";
+import { filterSidebarV2VisibleThreads } from "../Sidebar.logic";
 
 // AppSidebarLayout owns this so drawer and Settings remounts preserve the chosen project scope.
 // Only route changes may widen that scope; scroll position is lost on remount.
@@ -109,7 +106,7 @@ export function useActiveRowReveal(
   return revealRow;
 }
 
-type RevealableThread = VisibleThreadListThread;
+type RevealableThread = Parameters<typeof filterSidebarV2VisibleThreads>[0][number];
 
 // Render records the route before deciding, so the first render of a new route
 // already widens the scope. Only a route reveal widens: the once-per-mount
@@ -134,9 +131,8 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
     thread !== undefined &&
     reveal.scopeJudged !== true &&
     scopedProjectKeys !== null &&
-    filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
-      0 &&
-    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
+    filterSidebarV2VisibleThreads([thread], scopedProjectKeys, delegatedUnderParent).length === 0 &&
+    filterSidebarV2VisibleThreads([thread], null, delegatedUnderParent).length === 1;
   // A widening is judged on the render after it, once the scope it wrote back is read.
   if (thread !== undefined && !widensScope && input.projectsReady !== false) {
     reveal.scopeJudged = true;

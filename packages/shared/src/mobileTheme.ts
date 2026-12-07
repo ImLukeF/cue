@@ -448,12 +448,35 @@ export function createMobileThemeVariables(
   };
 }
 
+const DEFAULT_DARK_OLED_OVERRIDES = {
+  canvas: "#000000",
+  chrome: "#000000",
+  toolbar: "#000000",
+  terminalBackground: "#000000",
+  surface: "#111113",
+  surfaceRaised: "#141416",
+  surfaceOverlay: "#141416",
+  border: "#1f1f23",
+  sidebarRowActive: "#1c1c1e",
+  sidebarRowSelected: "#1c1c1e",
+  messageSurface: "#1c1c1e",
+  messageForeground: "#f5f5f7",
+  messageAction: "#ffffff",
+  messageActionForeground: "#000000",
+  messageActionHover: "#e5e5ea",
+  accent: "#ffffff",
+  accentForeground: "#000000",
+  focus: "#ffffff",
+} as const;
+
 export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
 ): ThemeColors {
   if (themeId === DEFAULT_MOBILE_THEME_ID) {
-    return appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
+    return appearance === "dark"
+      ? { ...T3_CODE_DARK_THEME_COLORS, ...DEFAULT_DARK_OLED_OVERRIDES }
+      : T3_CODE_LIGHT_THEME_COLORS;
   }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;

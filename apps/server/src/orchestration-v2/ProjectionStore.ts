@@ -119,7 +119,10 @@ import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
-import { JAVASCRIPT_TRIM_WHITESPACE } from "./deferredCommandMessage.ts";
+import {
+  DEFERRED_COMMAND_MESSAGE_CONDITION,
+  JAVASCRIPT_TRIM_WHITESPACE,
+} from "./deferredCommandMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
 import {
   isFoldableTurnItemCandidate,
@@ -6611,7 +6614,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE thread_id = ${threadId} AND run_id = ${runId}
                 UNION ALL
                 SELECT payload_json, ordinal, turn_item_id FROM orchestration_v2_projection_turn_items
-                WHERE thread_id = ${threadId}
+                WHERE thread_id = ${threadId} AND type IN ('notification', 'compaction')
                   AND ((run_id IS NULL AND type = 'notification')
                     OR (type = 'compaction' AND run_id IS NOT ${runId}))
               ) ORDER BY ordinal ASC, turn_item_id ASC
@@ -6640,8 +6643,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE thread_id = ${threadId} AND message_id IN ${sql.in(messageIds)}
                 UNION
                 SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
-                WHERE thread_id = ${threadId} AND role = 'user'
-                  AND substr(ltrim(json_extract(payload_json, '$.text'), ${JAVASCRIPT_TRIM_WHITESPACE}), 1, 1) = '/'
+                WHERE thread_id = ${threadId} AND ${sql.literal(DEFERRED_COMMAND_MESSAGE_CONDITION)}
               ) ORDER BY created_at ASC, message_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeMessagePayload, threadId)));
             const conversation = yield* sql<{ present: number }>`

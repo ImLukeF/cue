@@ -10,6 +10,7 @@ import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
   filterVisibleThreadListThreads,
+  isHiddenFromMobileThreadList,
   partitionThreadList,
   resolveThreadListSection,
   searchThreadList,
@@ -318,9 +319,10 @@ export function getThreadListV2OrderedSection(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const visible = filterVisibleThreadListThreads(input.threads, {
-    delegatedUnderParent: input.delegatedUnderParent,
-  });
+  const visible = filterVisibleThreadListThreads(
+    input.threads.filter((thread) => !isHiddenFromMobileThreadList(thread)),
+    { delegatedUnderParent: input.delegatedUnderParent },
+  );
   const threads = visible.filter((thread) => {
     const snoozed =
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
@@ -855,7 +857,7 @@ export function buildThreadListV2Items(input: {
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
   sortSettledThreadsReusingLast ??= createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
   const partition = partitionThreadList({
-    threads: input.threads,
+    threads: input.threads.filter((thread) => !isHiddenFromMobileThreadList(thread)),
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,

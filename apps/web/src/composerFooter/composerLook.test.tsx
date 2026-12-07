@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { type ComponentProps, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +16,7 @@ vi.mock("../shortcutModifierState", async (importOriginal) => {
     useShortcutModifierState: () => actual.shortcutModifierStore.getSnapshot(),
   };
 });
+vi.mock("~/i18n/I18nProvider", () => ({ useFormattingLocale: () => "en" }));
 vi.mock("~/hooks/useSettings", () => ({
   useEnvironmentIdentificationMode: () => "none",
   useClientSettings: (select: (settings: Record<string, unknown>) => unknown) => select({}),
@@ -56,7 +58,13 @@ function primaryActions(overrides: Partial<PrimaryActionsProps> = {}) {
     onInterrupt: () => {},
     ...overrides,
   };
-  return firstButton(renderToStaticMarkup(createElement(ComposerPrimaryActions, props)));
+  return firstButton(
+    renderToStaticMarkup(
+      <GTProvider locale="en" translations={{}}>
+        {createElement(ComposerPrimaryActions, props)}
+      </GTProvider>,
+    ),
+  );
 }
 
 /** The first button's class, label and disabled state in static markup. */
@@ -127,7 +135,12 @@ describe("V1's send button", () => {
 
 describe("V1's composer card, fade and full form", () => {
   it("renders the opaque fade behind the composer only with its surface", () => {
-    const fade = () => renderToStaticMarkup(createElement(ComposerBackdropFade));
+    const fade = () =>
+      renderToStaticMarkup(
+        <GTProvider locale="en" translations={{}}>
+          {createElement(ComposerBackdropFade)}
+        </GTProvider>,
+      );
     expect(fade()).toContain('data-composer-backdrop-fade="true"');
     expect(fade()).toContain(COMPOSER_BACKDROP_FADE_CLASS);
 

@@ -85,16 +85,15 @@ export const SIDEBAR_AFTER_SEARCH_GAP = "pt-1";
  * In `SidebarProvider`'s and the sidebar's style: moves upstream's sidebar
  * toggle (`SidebarControl` in `AppSidebarLayout.tsx`, and the phone sheet's
  * own toggle in `SidebarChromeHeader`) so its icon starts where the row icons
- * do. The toggle sits at `--workspace-controls-left` plus its own
- * `ml-px`, and centres a `--sidebar-icon-size` icon in a `--workspace-titlebar-control-size`
- * button; a row icon starts at `--sidebar-content-inset` plus
- * `SIDEBAR_ROW_INSET`. The macOS desktop app sets the variable after this, to
- * clear the traffic lights. Collapsed page titles follow the toggle through
- * `--workspace-titlebar-content-left`.
+ * do. The toggle sits at `--workspace-controls-left` and centres a
+ * `--sidebar-icon-size` icon in a `--workspace-titlebar-control-size` button;
+ * a row icon starts at `--sidebar-content-inset` plus `SIDEBAR_ROW_INSET`. The
+ * macOS desktop app sets the variable after this, to clear the traffic lights.
+ * Collapsed page titles follow the toggle through `--workspace-titlebar-content-left`.
  */
 export const SIDEBAR_TOGGLE_ALIGNMENT = {
   "--workspace-controls-left":
-    "calc(env(safe-area-inset-left) + var(--sidebar-content-inset) + var(--spacing) * 2 - (var(--workspace-titlebar-control-size) - var(--sidebar-icon-size)) / 2 - 1px)",
+    "calc(env(safe-area-inset-left) + var(--sidebar-content-inset) + var(--spacing) * 2 - (var(--workspace-titlebar-control-size) - var(--sidebar-icon-size)) / 2)",
 } as const;
 
 /**

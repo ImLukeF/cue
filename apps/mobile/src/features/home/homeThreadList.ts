@@ -8,23 +8,10 @@ export {
   findHomeProjectScope,
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
+  sortHomeProjectScopes,
   type HomeProjectScope,
   type HomeProjectSortOrder,
 } from "@t3tools/client-runtime/state/home-project-scopes";
-
-export function sortHomeProjectScopes(
-  input: Parameters<typeof HomeProjectScopes.sortHomeProjectScopes>[0],
-): ReadonlyArray<HomeProjectScopes.HomeProjectScope> {
-  return HomeProjectScopes.sortHomeProjectScopes({
-    ...input,
-    threads: input.threads.filter(
-      (thread) =>
-        thread.sidebarHidden !== true &&
-        !thread.id.startsWith("bot-chat:") &&
-        !thread.id.startsWith("bot-chat-"),
-    ),
-  });
-}
 
 export function buildHomeProjectScopes(
   input: {

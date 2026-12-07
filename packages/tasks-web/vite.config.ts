@@ -4,6 +4,7 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   resolve: {
+    tsconfigPaths: true,
     alias: {
       "~": NodeURL.fileURLToPath(new URL("../../apps/web/src", import.meta.url)),
     },

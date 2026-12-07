@@ -190,8 +190,8 @@ const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_githu
             new PinnedRuntimeInstallError({
               step:
                 cause._tag === "TimeoutError"
-                  ? "listing t3 releases (timed out)"
-                  : "listing t3 releases",
+                  ? "listing Cue releases (timed out)"
+                  : "listing Cue releases",
               httpStatus:
                 HttpClientError.isHttpClientError(cause) && cause.reason._tag === "StatusCodeError"
                   ? cause.reason.response.status
@@ -207,7 +207,7 @@ const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_githu
         Effect.mapError(
           (cause) =>
             new PinnedRuntimeInstallError({
-              step: "decoding the t3 release index",
+              step: "decoding the Cue release index",
               cause,
             }),
         ),
@@ -219,7 +219,7 @@ const resolveGithubReleaseAssets = Effect.fn("cloud.pinned_runtime.resolve_githu
       if (releases.length === 0) break;
     }
     return yield* new PinnedRuntimeInstallError({
-      step: `finding t3@${version} in GitHub releases`,
+      step: `finding Cue ${version} in GitHub releases`,
     });
   },
 );
@@ -355,7 +355,7 @@ const fetchNamedReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_named_relea
       const assetUrl = releaseAssets.get(fileName);
       if (assetUrl === undefined) {
         return yield* new PinnedRuntimeInstallError({
-          step: `finding ${fileName} in the t3 release assets`,
+          step: `finding ${fileName} in the Cue release assets`,
         });
       }
       const headers: Record<string, string> = { Accept: "application/octet-stream" };

@@ -7554,7 +7554,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           nativeId: string,
         ): OrchestrationV2ProviderThread => ({
           ...providerThread,
-          nativeThreadRef: { driver: CLAUDE_PROVIDER, nativeId, strength: "strong" },
+          nativeThreadRef: { driver: providerDriver, nativeId, strength: "strong" },
           nativeConversationHeadRef: null,
         });
         const moveMapKey = <V>(map: Map<string, V>, fromId: string, toId: string) => {
@@ -7675,7 +7675,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (adoptedThread !== undefined) {
             yield* emitProviderEvent({
               type: "provider_thread.updated",
-              driver: CLAUDE_PROVIDER,
+              driver: providerDriver,
               providerThread: {
                 ...adoptedThread,
                 updatedAt: yield* DateTime.now,
@@ -12706,10 +12706,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               message.uuid ?? `stop-hook:${context.providerTurnId}:${context.itemOrdinals.size}`;
             yield* emitProviderEvent({
               type: "turn_item.updated",
-              driver: CLAUDE_PROVIDER,
+              driver: providerDriver,
               turnItem: {
                 id: idAllocator.derive.turnItemFromProviderItem({
-                  driver: CLAUDE_PROVIDER,
+                  driver: providerDriver,
                   nativeItemId,
                 }),
                 threadId: context.input.threadId,
@@ -12718,7 +12718,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 providerThreadId: context.input.providerThread.id,
                 providerTurnId: context.providerTurnId,
                 nativeItemRef: {
-                  driver: CLAUDE_PROVIDER,
+                  driver: providerDriver,
                   nativeId: nativeItemId,
                   strength: message.uuid === undefined ? "weak" : "strong",
                 },
@@ -15111,7 +15111,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             queryPolicy,
             mcpOverrides,
           );
-          const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
+          const resumeSessionAt = yield* getNativeConversationHeadId(
+            turnInput.providerThread,
+            providerDriver,
+          );
           const existing = yield* Ref.get(queryContext);
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
@@ -15598,9 +15601,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       reportedContextWindows.set(model, window);
                       resultsReportingNewContextWindow.add(message);
                     }
-                    return probeMcpStatus(querySession).pipe(
-                      Effect.andThen(handleSdkMessage({ query: querySession, message })),
-                    );
+                    yield* probeMcpStatus(querySession);
                   }
                   const isInit = message.type === "system" && message.subtype === "init";
                   if (isInit) {
@@ -16400,7 +16401,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
               if (planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined) {
                 return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
-                  driver: CLAUDE_PROVIDER,
+                  driver: providerDriver,
                   providerThreadId: turnInput.providerThread.id,
                   providerTurnId: turnInput.providerTurnId,
                 });

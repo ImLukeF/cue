@@ -714,6 +714,7 @@ export function filterSidebarV2VisibleThreads<
       isThreadInProjectScope(thread, scopedProjectKeys, projectLinks),
   );
 }
+
 export function buildBulkTitleRegenerationContextMenuItem(input: {
   supportedCount: number;
   actionableCount: number;
@@ -1394,7 +1395,7 @@ export function sortLogicalProjectsForSidebar<
 export function sortSidebarV2ProjectGroups<
   TProject extends LogicalSidebarProject,
   TThread extends ScopedSidebarThread &
-    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage">,
+    Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage" | "sidebarHidden">,
 >(
   projects: readonly TProject[],
   threads: readonly TThread[],
@@ -1403,7 +1404,10 @@ export function sortSidebarV2ProjectGroups<
 ): TProject[] {
   return sortLogicalProjectsForSidebar(
     projects,
-    filterVisibleThreadListThreads(threads, { delegatedUnderParent }),
+    filterVisibleThreadListThreads(
+      threads.filter((thread) => thread.sidebarHidden !== true),
+      { delegatedUnderParent },
+    ),
     sortOrder,
   );
 }

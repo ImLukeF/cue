@@ -27,7 +27,7 @@ the server process is currently running, and the exact paths for state, logs, an
 the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
-the version of the \`up\` that ran \`cue triage\`. It is often not the build the bug
+the version of the \`cue\` that ran \`cue triage\`. It is often not the build the bug
 happened on: it may have happened in the background service, on another machine,
 or on a nightly. The server process line gives the local server's version when the
 server recorded one.
@@ -243,7 +243,7 @@ const entryLines = (entry: TriageEntry) =>
   entry.kind === "cli"
     ? {
         generatedBy: "`cue triage`",
-        before: `- Triage CLI version: ${entry.cliVersion} (the \`up\` that ran this command; the bug may have happened on another build)`,
+        before: `- Triage CLI version: ${entry.cliVersion} (the \`cue\` that ran this command; the bug may have happened on another build)`,
         after: `- CLI launched as: ${entry.launchedAs}`,
       }
     : {

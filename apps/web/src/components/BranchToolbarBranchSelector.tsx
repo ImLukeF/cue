@@ -414,15 +414,15 @@ export function BranchToolbarBranchSelector({
     branchRefState.error !== null && refs.length === 0
       ? gt`Cue couldn't list the branches in this project: ${{ reason: describeError(branchRefState.error).reason ?? gt`something went wrong` }}. Close and reopen this menu to try again.`
       : branchRefState.isLoadingFirstPage
-        ? gt`Loading refs...`
+        ? gt`Loading branches...`
         : isFetchingNextPage
-          ? gt`Loading more refs...`
+          ? gt`Loading more branches...`
           : hasNextPage
             ? gt`${plural(
                 { total: totalBranchCount },
                 {
-                  one: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
-                  other: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
+                  one: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} branch`,
+                  other: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} branches`,
                 },
               )}`
             : null;

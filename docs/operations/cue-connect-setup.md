@@ -25,7 +25,7 @@ working against our relay and environments:
 | Relay DPoP `client_id` for mobile | `t3-mobile`                                            |
 | Relay and environment JWT `typ`   | upstream's values, unchanged                           |
 | Relay stack and resource names    | `T3CodeRelay`, `t3-code-relay-*` (database excepted)   |
-| Build and runtime variable names  | `T3CODE_*` (`CUE_*` aliases also work)          |
+| Build and runtime variable names  | `T3CODE_*` (`CUE_*` aliases also work)                 |
 
 V1 renamed these (`cue-*+jwt`, `/.well-known/cue/environment`). v2 does not.
 
@@ -33,26 +33,26 @@ What is ours:
 
 | What                            | Value                                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Product name in the UI and CLI  | Cue Connect                                                                                     |
-| Push and Live Activity title    | `Cue`                                                                                          |
-| Desktop renderer origins        | `cue://app`, `cue-dev://app`                                                             |
-| macOS bundle ID (passkeys)      | `app.cue.desktop`                                                                               |
+| Product name in the UI and CLI  | Cue Connect                                                                                            |
+| Push and Live Activity title    | `Cue`                                                                                                  |
+| Desktop renderer origins        | `cue://app`, `cue-dev://app`                                                                           |
+| macOS bundle ID (passkeys)      | `app.cue.desktop`                                                                                      |
 | Clerk JWT template and audience | `t3-relay` template, `t3-code-relay` audience (same as upstream; already set up in our Clerk instance) |
-| API and tunnel zones            | `<api-zone>` (e.g. `example.com`, relay at `connect.example.com`), `<tunnel-zone>` (separate domain) |
+| API and tunnel zones            | `<api-zone>` (e.g. `example.com`, relay at `connect.example.com`), `<tunnel-zone>` (separate domain)   |
 | Hosted app URL                  | `https://<your-hosted-app-domain>` (`DEFAULT_HOSTED_APP_URL`)                                          |
 
 ## 0. Decide names first
 
 Write these down before creating accounts. Several of them are baked into deployed resources.
 
-| Decision                   | Value used in this doc    | Notes                                                                                        |
-| -------------------------- | ------------------------- | -------------------------------------------------------------------------------------------- |
-| API zone                   | `<api-zone>`              | The relay is served at `https://relay.<api-zone>` (or `RELAY_DOMAIN` override) for `prod`.   |
-| Tunnel zone                | `<tunnel-zone>`           | Each linked environment gets a hostname below it. Use a separate registrable domain.         |
-| Clerk JWT template name    | `t3-relay`                | Clients request Clerk tokens from this template.                                             |
-| Clerk JWT audience (`aud`) | `t3-code-relay`           | The relay rejects Clerk tokens with any other audience.                                      |
-| iOS bundle ID              | `<ios-bundle-id>`         | Also the APNs topic.                                                                         |
-| PlanetScale database       | `cuerelay`, `PS_5` | One ARM node in `eu-central` (Frankfurt), $5/month. A local edit to `infra/relay/src/db.ts`. |
+| Decision                   | Value used in this doc | Notes                                                                                        |
+| -------------------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| API zone                   | `<api-zone>`           | The relay is served at `https://relay.<api-zone>` (or `RELAY_DOMAIN` override) for `prod`.   |
+| Tunnel zone                | `<tunnel-zone>`        | Each linked environment gets a hostname below it. Use a separate registrable domain.         |
+| Clerk JWT template name    | `t3-relay`             | Clients request Clerk tokens from this template.                                             |
+| Clerk JWT audience (`aud`) | `t3-code-relay`        | The relay rejects Clerk tokens with any other audience.                                      |
+| iOS bundle ID              | `<ios-bundle-id>`      | Also the APNs topic.                                                                         |
+| PlanetScale database       | `cuerelay`, `PS_5`     | One ARM node in `eu-central` (Frankfurt), $5/month. A local edit to `infra/relay/src/db.ts`. |
 
 Use a tunnel zone that serves nothing else. Tunnel hostnames route to code running on users'
 machines, so they must not share cookies or an origin with the API zone, the website or Clerk.
@@ -93,32 +93,32 @@ Both workflows run in the `production` GitHub environment. The deploy and releas
 when `RELAY_API_ZONE_NAME` or `RELAY_DOMAIN` is set, and a job-level condition cannot read
 environment-scoped variables. Set that switch as a **repository** variable, and set it last.
 
-| Name                         | Kind                          | Read by                           | Value                                |
-| ---------------------------- | ----------------------------- | --------------------------------- | ------------------------------------ |
-| `RELAY_API_ZONE_NAME`        | Repository variable           | `deploy-relay.yml`, `release.yml` | `<api-zone>`                         |
-| `RELAY_DOMAIN`               | Repository variable, optional | `deploy-relay.yml`, `release.yml` | Only to override `relay.<api-zone>`  |
-| `RELAY_TUNNEL_ZONE_NAME`     | `production` variable         | `deploy-relay.yml`                | `<tunnel-zone>`                      |
-| `RELAY_TUNNEL_CLEANUP_MODE`  | `production` variable         | `deploy-relay.yml`                | `off`, `dry-run` or `enabled`        |
-| `CLOUDFLARE_ACCOUNT_ID`      | `production` variable         | `deploy-relay.yml`, `release.yml` | Cloudflare account ID                |
-| `PLANETSCALE_ORGANIZATION`   | `production` variable         | `deploy-relay.yml`                | PlanetScale organization             |
-| `AXIOM_ORG_ID`               | `production` variable         | `deploy-relay.yml`                | Axiom organization ID                |
-| `CLERK_PUBLISHABLE_KEY`      | `production` variable         | `deploy-relay.yml`, `release.yml` | `pk_live_...`                        |
-| `CLERK_JWT_AUDIENCE`         | `production` variable         | `deploy-relay.yml`                | `t3-code-relay`                      |
-| `CLERK_JWT_TEMPLATE`         | `production` variable         | `release.yml`                     | `t3-relay`                           |
-| `CLERK_CLI_OAUTH_CLIENT_ID`  | `production` variable         | `release.yml`                     | Clerk OAuth application client ID    |
-| `APNS_ENABLED`               | `production` variable, later  | `deploy-relay.yml`                | `true` once APNs keys exist          |
-| `APNS_*`                     | `production` variables, later | `deploy-relay.yml`                | Only with `APNS_ENABLED=true`        |
-| `WEB_PUSH_ENABLED`           | `production` variable, later  | `deploy-relay.yml`, `release.yml` | `true` once the VAPID keys are set   |
-| `WEB_PUSH_VAPID_PUBLIC_KEY`  | `production` variable, later  | `deploy-relay.yml`, `release.yml` | See [section 7](#7-web-push)         |
-| `WEB_PUSH_SUBJECT`           | `production` variable, later  | `deploy-relay.yml`                | `mailto:` or `https:` contact        |
-| `CLOUDFLARE_API_TOKEN`       | `production` secret           | `deploy-relay.yml`, `release.yml` | Deploy token                         |
-| `PLANETSCALE_API_TOKEN_ID`   | `production` secret           | `deploy-relay.yml`                | Service token ID                     |
-| `PLANETSCALE_API_TOKEN`      | `production` secret           | `deploy-relay.yml`                | Service token value                  |
-| `AXIOM_TOKEN`                | `production` secret           | `deploy-relay.yml`                | Axiom personal access token          |
-| `CLERK_SECRET_KEY`           | `production` secret           | `deploy-relay.yml`                | `sk_live_...`                        |
-| `APNS_PRIVATE_KEY`           | `production` secret, later    | `deploy-relay.yml`                | Full `.p8` text                      |
-| `WEB_PUSH_VAPID_PRIVATE_KEY` | `production` secret, later    | `deploy-relay.yml`                | See [section 7](#7-web-push)         |
-| `FCM_SERVICE_ACCOUNT`        | `production` secret, optional | `deploy-relay.yml`                | Firebase service account JSON        |
+| Name                         | Kind                          | Read by                           | Value                               |
+| ---------------------------- | ----------------------------- | --------------------------------- | ----------------------------------- |
+| `RELAY_API_ZONE_NAME`        | Repository variable           | `deploy-relay.yml`, `release.yml` | `<api-zone>`                        |
+| `RELAY_DOMAIN`               | Repository variable, optional | `deploy-relay.yml`, `release.yml` | Only to override `relay.<api-zone>` |
+| `RELAY_TUNNEL_ZONE_NAME`     | `production` variable         | `deploy-relay.yml`                | `<tunnel-zone>`                     |
+| `RELAY_TUNNEL_CLEANUP_MODE`  | `production` variable         | `deploy-relay.yml`                | `off`, `dry-run` or `enabled`       |
+| `CLOUDFLARE_ACCOUNT_ID`      | `production` variable         | `deploy-relay.yml`, `release.yml` | Cloudflare account ID               |
+| `PLANETSCALE_ORGANIZATION`   | `production` variable         | `deploy-relay.yml`                | PlanetScale organization            |
+| `AXIOM_ORG_ID`               | `production` variable         | `deploy-relay.yml`                | Axiom organization ID               |
+| `CLERK_PUBLISHABLE_KEY`      | `production` variable         | `deploy-relay.yml`, `release.yml` | `pk_live_...`                       |
+| `CLERK_JWT_AUDIENCE`         | `production` variable         | `deploy-relay.yml`                | `t3-code-relay`                     |
+| `CLERK_JWT_TEMPLATE`         | `production` variable         | `release.yml`                     | `t3-relay`                          |
+| `CLERK_CLI_OAUTH_CLIENT_ID`  | `production` variable         | `release.yml`                     | Clerk OAuth application client ID   |
+| `APNS_ENABLED`               | `production` variable, later  | `deploy-relay.yml`                | `true` once APNs keys exist         |
+| `APNS_*`                     | `production` variables, later | `deploy-relay.yml`                | Only with `APNS_ENABLED=true`       |
+| `WEB_PUSH_ENABLED`           | `production` variable, later  | `deploy-relay.yml`, `release.yml` | `true` once the VAPID keys are set  |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`  | `production` variable, later  | `deploy-relay.yml`, `release.yml` | See [section 7](#7-web-push)        |
+| `WEB_PUSH_SUBJECT`           | `production` variable, later  | `deploy-relay.yml`                | `mailto:` or `https:` contact       |
+| `CLOUDFLARE_API_TOKEN`       | `production` secret           | `deploy-relay.yml`, `release.yml` | Deploy token                        |
+| `PLANETSCALE_API_TOKEN_ID`   | `production` secret           | `deploy-relay.yml`                | Service token ID                    |
+| `PLANETSCALE_API_TOKEN`      | `production` secret           | `deploy-relay.yml`                | Service token value                 |
+| `AXIOM_TOKEN`                | `production` secret           | `deploy-relay.yml`                | Axiom personal access token         |
+| `CLERK_SECRET_KEY`           | `production` secret           | `deploy-relay.yml`                | `sk_live_...`                       |
+| `APNS_PRIVATE_KEY`           | `production` secret, later    | `deploy-relay.yml`                | Full `.p8` text                     |
+| `WEB_PUSH_VAPID_PRIVATE_KEY` | `production` secret, later    | `deploy-relay.yml`                | See [section 7](#7-web-push)        |
+| `FCM_SERVICE_ACCOUNT`        | `production` secret, optional | `deploy-relay.yml`                | Firebase service account JSON       |
 
 `deploy-relay.yml` deploys the Alchemy `prod` stage on every push to `main` of `ImLukeF/cue`
 once the switch is set, on GitHub-hosted runners. `release.yml` reads the relay's public client

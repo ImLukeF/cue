@@ -366,8 +366,7 @@ async function firstTurn(input: {
             streamDomainEvents: Stream.never,
           } as never),
           Layer.succeed(ProjectStoreV2, {
-            getShell: (projectId: string) =>
-              Effect.succeedSome({ id: projectId, title: "Cue" }),
+            getShell: (projectId: string) => Effect.succeedSome({ id: projectId, title: "Cue" }),
           } as never),
           deterministicCrypto(),
         ),

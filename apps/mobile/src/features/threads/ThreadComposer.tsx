@@ -500,6 +500,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
   const {
+    startRef: dictationStartRef,
     finishRef: dictationFinishRef,
     focusStart,
     focusFinish,
@@ -1237,6 +1238,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </Animated.View>
         </ComposerSurface>
         <HoldToTalkGesture
+          ref={dictationStartRef}
           size={usesLargeControls ? "large" : "regular"}
           bottomOffset={surfacePaddingVertical}
           idleEndOffset={usesLargeControls ? 62 : 44}

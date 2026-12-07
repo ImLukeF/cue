@@ -462,10 +462,7 @@ describe("SidebarProjectsSection", () => {
 
   it("gives project rows a new chat button and a menu, revealed on hover or focus", async () => {
     await render();
-    expect(actionLabels("Cue")).toEqual([
-      "Project actions for Cue",
-      "New chat in Cue",
-    ]);
+    expect(actionLabels("Cue")).toEqual(["Project actions for Cue", "New chat in Cue"]);
     expect(actionLabels("No project")).toEqual(["New chat without a project"]);
     expect(actionLabels("All projects")).toEqual([]);
     expect(actionLabels("More")).toEqual([]);
@@ -480,9 +477,7 @@ describe("SidebarProjectsSection", () => {
 
   it("starts a new thread in the row's project without changing the filter", async () => {
     await render();
-    const pencil = rowButton("Cue").querySelector<HTMLElement>(
-      "[aria-label='New chat in Cue']",
-    )!;
+    const pencil = rowButton("Cue").querySelector<HTMLElement>("[aria-label='New chat in Cue']")!;
     await click(pencil);
     expect(spies.newThread).toHaveBeenCalledExactlyOnceWith({
       environmentId,
@@ -502,16 +497,13 @@ describe("SidebarProjectsSection", () => {
   it("opens project settings from the row's menu", async () => {
     await render();
     await click(
-      rowButton("Cue").querySelector<HTMLElement>(
-        "[aria-label='Project actions for Cue']",
-      )!,
+      rowButton("Cue").querySelector<HTMLElement>("[aria-label='Project actions for Cue']")!,
     );
     expect(menuItemLabels()).toEqual(["Project settings", "Copy path"]);
     // The open menu keeps the row highlighted and its actions shown.
     expect(rowButton("Cue").classList).toContain("bg-sidebar-row-hover");
     expect(
-      rowButton("Cue").querySelector("[data-testid='sidebar-project-row-actions']")
-        ?.classList,
+      rowButton("Cue").querySelector("[data-testid='sidebar-project-row-actions']")?.classList,
     ).not.toContain("hidden");
 
     await click(menuItem("Project settings"));

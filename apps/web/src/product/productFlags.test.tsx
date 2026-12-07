@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -53,49 +54,51 @@ afterEach(() => {
 
 function renderLauncher() {
   return renderToStaticMarkup(
-    <RightPanelTabs
-      mode="inline"
-      keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
-      getShortcutContext={() => ({
-        terminalFocus: false,
-        terminalOpen: false,
-        previewFocus: false,
-        previewOpen: false,
-        isWeb: true,
-        isDesktop: false,
-      })}
-      surfaces={[]}
-      environmentId={null}
-      activeSurfaceId={null}
-      pendingSurfaceIds={new Set()}
-      previewSessions={{}}
-      desktopByTabId={{}}
-      terminalLabelsById={new Map()}
-      onActivate={() => undefined}
-      onCloseSurface={() => undefined}
-      onCloseSelectedSurfaces={() => undefined}
-      onCloseOtherSurfaces={() => undefined}
-      onCloseSurfacesToRight={() => undefined}
-      onCloseAllSurfaces={() => undefined}
-      onCopyFilePath={() => undefined}
-      onAddBrowser={() => undefined}
-      onAddBrowserInProfile={() => undefined}
-      onAddTerminal={() => undefined}
-      onAddPullRequest={() => undefined}
-      onAddPullRequests={() => undefined}
-      onAddDiff={() => undefined}
-      onAddFiles={() => undefined}
-      onAddDevice={() => undefined}
-      browserAvailable
-      terminalAvailable
-      diffAvailable
-      filesAvailable
-      pullRequestAvailable
-      pullRequestsAvailable
-      deviceAvailable
-    >
-      <div>content</div>
-    </RightPanelTabs>,
+    <GTProvider locale="en" translations={{}}>
+      <RightPanelTabs
+        mode="inline"
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        getShortcutContext={() => ({
+          terminalFocus: false,
+          terminalOpen: false,
+          previewFocus: false,
+          previewOpen: false,
+          isWeb: true,
+          isDesktop: false,
+        })}
+        surfaces={[]}
+        environmentId={null}
+        activeSurfaceId={null}
+        pendingSurfaceIds={new Set()}
+        previewSessions={{}}
+        desktopByTabId={{}}
+        terminalLabelsById={new Map()}
+        onActivate={() => undefined}
+        onCloseSurface={() => undefined}
+        onCloseSelectedSurfaces={() => undefined}
+        onCloseOtherSurfaces={() => undefined}
+        onCloseSurfacesToRight={() => undefined}
+        onCloseAllSurfaces={() => undefined}
+        onCopyFilePath={() => undefined}
+        onAddBrowser={() => undefined}
+        onAddBrowserInProfile={() => undefined}
+        onAddTerminal={() => undefined}
+        onAddPullRequest={() => undefined}
+        onAddPullRequests={() => undefined}
+        onAddDiff={() => undefined}
+        onAddFiles={() => undefined}
+        onAddDevice={() => undefined}
+        browserAvailable
+        terminalAvailable
+        diffAvailable
+        filesAvailable
+        pullRequestAvailable
+        pullRequestsAvailable
+        deviceAvailable
+      >
+        <div>content</div>
+      </RightPanelTabs>
+    </GTProvider>,
   );
 }
 
@@ -256,26 +259,28 @@ describe("hidden upstream features in the web app", () => {
 
 function renderSidebarHeader() {
   return renderToStaticMarkup(
-    <SidebarProvider>
-      <SidebarThreadHeader
-        hasProjects
-        projectScope={<span>project-scope-menu</span>}
-        onNewProject={() => undefined}
-        onNewThread={() => undefined}
-        newThreadDisabled={false}
-        newThreadShortcutLabel={null}
-        newThreadInProjectShortcutLabel={null}
-        showNewThreadInProjectHint={false}
-        searchInputRef={{ current: null }}
-        searchQuery=""
-        onSearchQueryChange={() => undefined}
-        onSearchKeyDown={() => undefined}
-        isSearching={false}
-        searchResultCount={0}
-        activeSearchResultIndex={0}
-        onClearSearch={() => undefined}
-      />
-    </SidebarProvider>,
+    <GTProvider locale="en" translations={{}}>
+      <SidebarProvider>
+        <SidebarThreadHeader
+          hasProjects
+          projectScope={<span>project-scope-menu</span>}
+          onNewProject={() => undefined}
+          onNewThread={() => undefined}
+          newThreadDisabled={false}
+          newThreadShortcutLabel={null}
+          newThreadInProjectShortcutLabel={null}
+          showNewThreadInProjectHint={false}
+          searchInputRef={{ current: null }}
+          searchQuery=""
+          onSearchQueryChange={() => undefined}
+          onSearchKeyDown={() => undefined}
+          isSearching={false}
+          searchResultCount={0}
+          activeSearchResultIndex={0}
+          onClearSearch={() => undefined}
+        />
+      </SidebarProvider>
+    </GTProvider>,
   );
 }
 

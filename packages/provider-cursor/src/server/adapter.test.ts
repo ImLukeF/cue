@@ -328,7 +328,11 @@ describe("CursorAdapterV2", () => {
         status: "error" as const,
         error: { message: "You've hit your usage limit", code: "PRO_USER_USAGE_LIMIT" },
       }),
-      failure: { class: "usage_limit", message: "You've hit your usage limit" },
+      failure: {
+        class: "usage_limit",
+        message:
+          "Grok Build usage limit reached for claude-fable-5. Switch to another model or provider to keep working now.",
+      },
     },
     {
       reason: "the error Cursor's run ended with",
@@ -344,7 +348,8 @@ describe("CursorAdapterV2", () => {
       }),
       failure: {
         class: "provider_error",
-        message: "Model Blocked Please ask your admin to enable access to Claude Fable 5.",
+        message:
+          "Grok Build reported an error: Model Blocked Please ask your admin to enable access to Claude Fable 5. Send the message again.",
       },
     },
     {
@@ -361,7 +366,7 @@ describe("CursorAdapterV2", () => {
       failure: {
         class: "usage_limit",
         message:
-          "Cursor Agent SDK run.wait failed: Too many requests (resource_exhausted, HTTP 429)",
+          "Grok Build usage limit reached for claude-fable-5. Switch to another model or provider to keep working now.",
       },
     },
     {
@@ -380,7 +385,8 @@ describe("CursorAdapterV2", () => {
       }),
       failure: {
         class: "transport_error",
-        message: "Error: RetriableError: WritableIterable is closed",
+        message:
+          "Grok Build's servers didn't respond (WritableIterable is closed). Check your connection and send again.",
       },
     },
     {
@@ -420,7 +426,8 @@ describe("CursorAdapterV2", () => {
       }),
       failure: {
         class: "provider_error",
-        message: "Agent turn stopped after repeated resume attempts made no progress",
+        message:
+          "Grok Build reported an error: Agent turn stopped after repeated resume attempts made no progress. Send the message again.",
       },
     },
     {

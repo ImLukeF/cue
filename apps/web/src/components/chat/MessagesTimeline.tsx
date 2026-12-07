@@ -1125,10 +1125,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const autoLoadThreadKeyRef = useRef(listIdentityKey);
   const autoLoadSettleFrameRef = useRef<number | null>(null);
   const headerSizeRef = useRef(0);
-  const handleListMetricsChange = useStableCallback((metrics: { readonly headerSize: number }) => {
-    headerSizeRef.current = Number.isFinite(metrics.headerSize) ? metrics.headerSize : 0;
-    scheduleMinimapRefresh();
-  });
   const cancelAutoLoadSettleFrame = () => {
     if (autoLoadSettleFrameRef.current !== null) {
       cancelAnimationFrame(autoLoadSettleFrameRef.current);
@@ -1219,6 +1215,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     },
     [growthReads, growthMinimapRefresh],
   );
+  const handleListMetricsChange = useStableCallback((metrics: { readonly headerSize: number }) => {
+    headerSizeRef.current = Number.isFinite(metrics.headerSize) ? metrics.headerSize : 0;
+    growthMinimapRefresh.run();
+  });
   const handleScrollStable = useStableCallback(handleScroll);
   const historyHasMore = historyControls?.hasMoreHistory ?? false;
   const historyLoading = historyControls?.loading ?? false;

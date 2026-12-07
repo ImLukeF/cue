@@ -162,6 +162,7 @@ import {
 } from "./SidebarThreadHostPressure";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
+  isCueSidebarCard,
   resolveSidebarRowLines,
   sidebarRowItemFlexClassName,
   type SidebarRowItemId,
@@ -806,6 +807,7 @@ const NO_INTENT_PREFETCH = {
   onPointerLeave: undefined,
   onPointerDown: undefined,
 } as const;
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1263,7 +1265,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
             ? cn(
-                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
+                titleWraps ? "line-clamp-2 break-words whitespace-normal leading-5" : "truncate",
                 shouldRecede
                   ? "text-foreground/75 group-hover/sidebar-row:text-foreground group-focus-visible/sidebar-row:text-foreground"
                   : status === "failed" && !isUnread && !isWoke
@@ -1489,6 +1491,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {environmentIcon}
       </SharedTooltipTrigger>
     );
+  // Cue's card marks only threads on another computer, beside the project name.
+  const badgesRemoteEnvironment =
+    variant === "card" &&
+    isCueSidebarCard() &&
+    props.layout.top.some((token) => token.id === "environment");
+  const remoteEnvironmentBadge =
+    props.environmentLabel === null || props.isLocalEnvironment === true ? null : (
+      <span className="inline-flex min-w-0 max-w-36 shrink items-center gap-1 rounded bg-muted/75 px-1.5 py-0.5 text-3xs leading-none text-secondary-label">
+        <EnvironmentMachineIcon
+          aria-hidden
+          kind={props.environmentMachine}
+          className="size-2.5 shrink-0 text-icon-muted"
+        />
+        <span className="truncate">{props.environmentLabel}</span>
+      </span>
+    );
   // A worktree's own icon names its branch too, so icon only keeps it for worktree threads.
   const compactBranch = checkoutThread.worktreePath?.trim() ? (
     <ThreadWorktreeIndicator thread={checkoutThread} />
@@ -1517,7 +1535,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       providerEntryByInstanceId={props.providerEntryByInstanceId}
     />
   );
-  const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
+  const activityTime = (
+    <ProductThreadRowAccessory
+      environmentId={thread.environmentId}
+      threadId={thread.id}
+      fallback={<RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />}
+    />
+  );
   const runningSubagents = thread.runningSubagentCount ?? 0;
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
@@ -1570,7 +1594,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </>
         }
       />
-    ) : isThreadListSettingShown() ? (
+    ) : isThreadListSettingShown() && topStatus.icon !== "connection" ? (
       <ThreadStatusLabel status={resolveThreadStatusLabel({ status, isUnread, isWoke })} />
     ) : (
       <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
@@ -1614,8 +1638,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
-        return token.form === "compact" ? (
-          compactEnvironment
+        if (token.form === "compact") return compactEnvironment;
+        return badgesRemoteEnvironment ? (
+          remoteEnvironmentBadge
         ) : (
           <span
             className={cn(
@@ -1757,12 +1782,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <div
       className={cn(
         // A kept line holds its height with nothing on it.
-        "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
+        "mt-0.5 flex min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
-        titleLine === "bottom" &&
-          !inFolderVariant &&
-          (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
+        titleLine === "bottom" && !inFolderVariant
+          ? titleWraps
+            ? titleGrows
+              ? "min-h-5 items-start"
+              : "h-10 items-start"
+            : "h-5"
+          : "h-4",
       )}
     >
       {renderLine("bottom", tokensFor("bottom"))}
@@ -1931,13 +1960,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       {variantAction === "unsettle" ? (
                         <RelativeTimeLabel timestamp={resolveSettledThreadTimestamp(thread)} />
                       ) : (
-                        <ProductThreadRowAccessory
-                          environmentId={thread.environmentId}
-                          threadId={thread.id}
-                          fallback={
-                            <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                          }
-                        />
+                        activityTime
                       )}
                     </span>
                   )}
@@ -2129,17 +2152,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
-                  {statusInSlot && statusNode !== null ? (
-                    statusNode
-                  ) : timeInStatusSlot ? (
-                    <ProductThreadRowAccessory
-                      environmentId={thread.environmentId}
-                      threadId={thread.id}
-                      fallback={
-                        <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                      }
-                    />
-                  ) : null}
+                  {statusInSlot && statusNode !== null
+                    ? statusNode
+                    : timeInStatusSlot
+                      ? activityTime
+                      : null}
                 </span>
                 {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
                   <span

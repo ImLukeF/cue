@@ -3031,16 +3031,20 @@
   "bc5b3e98befaf0e5": ["环境 ", ["environmentId"], " 已离线。"],
   "a73d2c3ed489108b": ["环境 ", ["environmentId"], " 已被阻止。"],
   "c1600e511e771dce": ["环境 ", ["environmentId"], " 未连接。"],
-  "90164b8a5bf68c9f": [
-    "无法确认服务器已在 t3@",
+  "52339c679e919d92": [
+    "Could not confirm that the server resumed on Cue ",
     ["version"],
-    " 上恢复。请重新连接以查看更新结果。"
+    ". Reconnect to check the update outcome."
   ],
-  "0c081aa150cccda2": ["t3@", ["version"], " 更新在服务器接受重启前结束。"],
+  "f0e765df45f12561": [
+    "The Cue ",
+    ["version"],
+    " update ended before the server accepted the restart."
+  ],
   "a21dc78925a16ea3": "桌面应用已恢复，但未安装准备好的更新。",
-  "a39fc2719a7760d6": ["t3@", ["version"], " 更新已提交。"],
-  "94a4108f41bb9fa7": ["t3@", ["version"], " 更新已回滚。"],
-  "b0e78051d0f50f7d": ["t3@", ["version"], " 更新失败。"],
+  "20f5226e2fe7858e": ["The Cue ", ["version"], " update committed."],
+  "309ba1a2b54e718a": ["The Cue ", ["version"], " update rolled-back."],
+  "22237b5f88a422c4": ["The Cue ", ["version"], " update failed."],
   "271334d88b8554f9": "服务器更新失败。",
   "65a0c52354e19a48": [
     "此 ",
@@ -7237,14 +7241,15 @@
     ["reason"],
     ". Close and reopen this menu to try again."
   ],
-  "707019ccc7785f68": "正在加载引用…",
-  "8dfc8635a4ea9bc3": "正在加载更多引用…",
-  "669c523c18fcea29": [
+  "80f07b79587c75c0": "Loading branches...",
+  "d5bbc3df17b18fa0": "Loading more branches...",
+  "0a369f8c83a65ace": [
     [
       "total",
       "plural",
       {
-        "other": ["显示 ", ["total"], " 个引用中的 ", ["shown"], " 个"]
+        "one": ["Showing ", ["shown"], " of ", ["total"], " branch"],
+        "other": ["Showing ", ["shown"], " of ", ["total"], " branches"]
       }
     ]
   ],
@@ -9126,6 +9131,17 @@
   "cbbd08753f9cc234": ["关闭终端（", ["shortcut"], "）"],
   "c058cbab7f260701": "关闭终端",
   "9b1326a11cfe3308": "此会话还没有终端。",
+  "707019ccc7785f68": "正在加载引用…",
+  "8dfc8635a4ea9bc3": "正在加载更多引用…",
+  "669c523c18fcea29": [
+    [
+      "total",
+      "plural",
+      {
+        "other": ["显示 ", ["total"], " 个引用中的 ", ["shown"], " 个"]
+      }
+    ]
+  ],
   "f49a87f1d9610d58": "在工作树线程启动时以及其文件夹被恢复时运行",
   "98afc858aabb8604": "在线程的工作树被移除时运行",
   "7e8476e7306acabe": "允许此项目运行其工作树命令吗？",
@@ -9602,11 +9618,11 @@
   "5ddd22b70b76ed3e": "在侧边面板中打开",
   "8d739f39efade9eb": ["无法复制。请改为输入 ", ["command"], "。"],
   "5d3ec9d6b326fe06": "无法开始问题排查",
-  "ab4e95d0a76f3b65": [
+  "a6762771c1772d76": [
     ["description"],
     " Run ",
     ["command"],
-    " in a terminal on that machine instead. If the terminal says up is not found, first choose Install next to up command in Settings, About."
+    " in a terminal on that machine instead. If the terminal says cue is not found, first choose Install next to cue command in Settings, About."
   ],
   "591ca3d5c57b04b5": "Cue could not open a new thread.",
   "6e01e12de3f3f856": "本机没有项目就无法启动会话。",
@@ -11979,8 +11995,7 @@
       }
     ]
   ],
-  "6c7a46304d5a10a9": ["已达到用量限制。请在 ", ["resetTime"], " 后重试。"],
-  "1879b8ed43369156": "已达到用量上限。",
+  "bc1b84195bfcc542": [["label"], ". Resets at ", ["resetTime"]],
   "e897ef322c1c8052": "Switch provider or model",
   "f6d3932712b66fe8": [["label"], "，工具调用失败"],
   "e294915783acc627": "工具调用失败",
@@ -12107,7 +12122,7 @@
   "a772b49a38a3db40": "遇到了什么问题？",
   "0782b024e14256fd": "The agent reads Cue's logs and source here, and asks before it applies a fix or posts anything.",
   "b29e1856c4aab31f": "本机",
-  "4824a38573416fab": "Copy command, for a terminal. If up is not found, install it in Settings, About.",
+  "92e505b3c619365b": "Copy command, for a terminal. If cue is not found, install it in Settings, About.",
   "e7588632064e0364": "已复制",
   "b5d49146d29126c6": [
     "或运行 ",
@@ -17158,7 +17173,7 @@
   "90f46dbf8782cfde": "连接",
   "2c2103f711ffceb5": "尝试在浏览器中登录",
   "f2400365e53495c3": "其他连接方式",
-  "90ad13e5c4703e22": "使用 T3 桌面版自动返回",
+  "618378e5b0572434": "Use Cue desktop for automatic return",
   "ee07cdc25d1562d0": "更新 Codex",
   "c4e68ca143d1cb28": "切换账户",
   "d356add77d113720": "断开连接",
@@ -19398,7 +19413,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "按操作统计的逻辑字节数",
-  "1f9cf5bf4b81c465": "原生统计显示正在读写的进程。应用层统计标记已知的 T3 操作，帮助你找出进程占用骤增与哪些数据保存和日志写入操作有关。",
+  "7f6cd182fed6d8a9": "Native counters identify which process is reading or writing. These application-level counters identify known Cue operations so process spikes can be correlated with specific persistence and logging paths.",
   "b2ee012aa931ff68": "Approval for new devices is off, so a revoked device signed in to your Cue Connect account can connect again on its own.",
   "080160002915c666": "新设备连接需要审批",
   "73dd0f86f5363431": "设备必须在此获批后才能重新连接。",
@@ -21922,8 +21937,8 @@
   "d503b7b5c884e329": "生成 会话标题 提示词 自定义 风格 命名 重命名 重新生成",
   "4a586e2689f2d497": "关于 检查更新 下载 安装 升级 发布",
   "44d8a71d6a8af6ff": "发布渠道 稳定版 latest nightly 预发布",
-  "7a16d5568a37665f": "up command",
-  "4d336e7ab54e383f": "up t3 cli terminal shell path install command line",
+  "a902eeadd8cf8c14": "cue command",
+  "a59e704fb105bc4e": "cue cli terminal shell path install command line",
   "91b2507cf21becbe": "移动应用",
   "9fd00997254ee3c0": "手机 平板 iPhone iPad iOS Android App Store Google Play 二维码 QR",
   "825e1b63c795798b": "About Cue guide",

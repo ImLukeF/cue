@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -134,6 +135,9 @@ vi.mock("../state/session", async (importOriginal) => ({
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
 }));
+vi.mock("../browser/useOpenInSystemBrowser", () => ({
+  useOpenInSystemBrowser: () => () => undefined,
+}));
 vi.mock("../editorPreferences", () => ({ useOpenInPreferredEditor: () => async () => null }));
 
 const { act } = await import("react");
@@ -167,7 +171,13 @@ async function render(node: React.ReactNode) {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root!.render(node));
+  await act(async () =>
+    root!.render(
+      <GTProvider locale="en" translations={{}}>
+        {node}
+      </GTProvider>,
+    ),
+  );
 }
 
 describe("the right-panel terminal tab in the Cue product", () => {

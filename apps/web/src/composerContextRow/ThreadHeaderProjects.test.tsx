@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The jsdom test environment cannot load this repo's test setup (it imports
@@ -65,6 +66,8 @@ vi.mock("../components/ui/tooltip", () => ({
   TooltipPopup: ({ children }: { children: ReactNode }) => (
     <span data-testid="tooltip">{children}</span>
   ),
+  useTooltipScrollTracker: () => null,
+  useTooltipHoldPositionOnExit: () => false,
 }));
 vi.mock("../components/ProjectFavicon", () => ({
   ProjectFavicon: ({ project }: { project: { title: string } }) => (
@@ -124,9 +127,11 @@ let root: Root;
 function render() {
   return act(async () =>
     root.render(
-      <ol>
-        <ThreadHeaderProjects environmentId={ENV} threadId={THREAD} />
-      </ol>,
+      <GTProvider locale="en" translations={{}}>
+        <ol>
+          <ThreadHeaderProjects environmentId={ENV} threadId={THREAD} />
+        </ol>
+      </GTProvider>,
     ),
   );
 }
@@ -196,7 +201,7 @@ describe("the chat's projects in the header", () => {
       linkedProjectIds: [],
     };
     await render();
-    expect(visibleText(trigger())).toBe("UPCue");
+    expect(visibleText(trigger())).toBe("CUCue");
   });
 
   it("names the one linked project of a chat without its own", async () => {
@@ -219,7 +224,7 @@ describe("the chat's projects in the header", () => {
     };
     await render();
     expect(trigger().getAttribute("aria-label")).toBe("Projects: Cue, Kv store");
-    expect(visibleText(trigger())).toBe("UPKV");
+    expect(visibleText(trigger())).toBe("CUKV");
     expect(container.querySelector("[data-icon='no-project']")).toBeNull();
 
     await click(trigger());
@@ -269,7 +274,7 @@ describe("the chat's projects in the header", () => {
     };
     await render();
     expect(container.querySelector("[data-icon='no-project']")).toBeNull();
-    expect(visibleText(trigger())).toBe("UPKVRE+1");
+    expect(visibleText(trigger())).toBe("CUKVRE+1");
   });
 
   it("moves an unsent chat without a project into the chosen one", async () => {

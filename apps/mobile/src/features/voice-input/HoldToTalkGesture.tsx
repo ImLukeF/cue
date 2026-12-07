@@ -1,8 +1,8 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { useEffect, useEffectEvent, useRef, useState, type Ref } from "react";
+import { Linking, Pressable, View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -48,6 +48,7 @@ function triggerHaptic(kind: "start" | "lock" | "cancel"): void {
 }
 
 export interface HoldToTalkGestureProps {
+  readonly ref?: Ref<ViewInstance>;
   readonly size?: "regular" | "large";
   readonly bottomOffset: number;
   readonly idleEndOffset: number;
@@ -60,7 +61,7 @@ export interface HoldToTalkGestureProps {
   readonly onCancelRecording: () => void;
 }
 
-export function HoldToTalkGesture(props: HoldToTalkGestureProps) {
+export function HoldToTalkGesture({ ref, ...props }: HoldToTalkGestureProps) {
   const gt = useGT();
   const reducedMotion = useReducedMotion();
   const { scale } = useAndroidControlSizing();
@@ -295,6 +296,7 @@ export function HoldToTalkGesture(props: HoldToTalkGestureProps) {
         >
           <GestureDetector gesture={panGesture}>
             <Pressable
+              ref={ref}
               accessibilityLabel={openSettings ? gt`Open microphone settings` : gt`Start dictation`}
               accessibilityHint={
                 openSettings ? undefined : gt`Hold to record and send, or tap to dictate into draft`

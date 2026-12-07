@@ -128,7 +128,7 @@ export const layer = Layer.effect(
                 Ref.set(
                   preflightErrorRef,
                   Option.some(
-                    "Another Cue server is using this distro's Cue home, or an older background service is set up for it. Stop that server or pair with it, or try `t3 update` in the distro. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI in the distro. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Cue home to each command.",
+                    "Another Cue server is using this distro's Cue home, or an older background service is set up for it. Stop that server or pair with it, or try `cue update` in the distro. If the older launcher cannot update, run `cue service uninstall` and optionally reinstall with `cue service install` from a current CLI in the distro. Get the current CLI from https://github.com/ImLukeF/cue/releases if `cue` is missing or outdated, and pass `--base-dir` with the service's Cue home to each command.",
                   ),
                 ),
               ),

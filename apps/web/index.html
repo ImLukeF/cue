@@ -254,9 +254,7 @@
             const cueV1Theme = window.localStorage.getItem("cue:theme");
             if (
               window.localStorage.getItem("t3code:theme") === null &&
-              (cueV1Theme === "light" ||
-                cueV1Theme === "dark" ||
-                cueV1Theme === "system")
+              (cueV1Theme === "light" || cueV1Theme === "dark" || cueV1Theme === "system")
             ) {
               window.localStorage.setItem("t3code:theme", DEFAULT_THEME_ID);
               window.localStorage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, cueV1Theme);

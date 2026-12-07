@@ -1941,7 +1941,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
   const isDraftHeroState = resolveDraftHeroState({
     isLocalDraftThread,
-    hasTimelineEntries: draftTimelineEntries.length > 0,
+    hasTimelineEntries: draftTimelineEntries.length > 0 || agentSetupOffer !== null,
     isWorking,
     draftHeroDockRequested,
     backgroundSubmissionPending,

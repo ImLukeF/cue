@@ -7,9 +7,7 @@
 const CUE_ENV_PREFIX = "CUE_";
 const T3CODE_ENV_PREFIX = "T3CODE_";
 
-export function applyCueEnvAliases<Env extends Record<string, string | undefined>>(
-  env: Env,
-): Env {
+export function applyCueEnvAliases<Env extends Record<string, string | undefined>>(env: Env): Env {
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith(CUE_ENV_PREFIX) || value === undefined) continue;
     (env as Record<string, string | undefined>)[

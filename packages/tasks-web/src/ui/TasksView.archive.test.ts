@@ -3,6 +3,7 @@ import {
   TASK_STATUS_CHANGED_EVENT,
   type TaskEvent,
 } from "@t3tools/tasks-contracts/v1";
+import { GTProvider } from "gt-react";
 import { act, createElement, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -242,27 +243,31 @@ async function render(
   const onOpenThread = props.onOpenThread ?? vi.fn();
   await act(async () => {
     renderer = create(
-      createElement(TasksView, {
-        projects: props.projects ?? [],
-        tasks: [stored],
-        statuses: ["To Do", "done"],
-        projectFilter: null,
-        filters: props.filters ?? { status: "__all__", lastRun: "__all__", tags: [] },
-        onFiltersChange,
-        hasMore: false,
-        loadingMore: false,
-        onLoadMore: () => {},
-        agents: [],
-        runs: [],
-        providerEntriesByEnvironment: new Map(),
-        status: "ready",
-        ...(props.selected ? { initialSelectedTaskKey: "local:task-1" } : {}),
-        canMutateEnvironment: () => true,
-        getClient: () => client as never,
-        onReload: () => {},
-        onNavigateBack: () => {},
-        onOpenThread,
-      } as never),
+      createElement(GTProvider, {
+        locale: "en",
+        translations: {},
+        children: createElement(TasksView, {
+          projects: props.projects ?? [],
+          tasks: [stored],
+          statuses: ["To Do", "done"],
+          projectFilter: null,
+          filters: props.filters ?? { status: "__all__", lastRun: "__all__", tags: [] },
+          onFiltersChange,
+          hasMore: false,
+          loadingMore: false,
+          onLoadMore: () => {},
+          agents: [],
+          runs: [],
+          providerEntriesByEnvironment: new Map(),
+          status: "ready",
+          ...(props.selected ? { initialSelectedTaskKey: "local:task-1" } : {}),
+          canMutateEnvironment: () => true,
+          getClient: () => client as never,
+          onReload: () => {},
+          onNavigateBack: () => {},
+          onOpenThread,
+        } as never),
+      }),
     );
   });
   return { onFiltersChange, onOpenThread };
@@ -371,28 +376,32 @@ it("the detail shows the status and archive history as a timeline", async () => 
 
 it("the detail edits the wrapping title heading in place, guards IME, preserves focused drafts on remote updates, and reverts failed saves", async () => {
   const makeElement = (overrides: Record<string, unknown> = {}) =>
-    createElement(TasksView, {
-      projects: [],
-      tasks: [stored],
-      statuses: ["To Do", "done"],
-      projectFilter: null,
-      filters: { status: "__all__", lastRun: "__all__", tags: [] },
-      onFiltersChange: () => {},
-      hasMore: false,
-      loadingMore: false,
-      onLoadMore: () => {},
-      agents: [],
-      runs: [],
-      providerEntriesByEnvironment: new Map(),
-      status: "ready",
-      initialSelectedTaskKey: "local:task-1",
-      canMutateEnvironment: () => true,
-      getClient: () => client as never,
-      onReload: () => {},
-      onNavigateBack: () => {},
-      onOpenThread: () => {},
-      ...overrides,
-    } as never);
+    createElement(GTProvider, {
+      locale: "en",
+      translations: {},
+      children: createElement(TasksView, {
+        projects: [],
+        tasks: [stored],
+        statuses: ["To Do", "done"],
+        projectFilter: null,
+        filters: { status: "__all__", lastRun: "__all__", tags: [] },
+        onFiltersChange: () => {},
+        hasMore: false,
+        loadingMore: false,
+        onLoadMore: () => {},
+        agents: [],
+        runs: [],
+        providerEntriesByEnvironment: new Map(),
+        status: "ready",
+        initialSelectedTaskKey: "local:task-1",
+        canMutateEnvironment: () => true,
+        getClient: () => client as never,
+        onReload: () => {},
+        onNavigateBack: () => {},
+        onOpenThread: () => {},
+        ...overrides,
+      } as never),
+    });
   await act(async () => {
     renderer = create(makeElement());
   });

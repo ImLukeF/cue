@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import {
   compileResolvedKeybindingRule,
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -119,7 +120,13 @@ function renderAppearance() {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  act(() => root!.render(<AppearanceSettingsPanel />));
+  act(() =>
+    root!.render(
+      <GTProvider locale="en" translations={{}}>
+        <AppearanceSettingsPanel />
+      </GTProvider>,
+    ),
+  );
   return container;
 }
 
@@ -138,49 +145,51 @@ function renderPanel(
   root = createRoot(container);
   act(() =>
     root!.render(
-      <RightPanelTabs
-        mode="inline"
-        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
-        getShortcutContext={() => ({
-          terminalFocus: false,
-          terminalOpen: false,
-          previewFocus: false,
-          previewOpen: false,
-          isWeb: true,
-          isDesktop: false,
-        })}
-        surfaces={surfaces}
-        environmentId={null}
-        activeSurfaceId={surfaces[0]?.id ?? null}
-        pendingSurfaceIds={new Set()}
-        previewSessions={{}}
-        desktopByTabId={{}}
-        terminalLabelsById={new Map()}
-        onActivate={() => undefined}
-        onCloseSurface={() => undefined}
-        onCloseSelectedSurfaces={() => undefined}
-        onCloseOtherSurfaces={() => undefined}
-        onCloseSurfacesToRight={() => undefined}
-        onCloseAllSurfaces={() => undefined}
-        onCopyFilePath={() => undefined}
-        onAddBrowser={() => undefined}
-        onAddBrowserInProfile={() => undefined}
-        onAddTerminal={onAddTerminal}
-        onAddPullRequest={() => undefined}
-        onAddPullRequests={() => undefined}
-        onAddDiff={() => undefined}
-        onAddFiles={() => undefined}
-        onAddDevice={() => undefined}
-        browserAvailable
-        terminalAvailable
-        diffAvailable
-        filesAvailable
-        pullRequestAvailable
-        pullRequestsAvailable
-        deviceAvailable
-      >
-        <div>content</div>
-      </RightPanelTabs>,
+      <GTProvider locale="en" translations={{}}>
+        <RightPanelTabs
+          mode="inline"
+          keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+          getShortcutContext={() => ({
+            terminalFocus: false,
+            terminalOpen: false,
+            previewFocus: false,
+            previewOpen: false,
+            isWeb: true,
+            isDesktop: false,
+          })}
+          surfaces={surfaces}
+          environmentId={null}
+          activeSurfaceId={surfaces[0]?.id ?? null}
+          pendingSurfaceIds={new Set()}
+          previewSessions={{}}
+          desktopByTabId={{}}
+          terminalLabelsById={new Map()}
+          onActivate={() => undefined}
+          onCloseSurface={() => undefined}
+          onCloseSelectedSurfaces={() => undefined}
+          onCloseOtherSurfaces={() => undefined}
+          onCloseSurfacesToRight={() => undefined}
+          onCloseAllSurfaces={() => undefined}
+          onCopyFilePath={() => undefined}
+          onAddBrowser={() => undefined}
+          onAddBrowserInProfile={() => undefined}
+          onAddTerminal={onAddTerminal}
+          onAddPullRequest={() => undefined}
+          onAddPullRequests={() => undefined}
+          onAddDiff={() => undefined}
+          onAddFiles={() => undefined}
+          onAddDevice={() => undefined}
+          browserAvailable
+          terminalAvailable
+          diffAvailable
+          filesAvailable
+          pullRequestAvailable
+          pullRequestsAvailable
+          deviceAvailable
+        >
+          <div>content</div>
+        </RightPanelTabs>
+      </GTProvider>,
     ),
   );
 }

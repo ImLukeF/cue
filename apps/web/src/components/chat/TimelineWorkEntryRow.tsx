@@ -511,11 +511,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     const resetTime = resetAt
       ? `${formatUpcomingTimestamp(resetAt, timestampFormat, undefined, timeZone, m)} (${timeZone})`
       : null;
-    const label = warning
-      ? resetTime
-        ? gt`Usage limit reached. Retry after ${{ resetTime }}.`
-        : gt`Usage limit reached.`
-      : workEntry.label;
+    const label =
+      warning && resetTime
+        ? gt`${{ label: workEntry.label }}. Resets at ${{ resetTime }}`
+        : workEntry.label;
     const retryRunId =
       item.runId !== null &&
       retryableWorkspacePreparationRunIds.has(item.runId) &&
@@ -553,24 +552,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         }
       >
-        {!warning ? (
-          <>
-            <p className="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-              {item.failure.message}
-            </p>
-            {item.failure.detail || item.failure.code ? (
-              <div className="ms-7 pb-1">
-                <ErrorDetails
-                  detail={[
-                    item.failure.detail,
-                    item.failure.code ? `Code: ${item.failure.code}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join("\n")}
-                />
-              </div>
-            ) : null}
-          </>
+        <p className="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
+          {item.failure.message}
+        </p>
+        {item.failure.detail || item.failure.code ? (
+          <div className="ms-7 pb-1">
+            <ErrorDetails
+              detail={[item.failure.detail, item.failure.code ? `Code: ${item.failure.code}` : null]
+                .filter(Boolean)
+                .join("\n")}
+            />
+          </div>
         ) : null}
         {verificationUrl !== undefined ? (
           <div className="ms-7 pb-1">

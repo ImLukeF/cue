@@ -1132,9 +1132,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "cli-command",
-    title: msg("up command"),
+    title: msg("cue command"),
     to: "/settings/about",
-    searchTerms: [msg("up t3 cli terminal shell path install command line")],
+    searchTerms: [msg("cue cli terminal shell path install command line")],
     desktopOnly: true,
   },
   {

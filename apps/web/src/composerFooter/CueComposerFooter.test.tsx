@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The jsdom test environment cannot load this repo's test setup (it imports
@@ -47,6 +48,8 @@ vi.mock("../components/ui/tooltip", () => ({
   TooltipPopup: ({ children }: { children: ReactNode }) => (
     <span data-testid="tooltip">{children}</span>
   ),
+  useTooltipScrollTracker: () => null,
+  useTooltipHoldPositionOnExit: () => false,
 }));
 
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
@@ -112,9 +115,7 @@ function modelPicker(
   );
 }
 
-function footerProps(
-  overrides: Partial<CueComposerFooterProps> = {},
-): CueComposerFooterProps {
+function footerProps(overrides: Partial<CueComposerFooterProps> = {}): CueComposerFooterProps {
   return {
     attach: { input: <input type="file" className="hidden" />, open: spies.onAttach },
     modelPicker: modelPicker(),
@@ -141,7 +142,11 @@ let container: HTMLDivElement;
 
 function render(footer: CueComposerFooterProps) {
   return act(async () => {
-    root.render(<FooterRow footer={footer} />);
+    root.render(
+      <GTProvider locale="en" translations={{}}>
+        <FooterRow footer={footer} />
+      </GTProvider>,
+    );
   });
 }
 
@@ -253,7 +258,7 @@ describe("CueComposerFooter", () => {
           element.querySelector('[data-chat-provider-model-picker-label="true"]')?.textContent ??
           element.textContent,
       );
-    expect(left).toEqual(["Attach files", "Claude · Opus 5.5", "Access: Full access"]);
+    expect(left).toEqual(["Attach files", "Claude Opus 5.5", "Access: Full access"]);
     const right = container.querySelector('[data-chat-composer-actions="right"]')!;
     expect(
       Array.from(right.querySelectorAll("button")).map((button) =>
@@ -262,10 +267,10 @@ describe("CueComposerFooter", () => {
     ).toEqual(["Send message"]);
   });
 
-  it("shows the provider and model in one label, and keeps upstream's trigger for several models", async () => {
+  it("shows the model without repeating the provider name, and keeps upstream's trigger for several models", async () => {
     await render(footerProps());
     const label = container.querySelector('[data-chat-provider-model-picker-label="true"]');
-    expect(label?.textContent).toBe("Claude · Opus 5.5");
+    expect(label?.textContent).toBe("Opus 5.5");
 
     await render(
       footerProps({
@@ -280,7 +285,13 @@ describe("CueComposerFooter", () => {
     ).not.toContain("Claude ·");
 
     surface.composerFooter = "upstream";
-    await act(async () => root.render(modelPicker()));
+    await act(async () =>
+      root.render(
+        <GTProvider locale="en" translations={{}}>
+          {modelPicker()}
+        </GTProvider>,
+      ),
+    );
     expect(
       container.querySelector('[data-chat-provider-model-picker-label="true"]')?.textContent,
     ).toBe("Opus 5.5");
@@ -406,13 +417,13 @@ describe("CueComposerFooter", () => {
     expect(visibleSequence()).toEqual([
       "Attach files",
       "|",
-      "Claude · Opus 5.5",
+      "Claude Opus 5.5",
       "|",
       "Access: Full access",
     ]);
 
     await render(footerProps({ attach: null }));
-    expect(visibleSequence()).toEqual(["Claude · Opus 5.5", "|", "Access: Full access"]);
+    expect(visibleSequence()).toEqual(["Claude Opus 5.5", "|", "Access: Full access"]);
   });
 
   it("never doubles, leads or trails a separator while controls fold", async () => {
@@ -487,6 +498,6 @@ describe("CueComposerFooter", () => {
   it("leaves out the paperclip and its separator without attachments", async () => {
     await render(footerProps({ attach: null }));
     expect(container.querySelector('[aria-label="Attach files"]')).toBeNull();
-    expect(visibleSequence()[0]).toBe("Claude · Opus 5.5");
+    expect(visibleSequence()[0]).toBe("Claude Opus 5.5");
   });
 });

@@ -1,3 +1,4 @@
+import { GTProvider } from "gt-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 // The jsdom test environment cannot load this repo's test setup (it imports
@@ -43,6 +44,8 @@ vi.mock("../components/ui/tooltip", () => ({
   TooltipTrigger: ({ render, children }: { render: ReactElement; children?: ReactNode }) =>
     children === undefined ? render : cloneElement(render, undefined, children),
   TooltipPopup: () => null,
+  useTooltipScrollTracker: () => null,
+  useTooltipHoldPositionOnExit: () => false,
 }));
 vi.mock("../components/ProjectFavicon", () => ({
   ProjectFavicon: ({ project }: { project: { title: string } }) => (
@@ -103,17 +106,19 @@ let root: Root;
 async function renderHeader() {
   await act(async () =>
     root.render(
-      <ChatHeader
-        activeThreadEnvironmentId={ENV}
-        activeThreadId={THREAD}
-        activeThreadTitle="Find the worktree fixes"
-        isServerThread
-        activeProject={NO_PROJECT as never}
-        parentThreadLink={null}
-        onOpenThread={vi.fn()}
-        rightPanelOpen={false}
-        onNewThreadInProject={vi.fn()}
-      />,
+      <GTProvider locale="en" translations={{}}>
+        <ChatHeader
+          activeThreadEnvironmentId={ENV}
+          activeThreadId={THREAD}
+          activeThreadTitle="Find the worktree fixes"
+          isServerThread
+          activeProject={NO_PROJECT as never}
+          parentThreadLink={null}
+          onOpenThread={vi.fn()}
+          rightPanelOpen={false}
+          onNewThreadInProject={vi.fn()}
+        />
+      </GTProvider>,
     ),
   );
 }
@@ -156,7 +161,7 @@ describe("the chat header", () => {
     );
     expect(
       container.querySelector('[aria-label="Linked projects: Cue, Kv store"]')?.textContent,
-    ).toBe("UPKV");
+    ).toBe("CUKV");
     expect(container.querySelector('[data-testid="run-badge"]')).not.toBeNull();
   });
 });

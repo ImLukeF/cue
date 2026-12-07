@@ -13,9 +13,7 @@ describe("brand-assets", () => {
       "assets/nightly/app-icon.icon",
       "assets/prod/app-icon.icon",
     ]);
-    expect(BRAND_ASSET_PATHS.developmentDesktopIconPng).toMatch(
-      /^assets\/dev\/cue-blueprint-/,
-    );
+    expect(BRAND_ASSET_PATHS.developmentDesktopIconPng).toMatch(/^assets\/dev\/cue-blueprint-/);
     // Like V1, nightly builds use the blueprint artwork.
     expect(BRAND_ASSET_PATHS.nightlyMacIconPng).toMatch(/^assets\/dev\/cue-blueprint-/);
     expect(BRAND_ASSET_PATHS.productionMacIconPng).toMatch(/^assets\/prod\/cue-/);

@@ -1126,10 +1126,7 @@ function formatV1CutoverReport(report: V1CutoverReport): string {
     `- Started: ${report.startedAt}, finished: ${report.finishedAt}`,
     `- Backup: ${report.backupDir}`,
     ...(failed.length === 0
-      ? [
-          `- Undo: quit Cue, then run \`${report.restoreCommand}\``,
-          "- Result: all checks passed",
-        ]
+      ? [`- Undo: quit Cue, then run \`${report.restoreCommand}\``, "- Result: all checks passed"]
       : [
           `- Result: ${failed.length} check(s) differ, see below. The v2 database was not created and the V1 data was not changed.`,
         ]),

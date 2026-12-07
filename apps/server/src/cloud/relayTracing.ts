@@ -45,7 +45,8 @@ export const relayLayer = (
         // Cue: the Settings switch stops relay traces at once, including queued ones.
         {
           isEnabled: () =>
-            allowedFor(environment, undefined) && !TelemetryOptOut.isOptedOutUnsafe(optOut.filePath),
+            allowedFor(environment, undefined) &&
+            !TelemetryOptOut.isOptedOutUnsafe(optOut.filePath),
         },
       );
     }),
