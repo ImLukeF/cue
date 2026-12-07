@@ -170,5 +170,5 @@ export const THEME_GUIDE = [
   ...THEME_CSS_HOOKS.map((hook) => `- ${hook.selector}: ${hook.styles}`),
   "",
   "You cannot see the result. Make small changes, then ask the user how it looks.",
-  "To undo, set `t3-code`, the stock Cue theme, or another built-in theme. An empty `current` means the stock theme or no environment theme.",
+  "To undo, set `cue` (Cue's default theme), `t3-code` (Classic), or another built-in theme. Users can also press Cmd+Option+Shift+Esc (Ctrl+Alt+Shift+Esc on Windows/Linux) at any time to reset the UI theme.",
 ].join("\n");

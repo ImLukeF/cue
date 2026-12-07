@@ -192,6 +192,9 @@ if [[ "$DO_RELEASE" -eq 1 ]]; then
         }
         fs.writeFileSync(ymlPath, updated.join("\n"));
       ' "$dmg"
+      if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -f Casks/cue.rb ]]; then
+        node scripts/update-homebrew-cask.ts --version "$VERSION" --dmg "$dmg"
+      fi
     done
   fi
   if [[ "$DO_PUBLISH" -eq 1 ]]; then

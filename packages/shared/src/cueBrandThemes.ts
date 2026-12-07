@@ -182,3 +182,5 @@ export const CUE_BRAND_THEMES: ReadonlyArray<ThemeDefinition> = [
   CUE_ELECTRIC_THEME,
   CUE_OCEAN_THEME,
 ];
+
+export const CUE_BRAND_THEME_IDS = ["cue-electric", "cue-ocean"] as const;

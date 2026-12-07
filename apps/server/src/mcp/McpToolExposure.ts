@@ -31,6 +31,7 @@ const SEARCH_ONLY_PREFIXES = [
   "ci_",
   "t3_environment_",
   "t3_theme_",
+  "cue_panel_",
   "t3_attachment_",
   "t3_worktree_",
   "t3_mcp_server",

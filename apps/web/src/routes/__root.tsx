@@ -29,6 +29,8 @@ import { DevReplayHost } from "../components/DevReplayHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { CueIntroSplashHost } from "../components/onboarding/CueIntroSplashDialog";
 import { CueConnectSplashHost } from "../components/cloud/CueConnectSplashDialog";
+import { CueUiSafetyHost } from "../components/cue/CueUiSafetyHost";
+import { SubagentPeekHost } from "../components/cue/SubagentPeekHost";
 import { BootSplash } from "../components/BootSplash";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { ConnectSignIn } from "../connectSignIn/ConnectSignIn";
@@ -238,6 +240,8 @@ function RootRouteBranch() {
       <UseInAnotherAppDialogHost />
       <CueIntroSplashHost autoOpen={!isWelcome} />
       <CueConnectSplashHost />
+      <CueUiSafetyHost />
+      <SubagentPeekHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );

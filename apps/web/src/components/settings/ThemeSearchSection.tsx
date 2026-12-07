@@ -315,7 +315,17 @@ export function ThemeSearchSection({
           <T>Search community themes</T>
         </h3>
         <p className="mt-0.5 text-muted-foreground text-xs">
-          <T>Find open-source themes from Open VSX.</T>
+          <T>Find open-source themes from Open VSX, or browse the </T>
+          <a
+            className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+            href="https://cue.heyparley.app/community"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <T>Cue community gallery</T>
+            <ExternalLinkIcon className="size-3" />
+          </a>
+          .
         </p>
       </div>
       <InputGroup>

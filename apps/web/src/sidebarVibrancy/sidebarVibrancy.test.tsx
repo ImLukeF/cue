@@ -22,6 +22,7 @@ import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 
 import tailwindcss from "@tailwindcss/vite";
+import { GTProvider } from "gt-react";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite-plus";
@@ -97,22 +98,24 @@ async function launchBrowser(): Promise<Browser | null> {
 
 /** Upstream's sidebar layout as AppSidebarLayout composes it: one selected row with a status pulse. */
 const LAYOUT = renderToStaticMarkup(
-  <SidebarProvider>
-    <Sidebar side="left" collapsible="offcanvas" data-app-sidebar="">
-      <SidebarContent>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton isActive>
-              <span className="size-2 rounded-full bg-info animate-status-pulse" data-pulse />
-              <span>Review the release</span>
-            </SidebarMenuButton>
-            <div className="border-l border-sidebar-border" data-sub-border />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarContent>
-    </Sidebar>
-    <SidebarInset className="h-dvh" />
-  </SidebarProvider>,
+  <GTProvider locale="en" translations={{}}>
+    <SidebarProvider>
+      <Sidebar side="left" collapsible="offcanvas" data-app-sidebar="">
+        <SidebarContent>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive>
+                <span className="size-2 rounded-full bg-info animate-status-pulse" data-pulse />
+                <span>Review the release</span>
+              </SidebarMenuButton>
+              <div className="border-l border-sidebar-border" data-sub-border />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarContent>
+      </Sidebar>
+      <SidebarInset className="h-dvh" />
+    </SidebarProvider>
+  </GTProvider>,
 );
 
 interface Document {
@@ -227,11 +230,11 @@ const CUE_SIDEBAR = {
     text: rgbaOf(LIGHT_COLORS.sidebarForeground, 1),
   },
   dark: {
-    sidebar: rgbaOf(DARK_COLORS.canvas, 0.34),
-    row: [214, 216, 222, 0.07] as Rgba,
-    edge: [214, 216, 222, 0.04] as Rgba,
-    border: [214, 216, 222, 0.08] as Rgba,
-    text: [214, 216, 222, 0.94] as Rgba,
+    sidebar: rgbaOf(DARK_COLORS.sidebar, 0.34),
+    row: [116, 184, 161, 0.18] as Rgba,
+    edge: [216, 218, 223, 0.08] as Rgba,
+    border: [216, 218, 223, 0.1] as Rgba,
+    text: [216, 218, 223, 0.96] as Rgba,
   },
 } as const;
 
@@ -311,7 +314,7 @@ describe.skipIf(browser === null)("sidebar vibrancy CSS (real styles in Chromium
       [100, 1],
     ] as const) {
       const dark = await paint({ theme: CUE_THEME, mode: "dark", glassOpacity });
-      expectColor(dark.sidebar, rgbaOf(DARK_COLORS.canvas, expectedAlpha));
+      expectColor(dark.sidebar, rgbaOf(DARK_COLORS.sidebar, expectedAlpha));
       expect(await windowAlphaAt(page, 100, 400)).toBeCloseTo(expectedAlpha, 1);
     }
     const light = await paint({ theme: CUE_THEME, mode: "light", glassOpacity: 40 });

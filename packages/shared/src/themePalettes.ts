@@ -1,7 +1,8 @@
 import { CUE_DARK_THEME_ID, CUE_LIGHT_THEME_ID, CUE_THEME_ID } from "./cueTheme.ts";
+import { CUE_BRAND_THEME_IDS } from "./cueBrandThemes.ts";
 
 export { CUE_DARK_THEME_ID, CUE_LIGHT_THEME_ID, CUE_THEME, CUE_THEME_ID } from "./cueTheme.ts";
-export { CUE_BRAND_THEMES } from "./cueBrandThemes.ts";
+export { CUE_BRAND_THEMES, CUE_BRAND_THEME_IDS } from "./cueBrandThemes.ts";
 
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
@@ -18,8 +19,7 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   CUE_THEME_ID,
   CUE_LIGHT_THEME_ID,
   CUE_DARK_THEME_ID,
-  "cue-electric",
-  "cue-ocean",
+  ...CUE_BRAND_THEME_IDS,
   "t3-chat-dark",
   "t3-grove",
   "t3-ocean",
