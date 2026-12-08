@@ -1724,6 +1724,7 @@ export const ReleaseServiceLive = Layer.effect(
         let summary = isAppInstall ? "Deployed. Please restart the app." : "Deployed cleanly.";
         let step = isAppInstall ? "Deployed · restart app" : "Deployed";
         let detail = `Ran: ${command}`;
+        let autoRestarted = false;
 
         if (isMac && isAppInstall && !isSelf && autoRestartApp && detected) {
           yield* updateJob(jobId, {
@@ -1731,6 +1732,7 @@ export const ReleaseServiceLive = Layer.effect(
           });
           const restarted = yield* Effect.promise(() => restartMacApp(detected.appPath));
           if (restarted.restarted) {
+            autoRestarted = true;
             summary = `Deployed and restarted ${detected.appName}.`;
             step = `Deployed · restarted ${detected.appName}`;
           } else {
@@ -1745,7 +1747,9 @@ export const ReleaseServiceLive = Layer.effect(
           if (merged.prUrl) detail = `${detail}\nMerged: ${merged.prUrl}`;
         }
 
-        const canRestart = Boolean(isMac && isAppInstall && (isSelf || detected !== null));
+        const canRestart = Boolean(
+          isMac && isAppInstall && !autoRestarted && (isSelf || detected !== null),
+        );
         const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
         yield* notifyThread(jobId, threadId, "completed", summary, detail);
         yield* updateJob(
@@ -2129,6 +2133,11 @@ export const ReleaseServiceLive = Layer.effect(
       if (!result.restarted) {
         return yield* new TaskError({ message: result.detail });
       }
+      yield* updateJob(key, {
+        canRestart: false,
+        step: TrimmedNonEmptyString.make(`Deployed · restarted ${job.projectTitle}`),
+        summary: `Deployed and restarted ${job.projectTitle}.`,
+      });
       return result;
     });
 

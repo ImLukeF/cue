@@ -241,6 +241,38 @@ describe("summarizeDeployQueue", () => {
     expect(summary.totalCount).toBe(5);
   });
 
+  it("does not show a Restart button for apps that were already auto-restarted", () => {
+    const autoRestarted = makeReleaseJob({
+      id: TrimmedNonEmptyString.make("rel-auto-restarted"),
+      status: "succeeded",
+      canRestart: false,
+      step: TrimmedNonEmptyString.make("Deployed · restarted Halo"),
+      summary: "Deployed and restarted Halo.",
+    });
+    const legacyAutoRestarted = makeReleaseJob({
+      id: TrimmedNonEmptyString.make("rel-legacy-restarted"),
+      status: "succeeded",
+      canRestart: undefined,
+      step: TrimmedNonEmptyString.make("Deployed · restarted Halo"),
+      summary: "Deployed and restarted Halo.",
+    });
+    const manualRestartNeeded = makeReleaseJob({
+      id: TrimmedNonEmptyString.make("rel-manual-restart"),
+      status: "succeeded",
+      canRestart: undefined,
+      step: TrimmedNonEmptyString.make("Deployed · restart Halo"),
+      summary: "Deployed. Please restart Halo.",
+    });
+
+    const summary = summarizeDeployQueue({
+      releases: [autoRestarted, legacyAutoRestarted, manualRestartNeeded],
+      readyCandidates: [],
+      dismissedDeployKeys: new Set(),
+    });
+
+    expect(summary.restartJobs.map((j) => j.id)).toEqual(["rel-manual-restart"]);
+  });
+
   it("collects ready-to-deploy items across all projects, deduplicates matching SHAs, and honors dismissals", () => {
     const shown = summarizeDeployQueue({
       releases: [],

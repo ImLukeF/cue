@@ -97,10 +97,10 @@ function readReleaseQueuePosition(job: ReleaseJob, fallbackPosition: number): nu
 
 function isRestartReadyJob(job: ReleaseJob): boolean {
   if (readReleaseStatus(job) !== "succeeded") return false;
-  if (job.canRestart === true) return true;
+  if (typeof job.canRestart === "boolean") return job.canRestart;
   if (job.kind !== "deploy") return false;
   const statusText = `${job.summary ?? ""} ${job.step}`;
-  return /restart/i.test(statusText);
+  return /\brestart\b/i.test(statusText);
 }
 
 function isDefaultMainBranch(branch: string | null | undefined): boolean {
