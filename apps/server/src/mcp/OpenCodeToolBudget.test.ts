@@ -129,6 +129,10 @@ describe("OpenCode session tools", () => {
       "t3_thread_read",
       "create_threads",
       "delegate_task",
+      "task_cancel",
+      "task_create",
+      "task_get",
+      "task_update",
       "orchestrator_capabilities",
       "html_render",
       "link_pull_request",
@@ -141,13 +145,13 @@ describe("OpenCode session tools", () => {
     ]) {
       expect(sent).toContain(`t3-code_${tool}`);
     }
-    // Computer use, browser, tasks, bots, automations, parley, deploy and attachments stay behind tool_search.
+    // Computer use, browser, bots, automations, admin/migration task tools, parley, deploy and attachments stay behind tool_search.
     for (const tool of [
       "computer_screenshot",
       "computer_click",
       "preview_open",
       "t3_preview_list",
-      "task_create",
+      "task_search",
       "agent_create",
       "bot_memory",
       "automation_create",
@@ -189,7 +193,7 @@ describe("OpenCode session tools", () => {
         ["attachment", "t3_attachment_prepare_upload"],
         ["worktree", "t3_worktree_handoff"],
         ["scheduled", "schedule_task"],
-        ["task", "task_create"],
+        ["task", "task_search"],
         ["agent", "agent_create"],
         ["bot", "bot_memory"],
         ["automation", "automation_create"],

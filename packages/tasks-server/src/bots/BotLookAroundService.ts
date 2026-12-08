@@ -410,12 +410,22 @@ const make = Effect.gen(function* () {
       Effect.timeoutOption(LOOK_AROUND_INTERRUPT_GRACE),
     );
     if (Option.isSome(afterInterrupt) && Option.isSome(afterInterrupt.value)) {
-      return { settled: true as const, run: null };
+      const settledRun = afterInterrupt.value.value;
+      return {
+        settled: true as const,
+        run: settledRun.status === "completed" ? settledRun : null,
+      };
     }
     const settledAfterGrace = yield* checkSettledRun(threadId).pipe(
       Effect.orElseSucceed(() => Option.none<OrchestrationV2Run>()),
     );
-    return { settled: Option.isSome(settledAfterGrace), run: null };
+    if (Option.isSome(settledAfterGrace)) {
+      return {
+        settled: true as const,
+        run: settledAfterGrace.value.status === "completed" ? settledAfterGrace.value : null,
+      };
+    }
+    return { settled: false as const, run: null };
   });
 
   const readFinalAssistantReply = Effect.fn("BotLookAroundService.readFinalAssistantReply")(

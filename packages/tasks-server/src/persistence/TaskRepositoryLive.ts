@@ -2581,14 +2581,21 @@ const makeTaskRepository = Effect.gen(function* () {
     Request: Schema.Struct({
       taskId: TaskId,
       kindsJson: Schema.NullOr(Schema.String),
+      beforeEventId: Schema.NullOr(TaskEventId),
       limit: Schema.Number,
     }),
     Result: TaskEventDbRow,
-    execute: ({ taskId, kindsJson, limit }) => sql`
+    execute: ({ taskId, kindsJson, beforeEventId, limit }) => sql`
       SELECT id, task_id AS "taskId", kind, payload_json AS "payload", created_at AS "createdAt"
       FROM task_events
       WHERE task_id = ${taskId}
         AND (${kindsJson} IS NULL OR kind IN (SELECT value FROM json_each(${kindsJson})))
+        AND (
+          ${beforeEventId} IS NULL
+          OR (created_at, rowid) < (
+            SELECT created_at, rowid FROM task_events WHERE id = ${beforeEventId} AND task_id = ${taskId}
+          )
+        )
       ORDER BY created_at DESC, rowid DESC
       LIMIT ${limit}
     `,
@@ -2598,6 +2605,7 @@ const makeTaskRepository = Effect.gen(function* () {
     taskEventRows({
       taskId: input.taskId,
       kindsJson: input.kinds === undefined ? null : JSON.stringify(input.kinds),
+      beforeEventId: input.beforeEventId ?? null,
       limit: Math.min(input.limit ?? 50, 200),
     }).pipe(
       Effect.map((rows) => ({ events: rows })),

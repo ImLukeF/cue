@@ -362,12 +362,13 @@ export const TASK_TOOL_SPECS: ReadonlyArray<TaskToolSpec> = [
     mutation: "read",
     name: "task_events",
     description:
-      "Read a task's full event history (newest first), including events truncated or omitted from the run prompt.",
+      "Read a task's event history (newest first, up to 200 per call). Pass beforeEventId (the oldest event's id from a previous call) to page through older events omitted from the run prompt.",
     inputSchema: object(
       {
         taskId: id,
         kinds: { type: "array", items: id, maxItems: 20 },
         limit: { type: "integer", minimum: 1, maximum: 200 },
+        beforeEventId: id,
       },
       ["taskId"],
     ),

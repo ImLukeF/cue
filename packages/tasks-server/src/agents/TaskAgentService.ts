@@ -461,12 +461,12 @@ ${triggerSection(trigger)}
 Task system protocol:
 - Work only on the assigned task. The task, output, and recent events above are current as of this run's start, so do not call task_get at the start (use task_events if earlier events were omitted; call task_get before writing only if another run may have changed it).
 ${claimLine(task, runId)}
-- Downstream task ancestry is recorded automatically from this thread; when this run ends, the server automatically promotes the next queued task for your queue.
-- End the run with a single final task_update setting the target status and assigneeAgentRunId: null (reopening or releasing ends the run immediately, so finish everything else first). Use status "${BLOCKED_TASK_STATUS}" with the blocker and what you need in output if you cannot continue.
-- If you end without releasing the task, finish with a fenced task_agent_result JSON block (its "status" never overrides a status you already set):
+- Downstream task ancestry is recorded automatically from this thread; when this run completes, the server automatically promotes the next queued task for your queue.
+- End the run with a single final task_update setting assigneeAgentRunId: null and the target status ("To Verify" when done, "Needs You" with your question at the top of output when a person must decide, or "${BLOCKED_TASK_STATUS}" with the blocker in output if you cannot continue). Releasing ends the run immediately, so finish everything else first.
+- If you end without releasing the task, finish with a fenced task_agent_result JSON block. Its "status" never overrides a status you set during this run; include an existing status name (such as "To Verify", "Needs You", or "${BLOCKED_TASK_STATUS}") if you did not set one:
 
 ~~~task_agent_result
-{"summary":"Outcome summary.","blocked":false,"events":[]}
+{"status":"To Verify","summary":"Outcome summary.","blocked":false,"events":[]}
 ~~~`.trim();
 }
 
@@ -563,16 +563,26 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
-  /** True while the thread is legitimately waiting on a delegate, PR watch, background task, or pending request. */
-  const threadHasPendingWork = (threadId: ThreadId) =>
-    threads.getThreadShell(threadId).pipe(
-      Effect.map((shell) => {
-        if (shell === null) return false;
-        if (shell.pendingRuntimeRequest != null) return true;
-        return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []);
-      }),
-      Effect.orElseSucceed(() => false),
-    );
+  /** Tracks when pending delegates/watches/wake-ups were last seen per run, so grace restarts after they clear. */
+  const pendingWorkSeenAt = new Map<TaskAgentRunId, number>();
+
+  /** True while the thread is waiting on a delegate, undelivered wake-up, PR watch, background task, or pending request. */
+  const threadHasPendingWork = Effect.fn("TaskAgentService.threadHasPendingWork")(function* (
+    threadId: ThreadId,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (shell !== null) {
+      if (shell.pendingRuntimeRequest != null) return true;
+      if (backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])) return true;
+    }
+    if (typeof threads.delegatedTaskResultPending === "function") {
+      const pendingWake = yield* threads
+        .delegatedTaskResultPending(threadId)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (pendingWake) return true;
+    }
+    return false;
+  });
 
   const reportUnattendedRunProblem = (input: {
     readonly task: Task;
@@ -599,20 +609,20 @@ const make = Effect.gen(function* () {
     Queue.offer(jobs, { type: "task", input }).pipe(Effect.asVoid);
 
   /**
-   * Deterministic server-side FIFO queue promotion: when a tagged queue worker
-   * finishes a run (for any reason, including crash) and has no active run or
-   * task left in its start status or In Progress, promote the bottom Queued
-   * (or legacy Backlog) task with its trigger tags to its first start status.
+   * Server-side FIFO queue promotion for `To Do` queue workers: after a normal
+   * completion, if the agent has no active run and no task waiting in its start
+   * statuses, promote the bottom Queued (or legacy Backlog) task to `To Do`.
    */
   const promoteNextQueuedTask = Effect.fn("TaskAgentService.promoteNextQueuedTask")(
     function* (agentId: TaskAgent["id"], finishedTaskId: Task["id"]) {
       const agentOption = yield* repository.getAgentById({ id: agentId });
       if (Option.isNone(agentOption)) return;
       const agent = agentOption.value;
+      const todoStatus = agent.startStatuses.find((status) => sameTaskStatus(status, "To Do"));
       if (
         !agent.enabled ||
         agent.archivedAt !== null ||
-        agent.startStatuses.length === 0 ||
+        todoStatus === undefined ||
         agent.startTags.length === 0 ||
         agent.startRunStatuses.length > 0
       ) {
@@ -620,24 +630,19 @@ const make = Effect.gen(function* () {
       }
       const activeRuns = yield* repository.listAllActiveAgentRuns();
       if (activeRuns.some((active) => active.agentId === agent.id)) return;
-      const busyStatuses: string[] = [...agent.startStatuses];
-      if (!busyStatuses.some((status) => sameTaskStatus(status, "In Progress"))) {
-        busyStatuses.push("In Progress");
-      }
       const projectFilter = agent.projectId === null ? {} : { projectId: agent.projectId };
-      for (const status of busyStatuses) {
-        const inFlight = yield* repository.search({
+      for (const status of agent.startStatuses) {
+        const waiting = yield* repository.search({
           ...projectFilter,
           tags: agent.startTags,
           status,
           limit: 1,
         });
-        if (inFlight.length > 0) return;
+        if (waiting.length > 0) return;
       }
       const workflowVersion = yield* repository.workflowVersion();
       const queueStatus = workflowVersion === LEGACY_TASK_WORKFLOW_VERSION ? "Backlog" : "Queued";
-      const targetStatus = agent.startStatuses[0]!;
-      if (sameTaskStatus(queueStatus, targetStatus)) return;
+      if (sameTaskStatus(queueStatus, todoStatus)) return;
       const candidates = yield* repository.search({
         ...projectFilter,
         tags: agent.startTags,
@@ -657,7 +662,7 @@ const make = Effect.gen(function* () {
       const updated = yield* repository.update({
         actor: { type: "server" },
         id: next.id,
-        status: targetStatus,
+        status: todoStatus,
       });
       yield* scheduleTaskChanged({ task: updated, reason: "updated" }).pipe(Effect.forkDetach);
     },
@@ -673,7 +678,21 @@ const make = Effect.gen(function* () {
     repository,
     scheduleTaskChanged,
     recordRunFinished,
-    onRunFinalized: ({ agentId, taskId }) => promoteNextQueuedTask(agentId, taskId),
+    // Inline callback sharing consumeResult's span.
+    onRunFinalized: Effect.fnUntraced(function* ({ agentId, taskId, status, summary }) {
+      if (status === "completed") {
+        yield* promoteNextQueuedTask(agentId, taskId);
+        return;
+      }
+      if (status === "blocked") {
+        const task = yield* repository
+          .getById({ id: taskId })
+          .pipe(Effect.orElseSucceed(() => Option.none<Task>()));
+        if (Option.isSome(task)) {
+          yield* reportUnattendedRunProblem({ task: task.value, status: "blocked", summary });
+        }
+      }
+    }),
   });
 
   const randomId = (prefix: string) =>
@@ -825,11 +844,18 @@ const make = Effect.gen(function* () {
       // A run stopped mid-turn releases from its v2 run's terminal event instead.
       Effect.tap((finalized) =>
         finalized
-          ? releaseEndedRunSessions(input.run.threadId).pipe(
+          ? Effect.sync(() => {
+              pendingWorkSeenAt.delete(input.run.id);
+            }).pipe(
+              Effect.andThen(releaseEndedRunSessions(input.run.threadId)),
               Effect.andThen(
                 recordRunFinished({ runId: input.run.id, reasonCode: input.reasonCode }),
               ),
-              Effect.andThen(promoteNextQueuedTask(input.run.agentId, input.run.taskId)),
+              Effect.andThen(
+                input.status === "completed"
+                  ? promoteNextQueuedTask(input.run.agentId, input.run.taskId)
+                  : Effect.void,
+              ),
             )
           : Effect.void,
       ),
@@ -1051,6 +1077,7 @@ const make = Effect.gen(function* () {
       const runAgeMs = Date.parse(timestamp) - Date.parse(run.startedAt);
       switch (state.type) {
         case "active":
+          pendingWorkSeenAt.delete(run.id);
           return;
         case "missing-thread":
         case "not-started": {
@@ -1077,8 +1104,8 @@ const make = Effect.gen(function* () {
         case "ended": {
           const { latest } = state;
           const endedAt = latest.completedAt === null ? timestamp : iso(latest.completedAt);
-          const graceExpired =
-            Date.parse(timestamp) - Date.parse(endedAt) > PENDING_RESULT_CONSUMPTION_TIMEOUT_MS;
+          const nowMs = Date.parse(timestamp);
+          const graceExpired = nowMs - Date.parse(endedAt) > PENDING_RESULT_CONSUMPTION_TIMEOUT_MS;
           if (latest.status === "completed") {
             const reply = yield* threads.getThreadRecords(run.threadId, ["messages"], {
               messageRoles: ["assistant"],
@@ -1093,10 +1120,16 @@ const make = Effect.gen(function* () {
                 createdAt: iso(message.updatedAt),
               }))
             ) {
+              pendingWorkSeenAt.delete(run.id);
               return;
             }
-            if (!graceExpired) return;
-            if (yield* threadHasPendingWork(run.threadId)) return;
+            if (yield* threadHasPendingWork(run.threadId)) {
+              pendingWorkSeenAt.set(run.id, nowMs);
+              return;
+            }
+            const graceBaseMs = Math.max(Date.parse(endedAt), pendingWorkSeenAt.get(run.id) ?? 0);
+            if (nowMs - graceBaseMs <= PENDING_RESULT_CONSUMPTION_TIMEOUT_MS) return;
+            pendingWorkSeenAt.delete(run.id);
             yield* finishUnrecoverableRun({
               run,
               task: currentTask,

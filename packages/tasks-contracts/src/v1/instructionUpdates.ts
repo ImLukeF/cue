@@ -243,7 +243,7 @@ Reviewer, started by its own tag or status:
     briefName: "Server queue promotion update",
     summary:
       "Removes manual queue hand-off, foreground-only command bans and repeated protocol rules from default task prompts.",
-    why: "Cue now promotes the next Queued task on the server whenever a worker run ends, and waits for delegates or background tasks instead of failing runs. Keeping manual queue hand-offs and foreground-only rules in prompts wastes calls and contradicts background tools.",
+    why: "Cue now promotes the next Queued task on the server when a worker run completes, and waits for delegates or background tasks instead of failing runs. Keeping manual queue hand-offs and foreground-only rules in prompts wastes calls and contradicts background tools.",
     changes: [
       {
         kind: "prompt",
@@ -261,7 +261,7 @@ Choosing the agent: unless the user's recorded preferences or explicit words alr
 
 Assignment: add the chosen agent's trigger tag and record its id in metadata.targetAgentId. A run id exists only after the run starts.
 
-Queue: an agent works through its tasks one at a time. task_context's agents shows each agent's queue, so no task_search or agent_get is needed before creating. If the agent has no task in its start status, none In Progress and none active, create the first task directly in its start status so it starts now, and any further ones in Queued. Otherwise create them all in Queued; the server promotes the next Queued task when a run ends. Use Idea only for ideas the user has not approved yet. Create several tasks in one task_create call (tasks), in the order they should run: new tasks go to the top of the list and queues run from the bottom, so they run in the order given and no reorder is needed. An agent without start statuses starts on its tag in any status, so add the tag only when the task should start. Never start several tasks of one queue at once unless the user asked for fan-out.`,
+Queue: an agent works through its tasks one at a time. task_context's agents shows each agent's queue, so no task_search or agent_get is needed before creating. If the agent has no task in its start status, none In Progress and none active, create the first task directly in its start status so it starts now, and any further ones in Queued. Otherwise create them all in Queued; the server promotes the next Queued task when a run completes. Use Idea only for ideas the user has not approved yet. Create several tasks in one task_create call (tasks), in the order they should run: new tasks go to the top of the list and queues run from the bottom, so they run in the order given and no reorder is needed. An agent without start statuses starts on its tag in any status, so add the tag only when the task should start. Never start several tasks of one queue at once unless the user asked for fan-out.`,
       },
       {
         kind: "prompt",
