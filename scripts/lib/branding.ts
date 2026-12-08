@@ -507,6 +507,11 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
   { path: "apps/desktop/resources/dmg/dmg-background-nightly.svg", forbids: ["T3 Code"] },
   { path: ".gitignore", requires: [".cue"] },
   { path: ".env.example", forbids: ["relay.t3.codes", "T3CODE_CLERK_PUBLISHABLE_KEY=pk_"] },
+  {
+    path: "apps/mobile-nitro/src/cloud/config.ts",
+    requires: ['"https://connect.heyparley.app"'],
+    forbids: ["relay.t3.codes", "Y2xlcmsudDMuY29kZXMk"],
+  },
   { path: "apps/web/vercel.ts", requires: ['"cue.heyparley.app"'], forbids: ["t3.codes"] },
   {
     path: "apps/web/wrangler.jsonc",
