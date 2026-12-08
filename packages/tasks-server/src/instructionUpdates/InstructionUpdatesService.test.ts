@@ -276,11 +276,16 @@ it.effect(
       });
 
       const applied = yield* botGuidance;
+      const botAgentCreation = INSTRUCTION_UPDATES.find(
+        (entry) => entry.id === BOT_ENTRY,
+      )?.changes.find((change) => change.kind === "prompt" && change.field === "agentCreation");
       assert.strictEqual(applied?.state, "applied");
       assert.deepStrictEqual(applied?.decidedBy, { kind: "auto", name: null });
       assert.strictEqual(
         (yield* prompts.getState).settings.agentCreation,
-        DEFAULT_TASK_PROMPT_SETTINGS.agentCreation,
+        botAgentCreation?.kind === "prompt"
+          ? botAgentCreation.after
+          : DEFAULT_TASK_PROMPT_SETTINGS.agentCreation,
       );
     }).pipe(Effect.provide(layer())),
 );

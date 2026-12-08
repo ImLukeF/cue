@@ -1,24 +1,12 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { McpSchema } from "effect/ai";
 import {
   McpInvocationContext,
   McpToolAccess,
   resultToolkitRegistration,
-  ThreadManagementService,
 } from "../../../../apps/server/src/extensionApi.ts";
 import { ReleaseService } from "./ReleaseService.ts";
-
-export const ReleaseToolkit = Toolkit.make(
-  Tool.make("thread_deploy", {
-    description:
-      "Deploy this thread's work, exactly like the Deploy button: merges the thread's latest commit to the project's main branch, then runs the project's deploy command in a temporary copy. Call it only when the user asks you to deploy in this turn. Commit your work first. It runs in the background; the result is posted to this thread when it finishes.",
-    success: McpSchema.CallToolResult,
-    failure: OrchestratorMcpFailure,
-  })
-    .addDependency(McpInvocationContext)
-    .addDependency(ThreadManagementService),
-);
+import { ReleaseToolkit } from "./ReleaseToolDefinitions.ts";
 
 const handlers = McpToolAccess.toLayer(
   ReleaseToolkit,

@@ -3,6 +3,7 @@ import {
   TASK_STATUS_CHANGED_EVENT,
   TaskEventId,
   TaskStatusChangedPayload,
+  type TaskAgentId,
   type TaskAgentRunId,
   type TaskId,
 } from "@t3tools/tasks-contracts/v1";
@@ -85,6 +86,10 @@ export const makeTaskAgentResultConsumer =
       readonly runId: TaskAgentRunId;
       readonly reasonCode: AgentRunReasonCode;
     }) => Effect.Effect<void>;
+    readonly onRunFinalized?: (input: {
+      readonly agentId: TaskAgentId;
+      readonly taskId: TaskId;
+    }) => Effect.Effect<void>;
   }) =>
   (input: { readonly threadId: ThreadId; readonly markdown: string; readonly createdAt: string }) =>
     Effect.gen(function* () {
@@ -103,10 +108,18 @@ export const makeTaskAgentResultConsumer =
       });
       if (!claimed) return true;
       const taskOption = yield* repository.getById({ id: run.taskId });
-      const recordFinished = (finalized: boolean, reasonCode: AgentRunReasonCode) =>
-        finalized && deps.recordRunFinished !== undefined
-          ? deps.recordRunFinished({ runId: run.id, reasonCode })
-          : Effect.void;
+      const recordFinished = (finalized: boolean, reasonCode: AgentRunReasonCode) => {
+        if (!finalized) return Effect.void;
+        const record =
+          deps.recordRunFinished !== undefined
+            ? deps.recordRunFinished({ runId: run.id, reasonCode })
+            : Effect.void;
+        const onFinalized =
+          deps.onRunFinalized !== undefined
+            ? deps.onRunFinalized({ agentId: run.agentId, taskId: run.taskId })
+            : Effect.void;
+        return record.pipe(Effect.andThen(onFinalized));
+      };
       if (Option.isNone(taskOption)) {
         const finalized = yield* repository.finalizeAgentRun({
           id: run.id,

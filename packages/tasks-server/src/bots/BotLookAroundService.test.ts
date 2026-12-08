@@ -10,12 +10,15 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { TaskAgentId, type Bot } from "@t3tools/tasks-contracts/v1";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 
 import {
   GitWorkflowService,
@@ -83,14 +86,18 @@ const makeHarness = (options: {
     readonly updatedAt: string;
   }>;
   readonly assistantReply?: string;
+  readonly submittedOutput?: unknown;
+  readonly runStatus?: "running" | "completed";
   readonly mcpServerIds?: ReadonlyArray<string>;
 }) =>
   Effect.gen(function* () {
     const driverKind = options.driverKind ?? ProviderDriverKind.make("claudeAgent");
     const launched: Array<Record<string, unknown>> = [];
+    const interrupted: Array<Record<string, unknown>> = [];
     const seenRuntimePolicyDuringLaunch: Array<unknown> = [];
     const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
     let serviceRef: typeof BotLookAroundService.Service | null = null;
+    let currentRunStatus: "running" | "completed" = options.runStatus ?? "completed";
 
     const sqlLayer = NodeSqliteClient.layer({ filename: ":memory:" });
     const repoLayer = TaskRepositoryLive.pipe(Layer.provide(sqlLayer));
@@ -174,10 +181,24 @@ const makeHarness = (options: {
 
     const threadMgmtLayer = Layer.mock(ThreadManagementService)({
       streamDomainEvents: Stream.fromQueue(domainEvents),
+      interruptThread: (input) =>
+        Effect.sync(() => {
+          interrupted.push(input as unknown as Record<string, unknown>);
+          return { type: "interrupt_requested" } as never;
+        }),
       getThreadRecords: (threadId) =>
         Effect.succeed({
           thread: { id: threadId, projectId },
-          runs: [{ id: "run-1", status: "completed", errorMessage: null }],
+          runs: [
+            {
+              id: "run-1",
+              status: currentRunStatus,
+              errorMessage: null,
+              ...(options.submittedOutput === undefined
+                ? {}
+                : { output: { value: options.submittedOutput } }),
+            },
+          ],
           messages: [
             {
               id: "msg-1",
@@ -230,7 +251,15 @@ const makeHarness = (options: {
         return yield* effect;
       }).pipe(Effect.provide(appLayer));
 
-    return { launched, seenRuntimePolicyDuringLaunch, runWithApp };
+    return {
+      launched,
+      interrupted,
+      seenRuntimePolicyDuringLaunch,
+      setRunStatus: (status: "running" | "completed") => {
+        currentRunStatus = status;
+      },
+      runWithApp,
+    };
   });
 
 it.effect("refuses unsupported provider drivers on saveConfig and runNow", () =>
@@ -376,5 +405,115 @@ it.effect(
         startFromOrigin: true,
       });
       assert.strictEqual(outcome.started.worktreePath, "/tmp/cue-worktree-1");
+    }),
+);
+
+it.effect("accepts structured t3_submit_output even when assistant reply is plain prose", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness({
+      pullRequests: [
+        {
+          projectId,
+          repository: "acme/cue",
+          number: 77,
+          title: "Broken build",
+          url: "https://github.com/acme/cue/pull/77",
+          isDraft: false,
+          checksState: "failing",
+          headBranch: "fix/build",
+          baseBranch: "main",
+          updatedAt: "1970-01-01T00:00:00.000Z",
+        },
+      ],
+      assistantReply: "Done.",
+      submittedOutput: {
+        summary: "Found 1 broken build.",
+        findings: [
+          {
+            key: "failing_ci:acme/cue#77",
+            title: "PR #77 build failing",
+            reason: "Typecheck failed.",
+            suggestedAction: "Fix the type error.",
+            projectId,
+            prNumber: 77,
+            prUrl: "https://github.com/acme/cue/pull/77",
+            headBranch: "fix/build",
+            baseBranch: "main",
+          },
+        ],
+      },
+    });
+
+    const result = yield* h.runWithApp(
+      Effect.flatMap(BotLookAroundService, (svc) => svc.runNow(botId)),
+    );
+
+    assert.strictEqual(result.findingCount, 1);
+    assert.strictEqual(result.summary, "Found 1 broken build.");
+  }),
+);
+
+it.effect(
+  "interrupts timed-out sweep, keeps read-only protection until stopped, blocks overlap, and preserves thread link",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        runStatus: "running",
+        pullRequests: [
+          {
+            projectId,
+            repository: "acme/cue",
+            number: 88,
+            title: "Slow sweep PR",
+            url: "https://github.com/acme/cue/pull/88",
+            isDraft: false,
+            checksState: "failing",
+            headBranch: "fix/slow",
+            baseBranch: "main",
+            updatedAt: "1970-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+
+      const outcome = yield* h.runWithApp(
+        Effect.gen(function* () {
+          const svc = yield* BotLookAroundService;
+          const fiber = yield* Effect.forkChild(Effect.exit(svc.runNow(botId)));
+          yield* TestClock.adjust(Duration.minutes(4));
+          yield* TestClock.adjust(Duration.seconds(15));
+          const firstExit = yield* Fiber.join(fiber);
+          const stateAfterTimeout = yield* svc.stateForBot(botId);
+          const sweepThreadId = stateAfterTimeout?.lastThreadId ?? null;
+          const overrideWhileLingering = sweepThreadId
+            ? svc.runtimePolicyOverride({ thread: { id: sweepThreadId } })
+            : undefined;
+          const overlapExit = yield* Effect.exit(svc.runNow(botId));
+          h.setRunStatus("completed");
+          const nextRun = yield* svc.runNow(botId);
+          const overrideAfterSettled = sweepThreadId
+            ? svc.runtimePolicyOverride({ thread: { id: sweepThreadId } })
+            : undefined;
+          return {
+            firstExit,
+            stateAfterTimeout,
+            overrideWhileLingering,
+            overlapExit,
+            nextRun,
+            overrideAfterSettled,
+          };
+        }),
+      );
+
+      assert.isTrue(Exit.isFailure(outcome.firstExit));
+      assert.strictEqual(outcome.stateAfterTimeout?.lastStatus, "error");
+      assert.isNotNull(outcome.stateAfterTimeout?.lastThreadId);
+      assert.isAtLeast(h.interrupted.length, 1);
+      assert.deepStrictEqual(outcome.overrideWhileLingering, {
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "readOnly" },
+      });
+      assert.isTrue(Exit.isFailure(outcome.overlapExit));
+      assert.strictEqual(outcome.overrideAfterSettled, undefined);
+      assert.strictEqual(outcome.nextRun.findingCount, 0);
     }),
 );

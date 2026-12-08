@@ -191,7 +191,8 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   timeoutMs: Schema.optional(Schema.Finite).annotate({
-    description: "Mode 'wait' only. At most 45 s. A timeout does not cancel the child.",
+    description:
+      "Mode 'wait' only. Up to 10 min on Claude/Codex, 45 s otherwise. A timeout does not cancel the child.",
   }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
   runtimeMode: Schema.optional(
@@ -595,7 +596,7 @@ export const OrchestratorMcpThreadWaitInput = Schema.Struct({
   threadId: ThreadId,
   runId: Schema.optional(RunId),
   timeoutMs: Schema.optional(Schema.Finite).annotate({
-    description: "Default 30000, max 45000.",
+    description: "Default 30000; up to 600000 on Claude/Codex, 45000 otherwise.",
   }),
   untilDelegatedWorkSettled: Schema.optional(
     Schema.Boolean.annotate({

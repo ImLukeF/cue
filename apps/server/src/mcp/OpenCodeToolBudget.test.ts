@@ -11,12 +11,16 @@ import {
   openCodeT3McpHeaders,
 } from "../../../../packages/provider-opencode/src/server/adapter.ts";
 import { BotToolkit } from "../../../../packages/tasks-server/src/bots/BotToolDefinitions.ts";
+import { ParleyRemyToolkit } from "../../../../packages/tasks-server/src/parley/ParleyRemyToolDefinitions.ts";
+import { ReleaseToolkit } from "../../../../packages/tasks-server/src/releases/ReleaseToolDefinitions.ts";
 import { TASK_TOOL_SPECS } from "../../../../packages/tasks-server/src/tools/TaskToolDefinitions.ts";
 import { WorkspaceToolkit } from "../linkedProjects/WorkspaceMcpTools.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
+import { CuePanelsToolkit } from "./toolkits/cuePanels/tools.ts";
 import { DeviceToolkit } from "./toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
+import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import { HtmlToolkit } from "./toolkits/html/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
@@ -60,6 +64,8 @@ const cueT3Tools = [
       ...listed(AttachmentToolkit),
       ...listed(ProjectToolkit),
       ...listed(EnvironmentToolkit),
+      ...listed(CuePanelsToolkit),
+      ...listed(FeedbackToolkit),
       ...listed(PreviewControlsToolkit),
       ...listed(WorktreeToolkit),
       ...(CUE_PRODUCT_FLAGS.pullRequestAgentTools ? listed(PullRequestsToolkit) : []),
@@ -72,6 +78,8 @@ const cueT3Tools = [
       ...listed(WorkspaceToolkit),
       ...TASK_TOOL_SPECS.map(({ name, description }) => ({ name, description })),
       ...listed(BotToolkit),
+      ...listed(ReleaseToolkit),
+      ...listed(ParleyRemyToolkit),
       ...COMPUTER_USE_TOOLS.map(({ name, description }) => ({ name, description })),
       ...listed(ToolSearchToolkit),
     ].map((tool) => [tool.name, tool] as const),
@@ -114,20 +122,9 @@ describe("OpenCode session tools", () => {
     expect(rules.filter((rule) => rule.permission.startsWith("t3-code"))).toEqual([]);
   });
 
-  it("list the task, bot and thread tools from the first request, as 0.0.39 did", () => {
+  it("list core orchestration/thread tools up front and keep product/optional groups behind tool_search", () => {
     const sent = sentToModel(exposureFor());
     for (const tool of [
-      "task_create",
-      "task_context",
-      "task_update",
-      "task_get",
-      "task_search",
-      "task_event_append",
-      "agent_create",
-      "agent_run_message",
-      "bot_create",
-      "bot_memory",
-      "bot_remember",
       "t3_thread_launch",
       "t3_thread_read",
       "create_threads",
@@ -139,17 +136,25 @@ describe("OpenCode session tools", () => {
       "send_to_user",
       "request_secret",
       "provider_sign_in",
-      "instructions_update",
+      "t3_report_problem",
       "tool_search",
     ]) {
       expect(sent).toContain(`t3-code_${tool}`);
     }
-    // Computer use and the browser stay behind tool_search.
+    // Computer use, browser, tasks, bots, automations, parley, deploy and attachments stay behind tool_search.
     for (const tool of [
       "computer_screenshot",
       "computer_click",
       "preview_open",
       "t3_preview_list",
+      "task_create",
+      "agent_create",
+      "bot_memory",
+      "automation_create",
+      "instructions_update",
+      "parley_ask",
+      "thread_deploy",
+      "t3_thread_send_attachments",
     ]) {
       expect(sent).not.toContain(`t3-code_${tool}`);
     }
@@ -184,6 +189,13 @@ describe("OpenCode session tools", () => {
         ["attachment", "t3_attachment_prepare_upload"],
         ["worktree", "t3_worktree_handoff"],
         ["scheduled", "schedule_task"],
+        ["task", "task_create"],
+        ["agent", "agent_create"],
+        ["bot", "bot_memory"],
+        ["automation", "automation_create"],
+        ["instructions", "instructions_update"],
+        ["parley", "parley_ask"],
+        ["deploy", "thread_deploy"],
       ] as const) {
         expect(OPENCODE_T3_TOOL_SEARCH_INSTRUCTIONS).toContain(`\`${query}\``);
         expect((yield* exposureFor().search(SESSION, query)).map((found) => found.name)).toContain(
@@ -192,7 +204,7 @@ describe("OpenCode session tools", () => {
       }
 
       const sent = sentToModel(exposure);
-      for (const tool of ["computer_screenshot", "computer_click", "preview_open", "task_update"]) {
+      for (const tool of ["computer_screenshot", "computer_click", "preview_open"]) {
         expect(sent).toContain(`t3-code_${tool}`);
       }
       withinLimit(sent);
@@ -212,7 +224,7 @@ describe("OpenCode session tools", () => {
         expect(sent).toContain("t3-code_delegate_task");
         expect(sent).toContain(`t3-code_${searchable.at(-1)?.name}`);
       }
-      expect(sentToModel(exposure, "core")).toContain("t3-code_task_create");
+      expect(sentToModel(exposure, "core")).toContain("t3-code_t3_thread_launch");
     }),
   );
 

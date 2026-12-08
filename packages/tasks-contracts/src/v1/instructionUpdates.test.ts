@@ -75,9 +75,15 @@ describe("the brief", () => {
   });
 
   test("carries why, both texts of each change and the status mapping", () => {
+    const taskExecutionChange = statuses!.changes.find(
+      (change) => change.kind === "prompt" && change.field === "taskExecution",
+    );
+    assert.isDefined(taskExecutionChange);
     assert.include(brief, statuses!.why);
     assert.include(brief, LEGACY_TASK_PROMPT_SETTINGS.taskExecution);
-    assert.include(brief, DEFAULT_TASK_PROMPT_SETTINGS.taskExecution);
+    if (taskExecutionChange?.kind === "prompt") {
+      assert.include(brief, taskExecutionChange.after);
+    }
     assert.include(brief, "- Backlog -> Queued");
     assert.include(brief, "New: Failed");
     assert.include(brief, "Before: off. After: on.");

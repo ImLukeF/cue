@@ -26,7 +26,14 @@ export function hasPendingOnboarding(instructions: string): boolean {
  * starts as a copy of the default, so the server upgrades a retired line it
  * finds verbatim; edited lines no longer match and are left alone.
  */
+const DEFAULT_WORKFLOW_LINE =
+  "Focus on the user's request, verify changes locally, and ask before pushing, opening PRs, merging, or deploying unless asked.";
+
+const RETIRED_SOL_WORKERS_LINE =
+  "Focus on coding, fast local verification, and iterating directly with the user. When a coding iteration is ready, make a quick local git commit on the current branch (no push, PR, or merge). Do not lock up this thread with slow ceremonies (PR creation, CI waits, merges, long deploys, app builds/installs, or multi-minute scripts) unless the user explicitly asks you to run them here; Cue and background Sol workers handle reviews, merges, deploys, installs, and scheduled follow-ups in the background.";
+
 const RETIRED_DEFAULT_LINES: ReadonlyArray<readonly [string, string]> = [
+  [RETIRED_SOL_WORKERS_LINE, DEFAULT_WORKFLOW_LINE],
   [
     "Record the user's process preferences in these shared instructions (instructions_update, field per topic), not in AGENTS.md or memory files. Rules for one agent go into that agent's own instructions.",
     INSTRUCTIONS_EDITING_RULE,
@@ -67,7 +74,7 @@ export function upgradeCustomInstructions(text: string): string {
  * gets it, so it stays short. The onboarding block is meant to be removed by
  * the chat that sets the user up (instructions_update on `allChats`).
  */
-export const DEFAULT_CUSTOM_INSTRUCTIONS = `Focus on coding, fast local verification, and iterating directly with the user. When a coding iteration is ready, make a quick local git commit on the current branch (no push, PR, or merge). Do not lock up this thread with slow ceremonies (PR creation, CI waits, merges, long deploys, app builds/installs, or multi-minute scripts) unless the user explicitly asks you to run them here; Cue and background Sol workers handle reviews, merges, deploys, installs, and scheduled follow-ups in the background.
+export const DEFAULT_CUSTOM_INSTRUCTIONS = `${DEFAULT_WORKFLOW_LINE}
 ${INSTRUCTIONS_EDITING_RULE}`;
 
 /**

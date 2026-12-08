@@ -354,6 +354,15 @@ export class ScheduledTaskService extends Context.Service<
     readonly triggerWebhook: (
       request: WebhookTriggerRequest,
     ) => Effect.Effect<WebhookTriggerResult, ScheduledTaskError>;
+    /** Marks any active scheduled run on `threadId` as failed with an agent-reported problem. */
+    readonly reportThreadProblem: (input: {
+      readonly threadId: ThreadId;
+      readonly summary: string;
+      readonly outcome: "blocked" | "failed";
+    }) => Effect.Effect<
+      { readonly taskId: ScheduledTaskId; readonly title: string } | null,
+      ScheduledTaskError
+    >;
   }
 >()("t3/scheduledTasks/ScheduledTaskService") {}
 
@@ -3133,6 +3142,36 @@ export const layer = Layer.effect(
     });
     yield* scheduler.register("webhook-coalescing", dispatchPending());
 
+    const reportThreadProblem = Effect.fn("ScheduledTaskService.reportThreadProblem")(
+      function* (input: {
+        readonly threadId: ThreadId;
+        readonly summary: string;
+        readonly outcome: "blocked" | "failed";
+      }) {
+        const error = input.outcome === "blocked" ? `Blocked: ${input.summary}` : input.summary;
+        const rows = yield* sql<{ readonly task_id: string; readonly title: string }>`
+        UPDATE scheduled_tasks
+        SET last_run_status = 'failed',
+            last_run_error = ${error},
+            pending_outcome_thread_id = NULL,
+            pending_outcome_message_id = NULL
+        WHERE pending_outcome_thread_id = ${input.threadId}
+        RETURNING task_id, title
+      `.pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not record scheduled task problem.", { cause }),
+          ),
+        );
+        const matched = rows[0];
+        if (matched === undefined) return null;
+        yield* notifyChanged;
+        return {
+          taskId: ScheduledTaskId.make(matched.task_id),
+          title: matched.title,
+        };
+      },
+    );
+
     return ScheduledTaskService.of({
       list,
       subscribeList,
@@ -3146,6 +3185,7 @@ export const layer = Layer.effect(
       listWebhookDeliveries,
       getWebhookDelivery,
       triggerWebhook,
+      reportThreadProblem,
     });
   }),
 );

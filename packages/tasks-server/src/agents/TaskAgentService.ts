@@ -11,6 +11,7 @@ import {
   type TaskPromptSettings,
 } from "@t3tools/tasks-contracts/v1";
 import { CommandId, MessageId, ThreadId, type OrchestrationV2Run } from "@t3tools/contracts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { taskAgentRunEndInterruptReason } from "@t3tools/shared/taskAgentRunInterrupt";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -25,6 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import {
+  BackgroundNotices,
   forkParked,
   isActiveRun,
   ProjectStoreV2,
@@ -457,14 +459,11 @@ Agent run identity:
 - threadId: ${threadId}
 ${triggerSection(trigger)}
 Task system protocol:
-- Work only on the assigned task. The task above, its output and its recent events are current as of this run's start, so do not call task_get at the start. Call it only right before changing the task, when another run may have changed it since.
+- Work only on the assigned task. The task, output, and recent events above are current as of this run's start, so do not call task_get at the start (use task_events if earlier events were omitted; call task_get before writing only if another run may have changed it).
 ${claimLine(task, runId)}
-- Update task status and append concise findings as work proceeds.
-- Keep task output synchronized with the latest concise result when explicitly continuing work in this thread.
-- Downstream task ancestry is recorded automatically from this thread by the server.
-- Set the task's final status yourself with task_update, as your last call and with assigneeAgentRunId null in the same update. Releasing the task ends this run at once, so do everything else first; nothing is needed after it.
-- If you cannot continue, make that final update with status "${BLOCKED_TASK_STATUS}" and the blocker and what you need in the output. The run then ends as blocked, which reports it to the chat that created the task and to agents that handle blocked runs.
-- If you end without releasing the task, finish with a fenced task_agent_result JSON block. Its "status" never overrides a status you set during this run; add it, with an existing status name, only if you did not set one.
+- Downstream task ancestry is recorded automatically from this thread; when this run ends, the server automatically promotes the next queued task for your queue.
+- End the run with a single final task_update setting the target status and assigneeAgentRunId: null (reopening or releasing ends the run immediately, so finish everything else first). Use status "${BLOCKED_TASK_STATUS}" with the blocker and what you need in output if you cannot continue.
+- If you end without releasing the task, finish with a fenced task_agent_result JSON block (its "status" never overrides a status you already set):
 
 ~~~task_agent_result
 {"summary":"Outcome summary.","blocked":false,"events":[]}
@@ -564,12 +563,117 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
+  /** True while the thread is legitimately waiting on a delegate, PR watch, background task, or pending request. */
+  const threadHasPendingWork = (threadId: ThreadId) =>
+    threads.getThreadShell(threadId).pipe(
+      Effect.map((shell) => {
+        if (shell === null) return false;
+        if (shell.pendingRuntimeRequest != null) return true;
+        return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []);
+      }),
+      Effect.orElseSucceed(() => false),
+    );
+
+  const reportUnattendedRunProblem = (input: {
+    readonly task: Task;
+    readonly status: "blocked" | "failed";
+    readonly summary: string;
+  }) =>
+    input.task.sourceThreadId !== null
+      ? Effect.void
+      : Effect.serviceOption(BackgroundNotices).pipe(
+          Effect.flatMap((notices) =>
+            Option.isSome(notices)
+              ? notices.value.report({
+                  id: `task-run:${input.task.id}:${input.status}`,
+                  area: "tasks",
+                  severity: input.status === "failed" ? "error" : "warning",
+                  title: input.status === "failed" ? "Task run failed" : "Task run blocked",
+                  message: `"${input.task.title}": ${input.summary}`,
+                })
+              : Effect.void,
+          ),
+          Effect.ignore,
+        );
   const scheduleTaskChanged = (input: TaskChangedInput) =>
     Queue.offer(jobs, { type: "task", input }).pipe(Effect.asVoid);
+
+  /**
+   * Deterministic server-side FIFO queue promotion: when a tagged queue worker
+   * finishes a run (for any reason, including crash) and has no active run or
+   * task left in its start status or In Progress, promote the bottom Queued
+   * (or legacy Backlog) task with its trigger tags to its first start status.
+   */
+  const promoteNextQueuedTask = Effect.fn("TaskAgentService.promoteNextQueuedTask")(
+    function* (agentId: TaskAgent["id"], finishedTaskId: Task["id"]) {
+      const agentOption = yield* repository.getAgentById({ id: agentId });
+      if (Option.isNone(agentOption)) return;
+      const agent = agentOption.value;
+      if (
+        !agent.enabled ||
+        agent.archivedAt !== null ||
+        agent.startStatuses.length === 0 ||
+        agent.startTags.length === 0 ||
+        agent.startRunStatuses.length > 0
+      ) {
+        return;
+      }
+      const activeRuns = yield* repository.listAllActiveAgentRuns();
+      if (activeRuns.some((active) => active.agentId === agent.id)) return;
+      const busyStatuses: string[] = [...agent.startStatuses];
+      if (!busyStatuses.some((status) => sameTaskStatus(status, "In Progress"))) {
+        busyStatuses.push("In Progress");
+      }
+      const projectFilter = agent.projectId === null ? {} : { projectId: agent.projectId };
+      for (const status of busyStatuses) {
+        const inFlight = yield* repository.search({
+          ...projectFilter,
+          tags: agent.startTags,
+          status,
+          limit: 1,
+        });
+        if (inFlight.length > 0) return;
+      }
+      const workflowVersion = yield* repository.workflowVersion();
+      const queueStatus = workflowVersion === LEGACY_TASK_WORKFLOW_VERSION ? "Backlog" : "Queued";
+      const targetStatus = agent.startStatuses[0]!;
+      if (sameTaskStatus(queueStatus, targetStatus)) return;
+      const candidates = yield* repository.search({
+        ...projectFilter,
+        tags: agent.startTags,
+        status: queueStatus,
+        from: "bottom",
+        limit: 20,
+      });
+      const timestamp = yield* now;
+      const next = candidates.find(
+        (candidate) =>
+          candidate.id !== finishedTaskId &&
+          candidate.archivedAt === null &&
+          candidate.kind !== "routine" &&
+          (candidate.notBefore === null || candidate.notBefore <= timestamp),
+      );
+      if (next === undefined) return;
+      const updated = yield* repository.update({
+        actor: { type: "server" },
+        id: next.id,
+        status: targetStatus,
+      });
+      yield* scheduleTaskChanged({ task: updated, reason: "updated" }).pipe(Effect.forkDetach);
+    },
+    (effect, agentId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to promote next queued task for agent", { agentId, cause }),
+        ),
+      ),
+  );
+
   const consumeResult = makeTaskAgentResultConsumer({
     repository,
     scheduleTaskChanged,
     recordRunFinished,
+    onRunFinalized: ({ agentId, taskId }) => promoteNextQueuedTask(agentId, taskId),
   });
 
   const randomId = (prefix: string) =>
@@ -653,6 +757,7 @@ const make = Effect.gen(function* () {
     readonly run: {
       readonly id: TaskAgentRunId;
       readonly taskId: Task["id"];
+      readonly agentId: TaskAgent["id"];
       readonly threadId: ThreadId;
     };
     readonly finalizingStatus: string;
@@ -724,6 +829,7 @@ const make = Effect.gen(function* () {
               Effect.andThen(
                 recordRunFinished({ runId: input.run.id, reasonCode: input.reasonCode }),
               ),
+              Effect.andThen(promoteNextQueuedTask(input.run.agentId, input.run.taskId)),
             )
           : Effect.void,
       ),
@@ -809,7 +915,10 @@ const make = Effect.gen(function* () {
     });
     // Agents waiting on blocked runs start as they do for a result block,
     // within this run's modes (see startAgent).
-    if (finalized) yield* scheduleRunFinished(task.id);
+    if (finalized) {
+      yield* reportUnattendedRunProblem({ task, status: "blocked", summary });
+      yield* scheduleRunFinished(task.id);
+    }
   });
 
   /** Lets agents waiting on run statuses see a run that just ended. */
@@ -884,7 +993,16 @@ const make = Effect.gen(function* () {
         ...(marksFailed ? { heldTaskStatus: FAILED_TASK_STATUS } : {}),
         events,
       });
-      if (finalized && input.task !== null) yield* scheduleRunFinished(input.task.id);
+      if (finalized && input.task !== null) {
+        if (input.status === "failed") {
+          yield* reportUnattendedRunProblem({
+            task: input.task,
+            status: "failed",
+            summary: input.reason,
+          });
+        }
+        yield* scheduleRunFinished(input.task.id);
+      }
     },
   );
 
@@ -978,6 +1096,7 @@ const make = Effect.gen(function* () {
               return;
             }
             if (!graceExpired) return;
+            if (yield* threadHasPendingWork(run.threadId)) return;
             yield* finishUnrecoverableRun({
               run,
               task: currentTask,

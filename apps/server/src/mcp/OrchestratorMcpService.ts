@@ -153,9 +153,11 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
-// Return recoverable handles before common MCP client timeouts expire.
+// Return recoverable handles before common MCP client timeouts expire; Claude/Codex configure 65-minute MCP tool timeouts.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
 const MAX_WAIT_TIMEOUT_MS = 45_000;
+const LONG_WAIT_TIMEOUT_MS = 10 * 60 * 1_000;
+const LONG_WAIT_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
 const TASK_WAKE_EVENTS = [
@@ -2295,6 +2297,22 @@ const make = Effect.gen(function* () {
     return response;
   });
 
+  const maxWaitTimeoutMs = (scope: McpInvocationScope) => {
+    if (scope.thread === undefined) return Effect.succeed(MAX_WAIT_TIMEOUT_MS);
+    const callerInstanceId = scope.thread.providerInstanceId;
+    return loadProviders.pipe(
+      Effect.map((providers) => {
+        const driver = providers.find(
+          (provider) => provider.instanceId === callerInstanceId,
+        )?.driver;
+        return driver !== undefined && LONG_WAIT_DRIVERS.has(driver)
+          ? LONG_WAIT_TIMEOUT_MS
+          : MAX_WAIT_TIMEOUT_MS;
+      }),
+      Effect.orElseSucceed(() => MAX_WAIT_TIMEOUT_MS),
+    );
+  };
+
   /**
    * Blocks for `mode=wait`. A wait that ends without a terminal result, including an
    * interrupted tools/call, upgrades the wake so a later result still reaches the parent.
@@ -2307,8 +2325,9 @@ const make = Effect.gen(function* () {
     restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = (effect) =>
       effect,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    const waitCapMs = yield* maxWaitTimeoutMs(scope);
     const timeoutMs = Math.min(
-      MAX_WAIT_TIMEOUT_MS,
+      waitCapMs,
       Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
     );
     // Cue: without the wake the parent never hears the result; the agent must poll
@@ -4085,15 +4104,13 @@ const make = Effect.gen(function* () {
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
+      const waitCapMs = yield* maxWaitTimeoutMs(scope);
       const result = yield* threadManagement
         .waitForThread({
           projectId: target.thread.projectId,
           threadId: input.threadId,
           ...(input.runId === undefined ? {} : { runId: input.runId }),
-          timeoutMs: Math.min(
-            MAX_WAIT_TIMEOUT_MS,
-            Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
-          ),
+          timeoutMs: Math.min(waitCapMs, Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS)),
           ...(input.untilDelegatedWorkSettled === true ? { untilDelegatedWorkSettled: true } : {}),
           ...(input.untilOutput === true ? { untilOutput: true } : {}),
         })

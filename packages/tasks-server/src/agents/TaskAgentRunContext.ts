@@ -1,8 +1,8 @@
 import type { TaskAgentRun, TaskEvent } from "@t3tools/tasks-contracts/v1";
 
 /**
- * How many recent events a run's first message reads. Agents have no tool that
- * reads task events, so the first message is where they see them.
+ * How many recent events a run's first message reads. Older or truncated
+ * events can be fetched with `task_events`.
  */
 export const RECENT_EVENTS_READ_LIMIT = 200;
 /** Characters of event lines in a run's first message. */
@@ -102,9 +102,9 @@ export function recentEventsSection(events: ReadonlyArray<TaskEvent>): string {
   const omitted = relevant.length - lines.length;
   const earlier =
     events.length >= RECENT_EVENTS_READ_LIMIT
-      ? `${omitted > 0 ? `${omitted} or more` : "Some"} earlier events are not shown.\n`
+      ? `${omitted > 0 ? `${omitted} or more` : "Some"} earlier events are not shown. Call \`task_events\` to read them.\n`
       : omitted > 0
-        ? `${omitted} earlier event${omitted === 1 ? " is" : "s are"} not shown.\n`
+        ? `${omitted} earlier event${omitted === 1 ? " is" : "s are"} not shown. Call \`task_events\` to read them.\n`
         : "";
   return `\nRecent task events (newest last; server snapshots and run starts left out):\n${earlier}${lines.toReversed().join("\n")}\n`;
 }

@@ -59,6 +59,52 @@ export interface CodexRuntimeInfo {
   readonly reasoningEffort?: string | undefined;
 }
 
+/** Splits UTF-8 text into chunks <= maxBytes without splitting surrogate pairs or mid-line when possible. */
+function splitUtf8Chunks(text: string, maxBytes: number): ReadonlyArray<string> {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return [text];
+  const chunks: string[] = [];
+  let current = "";
+  let currentBytes = 0;
+  const flush = () => {
+    if (current.length > 0) {
+      chunks.push(current);
+      current = "";
+      currentBytes = 0;
+    }
+  };
+  const pushPiece = (piece: string) => {
+    const pieceBytes = Buffer.byteLength(piece, "utf8");
+    if (pieceBytes <= maxBytes) {
+      if (currentBytes + pieceBytes > maxBytes) flush();
+      current += piece;
+      currentBytes += pieceBytes;
+      return;
+    }
+    flush();
+    let part = "";
+    let partBytes = 0;
+    for (const ch of piece) {
+      const chBytes = Buffer.byteLength(ch, "utf8");
+      if (partBytes + chBytes > maxBytes) {
+        chunks.push(part);
+        part = ch;
+        partBytes = chBytes;
+      } else {
+        part += ch;
+        partBytes += chBytes;
+      }
+    }
+    if (part.length > 0) {
+      current = part;
+      currentBytes = partBytes;
+    }
+  };
+  const lines = text.split(/(?<=\n)/);
+  for (const line of lines) pushPiece(line);
+  flush();
+  return chunks;
+}
+
 /** Keep this outside collaboration mode; model-catalog mode text overrides client developer_instructions. */
 export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
@@ -69,6 +115,19 @@ export function buildCodexAdditionalContext(
   const orchestration = availability.orchestration !== false;
   const toolCallHints = availability.toolCallHints ?? [];
   const userInstructions = currentUserInstructionsBlock();
+  const userInstructionEntries = (() => {
+    if (!userInstructions) return {};
+    const chunks = splitUtf8Chunks(userInstructions, CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
+    if (chunks.length === 1) {
+      return { user_instructions: { kind: "application" as const, value: chunks[0]! } };
+    }
+    return Object.fromEntries(
+      chunks.map((chunk, index) => [
+        `user_instructions_${String(index + 1).padStart(2, "0")}`,
+        { kind: "application" as const, value: chunk },
+      ]),
+    );
+  })();
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...(orchestration
@@ -92,8 +151,6 @@ export function buildCodexAdditionalContext(
           },
         }
       : {}),
-    ...(userInstructions
-      ? { user_instructions: { kind: "application", value: userInstructions } }
-      : {}),
+    ...userInstructionEntries,
   };
 }

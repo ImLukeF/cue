@@ -256,6 +256,29 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ReportProblemTool = Tool.make("t3_report_problem", {
+  description:
+    "Report a task, environment, credential, or silent-tool problem to the operator. Raises a notice in Cue and, in a scheduled run, records failure instead of succeeded. Use when an unattended or background run hits broken setup, missing files, failing auth, or a blocker.",
+  parameters: Schema.Struct({
+    summary: TrimmedNonEmptyString.check(Schema.isMaxLength(240)),
+    detail: Schema.optional(Schema.String.check(Schema.isMaxLength(4000))),
+    outcome: Schema.optional(Schema.Literals(["blocked", "failed", "warning"])),
+  }),
+  success: Schema.Struct({
+    noticeId: Schema.String,
+    recordedScheduledTaskFailure: Schema.Boolean,
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ScheduledTaskService.ScheduledTaskService,
+  ],
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -265,4 +288,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  ReportProblemTool,
 );

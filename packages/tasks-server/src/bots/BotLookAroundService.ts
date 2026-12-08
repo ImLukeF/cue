@@ -51,13 +51,15 @@ import {
   buildLookAroundPrompt,
   collectLookAroundPrFacts,
   LOOK_AROUND_OUTPUT_SCHEMA,
+  LOOK_AROUND_TIMEOUT_MINUTES,
   parseLookAroundOutput,
   type ParsedLookAroundFinding,
 } from "./BotLookAroundFacts.ts";
 import { BotService } from "./BotService.ts";
 
 const LOOK_AROUND_TICK_INTERVAL = Duration.seconds(30);
-const LOOK_AROUND_RUN_TIMEOUT = Duration.minutes(4);
+const LOOK_AROUND_RUN_TIMEOUT = Duration.minutes(LOOK_AROUND_TIMEOUT_MINUTES);
+const LOOK_AROUND_INTERRUPT_GRACE = Duration.seconds(15);
 const LOOK_AROUND_SUPPORTED_SET: ReadonlySet<string> = new Set(BOT_LOOK_AROUND_SUPPORTED_DRIVERS);
 
 interface LookAroundRow {
@@ -172,6 +174,10 @@ const make = Effect.gen(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
 
   const activeReadOnlyThreads = new Set<ThreadId>();
+  const lingeringSweepByBot = new Map<
+    TaskAgentId,
+    { readonly threadId: ThreadId; readonly projectId: ProjectId }
+  >();
   const runningBots = new Set<TaskAgentId>();
   const lock = Semaphore.makeUnsafe(1);
 
@@ -342,22 +348,42 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.ignore);
   });
 
-  const awaitRunTerminal = Effect.fn("BotLookAroundService.awaitRunTerminal")(function* (
+  const checkSettledRun = Effect.fn("BotLookAroundService.checkSettledRun")(function* (
     threadId: ThreadId,
   ) {
-    const checkSettled = Effect.gen(function* () {
-      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
-      const run = runs.at(-1);
-      if (run && !isActiveRun(run) && run.status !== "queued") {
-        return Option.some(run);
-      }
-      return Option.none<OrchestrationV2Run>();
-    });
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    const run = runs.at(-1);
+    if (run && !isActiveRun(run) && run.status !== "queued") {
+      return Option.some(run);
+    }
+    return Option.none<OrchestrationV2Run>();
+  });
 
-    const alreadySettled = yield* checkSettled;
-    if (Option.isSome(alreadySettled)) return alreadySettled.value;
+  const interruptSweepThread = Effect.fn("BotLookAroundService.interruptSweepThread")(function* (
+    projectId: ProjectId,
+    threadId: ThreadId,
+    reason: string,
+  ) {
+    yield* threads
+      .interruptThread({
+        projectId,
+        threadId,
+        commandId: CommandId.make(yield* randomId("bot-look-around-interrupt")),
+        reason,
+      })
+      .pipe(Effect.ignore);
+  });
 
-    const fromStream = Stream.suspend(() => threads.streamDomainEvents).pipe(
+  const awaitRunTerminal = Effect.fn("BotLookAroundService.awaitRunTerminal")(function* (
+    projectId: ProjectId,
+    threadId: ThreadId,
+  ) {
+    const alreadySettled = yield* checkSettledRun(threadId);
+    if (Option.isSome(alreadySettled)) {
+      return { settled: true as const, run: alreadySettled.value };
+    }
+
+    const waitStream = Stream.suspend(() => threads.streamDomainEvents).pipe(
       Stream.filter(
         (event): event is Extract<typeof event, { readonly type: "run.updated" }> =>
           event.type === "run.updated" &&
@@ -369,13 +395,27 @@ const make = Effect.gen(function* () {
       Stream.runHead,
     );
 
-    const terminal = yield* fromStream.pipe(Effect.timeoutOption(LOOK_AROUND_RUN_TIMEOUT));
+    const terminal = yield* waitStream.pipe(Effect.timeoutOption(LOOK_AROUND_RUN_TIMEOUT));
     if (Option.isSome(terminal) && Option.isSome(terminal.value)) {
-      return terminal.value.value;
+      return { settled: true as const, run: terminal.value.value };
     }
-    const afterTimeout = yield* checkSettled;
-    if (Option.isSome(afterTimeout)) return afterTimeout.value;
-    return yield* fail("Look around timed out waiting for the bot to finish.");
+    const afterTimeout = yield* checkSettledRun(threadId);
+    if (Option.isSome(afterTimeout)) {
+      return { settled: true as const, run: afterTimeout.value };
+    }
+
+    // Stop the timed-out run and wait briefly so read-only protection stays active until it halts.
+    yield* interruptSweepThread(projectId, threadId, "Look around sweep timed out.");
+    const afterInterrupt = yield* waitStream.pipe(
+      Effect.timeoutOption(LOOK_AROUND_INTERRUPT_GRACE),
+    );
+    if (Option.isSome(afterInterrupt) && Option.isSome(afterInterrupt.value)) {
+      return { settled: true as const, run: null };
+    }
+    const settledAfterGrace = yield* checkSettledRun(threadId).pipe(
+      Effect.orElseSucceed(() => Option.none<OrchestrationV2Run>()),
+    );
+    return { settled: Option.isSome(settledAfterGrace), run: null };
   });
 
   const readFinalAssistantReply = Effect.fn("BotLookAroundService.readFinalAssistantReply")(
@@ -470,6 +510,22 @@ const make = Effect.gen(function* () {
     if (runningBots.has(agentId)) {
       return yield* fail("A Look around sweep is already running for this bot.");
     }
+    const lingering = lingeringSweepByBot.get(agentId);
+    if (lingering) {
+      const settled = yield* checkSettledRun(lingering.threadId).pipe(
+        Effect.orElseSucceed(() => Option.none<OrchestrationV2Run>()),
+      );
+      if (Option.isNone(settled)) {
+        yield* interruptSweepThread(
+          lingering.projectId,
+          lingering.threadId,
+          "Look around sweep timed out.",
+        );
+        return yield* fail("Previous Look around sweep is still stopping.");
+      }
+      lingeringSweepByBot.delete(agentId);
+      activeReadOnlyThreads.delete(lingering.threadId);
+    }
     const { bot } = yield* requireSupportedBot(agentId);
     runningBots.add(agentId);
 
@@ -478,6 +534,7 @@ const make = Effect.gen(function* () {
     const stalePrDays = row?.stalePrDays ?? BOT_LOOK_AROUND_DEFAULT_STALE_DAYS;
     const projectIds = bot.allowedProjectIds.length > 0 ? bot.allowedProjectIds : [bot.projectId];
     const allowedProjectSet = new Set<ProjectId>(projectIds);
+    let launchedThreadId: ThreadId | null = null;
 
     return yield* Effect.gen(function* () {
       yield* updateRunStatus({
@@ -531,9 +588,16 @@ const make = Effect.gen(function* () {
 
       const sweepThreadId = ThreadId.make(yield* randomId("bot-look-around"));
       const toolOverrides = yield* buildMcpDisableOverrides();
-      const prompt = buildLookAroundPrompt({ bot, facts, stalePrDays, existingKeys });
+      const prompt = buildLookAroundPrompt({
+        bot,
+        facts,
+        stalePrDays,
+        existingKeys,
+        timeoutMinutes: LOOK_AROUND_TIMEOUT_MINUTES,
+      });
 
       activeReadOnlyThreads.add(sweepThreadId);
+      let keepReadOnlyUntilSettled = false;
       const runResult = yield* Effect.gen(function* () {
         yield* threadLaunch
           .launch({
@@ -557,12 +621,24 @@ const make = Effect.gen(function* () {
             creationSource: "server",
           })
           .pipe(Effect.mapError((cause) => fail("Couldn't start Look around sweep.", cause)));
+        launchedThreadId = sweepThreadId;
 
-        const terminalRun = yield* awaitRunTerminal(sweepThreadId).pipe(
+        const awaited = yield* awaitRunTerminal(bot.projectId, sweepThreadId).pipe(
           Effect.mapError((cause) =>
             cause instanceof TaskError ? cause : fail("Couldn't inspect Look around sweep.", cause),
           ),
         );
+        if (awaited.run === null) {
+          if (!awaited.settled) {
+            keepReadOnlyUntilSettled = true;
+            lingeringSweepByBot.set(agentId, {
+              threadId: sweepThreadId,
+              projectId: bot.projectId,
+            });
+          }
+          return yield* fail("Look around timed out waiting for the bot to finish.");
+        }
+        const terminalRun = awaited.run;
         const { reply, failure } = yield* readFinalAssistantReply(sweepThreadId, terminalRun).pipe(
           Effect.mapError((cause) => fail("Couldn't read Look around sweep output.", cause)),
         );
@@ -573,6 +649,7 @@ const make = Effect.gen(function* () {
         }
 
         const parsed = parseLookAroundOutput({
+          submittedOutput: terminalRun.output?.value,
           rawText: reply,
           allowedProjectIds: allowedProjectSet,
           fallbackProjectId: bot.projectId,
@@ -608,7 +685,9 @@ const make = Effect.gen(function* () {
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            activeReadOnlyThreads.delete(sweepThreadId);
+            if (!keepReadOnlyUntilSettled) {
+              activeReadOnlyThreads.delete(sweepThreadId);
+            }
           }),
         ),
       );
@@ -622,7 +701,7 @@ const make = Effect.gen(function* () {
           error: errorMessage(error, "Look around sweep failed."),
           findingCount: 0,
           summary: null,
-          threadId: null,
+          threadId: launchedThreadId,
           runAt: startedAt,
         }),
       ),

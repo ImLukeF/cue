@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 
+import { setUserInstructions } from "@t3tools/provider-core/server/userInstructions";
 import {
   buildCodexAdditionalContext,
   CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
@@ -56,5 +57,31 @@ describe("Codex tool call hints", () => {
       undefined,
     );
     NodeAssert.equal(buildCodexAdditionalContext(runtime, true).t3_code_tool_calls, undefined);
+  });
+
+  it("splits user_instructions over 4,000 bytes into ordered chunks within Codex's cap", () => {
+    const longInstructions = Array.from(
+      { length: 80 },
+      (_, index) => `- Rule ${index + 1}: keep every line intact without silent truncation.`,
+    ).join("\n");
+    setUserInstructions(longInstructions);
+    try {
+      const context = buildCodexAdditionalContext(runtime, false);
+      const keys = Object.keys(context).filter((key) => key.startsWith("user_instructions_"));
+      NodeAssert.ok(keys.length >= 2, `expected multiple chunks, got ${keys.length}`);
+      NodeAssert.equal(context.user_instructions, undefined);
+      for (const key of keys) {
+        NodeAssert.ok(
+          Buffer.byteLength(context[key]!.value, "utf8") <=
+            CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+          `${key} exceeded Codex cap`,
+        );
+      }
+      const joined = keys.map((key) => context[key]!.value).join("");
+      NodeAssert.ok(joined.includes("- Rule 1:"));
+      NodeAssert.ok(joined.includes("- Rule 80:"));
+    } finally {
+      setUserInstructions("");
+    }
   });
 });

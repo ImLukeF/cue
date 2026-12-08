@@ -35,6 +35,13 @@ const SEARCH_ONLY_PREFIXES = [
   "t3_attachment_",
   "t3_worktree_",
   "t3_mcp_server",
+  "task_",
+  "agent_",
+  "bot_",
+  "automation_",
+  "instruction_",
+  "instructions_",
+  "parley_",
 ];
 const SEARCH_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "list_issues",
@@ -57,9 +64,11 @@ const SEARCH_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "t3_thread_handoff",
   "t3_thread_import",
   "t3_thread_search",
+  "t3_thread_send_attachments",
   "t3_project_clone",
   "t3_project_delete",
   "t3_workflow_stop",
+  "thread_deploy",
 ]);
 
 const isSearchOnly = (tool: string) =>

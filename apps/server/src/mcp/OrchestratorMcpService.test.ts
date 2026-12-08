@@ -1581,8 +1581,19 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect.each([
-    { name: "default", timeoutMs: undefined, budgetMs: 30_000 },
-    { name: "capped", timeoutMs: 3_600_000, budgetMs: 45_000 },
+    { name: "default", driver: "codex" as const, timeoutMs: undefined, budgetMs: 30_000 },
+    {
+      name: "long-wait driver capped",
+      driver: "codex" as const,
+      timeoutMs: 3_600_000,
+      budgetMs: 600_000,
+    },
+    {
+      name: "standard driver capped",
+      driver: "opencode" as const,
+      timeoutMs: 3_600_000,
+      budgetMs: 45_000,
+    },
   ])("returns task and thread handles at the $name wait budget", (scenario) =>
     Effect.gen(function* () {
       const subscribed = yield* Deferred.make<void>();
@@ -1636,7 +1647,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
-            driver: ProviderDriverKind.make("codex"),
+            driver: ProviderDriverKind.make(scenario.driver),
             model: "gpt-5.4",
           }),
         ]),

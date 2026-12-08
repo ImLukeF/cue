@@ -8,9 +8,11 @@ import {
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
+import * as BackgroundNotices from "../../../background/BackgroundNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -454,6 +456,57 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
+    }),
+  ),
+  t3_report_problem: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.thread === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "t3_report_problem can only be called from an agent thread.",
+        });
+      }
+      const threadId = scope.thread.threadId;
+      const outcome = input.outcome ?? "blocked";
+      const scheduler = yield* ScheduledTasks.ScheduledTaskService;
+      const matchedTask =
+        outcome === "warning"
+          ? null
+          : yield* scheduler
+              .reportThreadProblem({ threadId, summary: input.summary, outcome })
+              .pipe(Effect.orElseSucceed(() => null));
+      const noticeId =
+        matchedTask !== null
+          ? `scheduled-task:${matchedTask.taskId}:problem`
+          : `agent-problem:${threadId}`;
+      const noticesOption = yield* Effect.serviceOption(BackgroundNotices.BackgroundNotices);
+      if (Option.isSome(noticesOption)) {
+        const title =
+          outcome === "blocked"
+            ? "Run blocked"
+            : outcome === "failed"
+              ? "Run failed"
+              : "Run reported a problem";
+        const message =
+          matchedTask !== null ? `"${matchedTask.title}": ${input.summary}` : input.summary;
+        const trimmedDetail = input.detail?.trim();
+        yield* noticesOption.value.report({
+          id: noticeId,
+          area: matchedTask !== null ? "scheduled-tasks" : "app",
+          severity: outcome === "warning" ? "warning" : "error",
+          title,
+          message,
+          ...(trimmedDetail ? { detail: trimmedDetail } : {}),
+          ...(matchedTask !== null
+            ? { link: { label: "Scheduled tasks", path: "/settings/scheduled-tasks" } }
+            : {}),
+        });
+      }
+      return {
+        noticeId,
+        recordedScheduledTaskFailure: matchedTask !== null,
+      };
     }),
   ),
 });

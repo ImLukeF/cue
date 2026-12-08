@@ -29,6 +29,7 @@ import {
   TaskArchiveInput,
   TaskDeleteInput,
   TaskEventId,
+  TaskEventsInput,
   TaskGetInput,
   TaskId,
   TaskAgentId,
@@ -142,6 +143,7 @@ const decoders = {
   task_update: Schema.decodeUnknownEffect(TaskUpdateInput),
   task_reorder: Schema.decodeUnknownEffect(TaskReorderInput),
   task_delete: Schema.decodeUnknownEffect(TaskDeleteInput),
+  task_events: Schema.decodeUnknownEffect(TaskEventsInput),
   task_event_append: Schema.decodeUnknownEffect(TaskAppendEventInput),
   task_archive: Schema.decodeUnknownEffect(TaskArchiveInput),
   task_unarchive: Schema.decodeUnknownEffect(TaskArchiveInput),
@@ -1084,6 +1086,13 @@ const make = Effect.gen(function* () {
           yield* repository.deleteTask(input);
           yield* taskAgents.scheduleTaskChanged({ task: existing.value, reason: "deleted" });
           return { isError: false, text: json({ deleted: true, id: input.id }) };
+        }
+        case "task_events": {
+          const input = yield* decoders.task_events(args);
+          if (Option.isNone(yield* repository.getById({ id: input.taskId })))
+            return { isError: true, text: `Task '${input.taskId}' was not found.` };
+          const result = yield* repository.events(input);
+          return { isError: false, text: json(result) };
         }
         case "task_event_append": {
           const input = yield* decoders.task_event_append(args);

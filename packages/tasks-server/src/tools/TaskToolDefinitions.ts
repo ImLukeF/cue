@@ -359,6 +359,21 @@ export const TASK_TOOL_SPECS: ReadonlyArray<TaskToolSpec> = [
   },
   {
     type: "function",
+    mutation: "read",
+    name: "task_events",
+    description:
+      "Read a task's full event history (newest first), including events truncated or omitted from the run prompt.",
+    inputSchema: object(
+      {
+        taskId: id,
+        kinds: { type: "array", items: id, maxItems: 20 },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+      },
+      ["taskId"],
+    ),
+  },
+  {
+    type: "function",
     mutation: "write",
     name: "task_event_append",
     description: "Append a finding, note, or review event to a task.",

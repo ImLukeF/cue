@@ -13,6 +13,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
@@ -36,6 +37,7 @@ import {
   OrchestratorProviderSelectionBusyError,
 } from "../../orchestration-v2/Orchestrator.ts";
 
+import * as BackgroundNotices from "../../background/BackgroundNotices.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1105,4 +1107,61 @@ it.effect("only the caller that prepared a pending upload can discard it", () =>
       ),
     ),
   ),
+);
+
+it.effect(
+  "t3_report_problem raises a BackgroundNotice and marks matching scheduled runs failed",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const notices = yield* BackgroundNotices.BackgroundNotices;
+      const result = yield* server
+        .callTool({
+          name: "t3_report_problem",
+          arguments: {
+            summary: "Missing GITHUB_TOKEN in environment",
+            detail: "gh auth status exited 1",
+            outcome: "blocked",
+          },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(result.isError).toBe(false);
+      expect(result.structuredContent).toEqual({
+        noticeId: "scheduled-task:sched-1:problem",
+        recordedScheduledTaskFailure: true,
+      });
+      const listed = yield* notices.list;
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        id: "scheduled-task:sched-1:problem",
+        area: "scheduled-tasks",
+        severity: "error",
+        title: "Run blocked",
+        message: '"Nightly sync": Missing GITHUB_TOKEN in environment',
+        detail: "gh auth status exited 1",
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(BackgroundNotices.layer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+          Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              reportThreadProblem: () =>
+                Effect.succeed({
+                  taskId: ScheduledTaskId.make("sched-1"),
+                  title: "Nightly sync",
+                }),
+            }),
+          ),
+        ),
+      ),
+    ),
 );
