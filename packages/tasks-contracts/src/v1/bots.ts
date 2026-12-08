@@ -2,6 +2,7 @@ import {
   IsoDateTime,
   MessageId,
   ModelSelection,
+  NonNegativeInt,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -12,7 +13,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import { TaskAgent, TaskAgentConfig, TaskAgentId } from "./agents.ts";
-import { TaskError, TaskResponse } from "./tasks.ts";
+import { TaskError, TaskId, TaskResponse } from "./tasks.ts";
 
 const botColorIds = [
   "gray",
@@ -139,12 +140,74 @@ export const defaultBotAppearance = (id: string): BotAppearance => ({
 export const BotMemoryMode = Schema.Literals(["cue", "agent"]);
 export type BotMemoryMode = typeof BotMemoryMode.Type;
 
+export const BOT_LOOK_AROUND_DEFAULT_CRON = "0 9 * * 1-5" as const;
+export const BOT_LOOK_AROUND_DEFAULT_STALE_DAYS = 3 as const;
+export const BOT_LOOK_AROUND_MAX_FINDINGS = 5 as const;
+export const BOT_LOOK_AROUND_SUPPORTED_DRIVERS = ["claudeAgent", "codex"] as const;
+
+export const BotLookAroundStaleDays = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(30),
+);
+export type BotLookAroundStaleDays = typeof BotLookAroundStaleDays.Type;
+
+export const BotLookAroundStatus = Schema.Literals(["idle", "running", "ok", "error"]);
+export type BotLookAroundStatus = typeof BotLookAroundStatus.Type;
+
+/** Read-only scheduled sweep config watching failing CI and stale PRs. */
+export const BotLookAroundConfig = Schema.Struct({
+  enabled: Schema.Boolean,
+  cron: TrimmedNonEmptyString,
+  timezone: TrimmedNonEmptyString,
+  stalePrDays: BotLookAroundStaleDays,
+});
+export type BotLookAroundConfig = typeof BotLookAroundConfig.Type;
+
+export const BotLookAroundState = Schema.Struct({
+  ...BotLookAroundConfig.fields,
+  nextRunAt: Schema.NullOr(IsoDateTime),
+  lastRunAt: Schema.NullOr(IsoDateTime),
+  lastStatus: BotLookAroundStatus,
+  lastError: Schema.NullOr(Schema.String),
+  lastFindingCount: NonNegativeInt,
+  lastSummary: Schema.NullOr(Schema.String),
+  lastThreadId: Schema.NullOr(ThreadId),
+});
+export type BotLookAroundState = typeof BotLookAroundState.Type;
+
+export const BotLookAroundSaveInput = Schema.Struct({
+  agentId: TaskAgentId,
+  config: BotLookAroundConfig,
+});
+export type BotLookAroundSaveInput = typeof BotLookAroundSaveInput.Type;
+
+export const BotLookAroundRunResult = Schema.Struct({
+  threadId: Schema.NullOr(ThreadId),
+  findingCount: NonNegativeInt,
+  createdTaskIds: Schema.Array(TaskId),
+  summary: Schema.String,
+});
+export type BotLookAroundRunResult = typeof BotLookAroundRunResult.Type;
+
+export const BotLookAroundStartFindingInput = Schema.Struct({
+  taskId: TaskId,
+});
+export type BotLookAroundStartFindingInput = typeof BotLookAroundStartFindingInput.Type;
+
+export const BotLookAroundStartFindingResult = Schema.Struct({
+  threadId: ThreadId,
+  worktreePath: Schema.NullOr(Schema.String),
+});
+export type BotLookAroundStartFindingResult = typeof BotLookAroundStartFindingResult.Type;
+
 export const Bot = Schema.Struct({
   agent: TaskAgent,
   /** Absent from older servers, which always keep the memory. */
   memoryMode: Schema.optional(BotMemoryMode),
   /** Missing or null draws `defaultBotAppearance` for older bots and servers. */
   appearance: Schema.optional(Schema.NullOr(BotAppearance)),
+  /** Read-only Look-around sweep config and last-run summary. Absent from older servers. */
+  lookAround: Schema.optional(Schema.NullOr(BotLookAroundState)),
   threadId: ThreadId,
   projectId: ProjectId,
   allowedProjectIds: Schema.Array(ProjectId),
@@ -399,6 +462,9 @@ export const BOTS_RPC_METHODS = {
   subscribeReleases: `${BOTS_RPC_NAMESPACE}.subscribeReleases`,
   getDeployStatus: `${BOTS_RPC_NAMESPACE}.getDeployStatus`,
   setProjectReleasePrefs: `${BOTS_RPC_NAMESPACE}.setProjectReleasePrefs`,
+  saveLookAround: `${BOTS_RPC_NAMESPACE}.saveLookAround`,
+  runLookAround: `${BOTS_RPC_NAMESPACE}.runLookAround`,
+  startFinding: `${BOTS_RPC_NAMESPACE}.startFinding`,
 } as const;
 const agentInput = Schema.Struct({ agentId: TaskAgentId });
 const entryInput = Schema.Struct({ ...agentInput.fields, id: TrimmedNonEmptyString });
@@ -484,6 +550,21 @@ export const BotsRpcGroup = RpcGroup.make(
   Rpc.make(BOTS_RPC_METHODS.setProjectReleasePrefs, {
     payload: ProjectReleasePrefsInput,
     success: ProjectReleasePrefsResult,
+    error: TaskError,
+  }),
+  Rpc.make(BOTS_RPC_METHODS.saveLookAround, {
+    payload: BotLookAroundSaveInput,
+    success: Bot,
+    error: TaskError,
+  }),
+  Rpc.make(BOTS_RPC_METHODS.runLookAround, {
+    payload: agentInput,
+    success: BotLookAroundRunResult,
+    error: TaskError,
+  }),
+  Rpc.make(BOTS_RPC_METHODS.startFinding, {
+    payload: BotLookAroundStartFindingInput,
+    success: BotLookAroundStartFindingResult,
     error: TaskError,
   }),
 );

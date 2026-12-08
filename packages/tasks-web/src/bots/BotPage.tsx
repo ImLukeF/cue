@@ -739,7 +739,11 @@ function BotForm({
 
         {bot ? (
           <>
-            <BotSchedulesSection bot={bot} environmentId={environmentId} />
+            <BotSchedulesSection
+              bot={bot}
+              environmentId={environmentId}
+              driverKind={selectedProvider?.driverKind ?? null}
+            />
             <MemorySections
               bot={bot}
               environmentId={environmentId}

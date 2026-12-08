@@ -11,10 +11,12 @@ import * as Stream from "effect/Stream";
 import {
   defineNamespacedRpcContribution,
   forkParked,
+  registerRuntimePolicyOverrideResolver,
   registerThreadProjectMoveGate,
   registerTurnContextResolver,
 } from "../../../../apps/server/src/extensionApi.ts";
 import { retryOperational } from "../retryOperational.ts";
+import { BotLookAroundService } from "./BotLookAroundService.ts";
 import { BotMentions, withMentionNote } from "./BotMentions.ts";
 import { BotService } from "./BotService.ts";
 import { ReleaseService } from "../releases/ReleaseService.ts";
@@ -23,9 +25,11 @@ export const BotContextLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const bots = yield* BotService;
     const mentions = yield* BotMentions;
+    const lookAround = yield* BotLookAroundService;
     yield* registerTurnContextResolver((input) =>
       Effect.zipWith(bots.context(input), mentions.note(input), withMentionNote),
     );
+    yield* registerRuntimePolicyOverrideResolver(lookAround.runtimePolicyOverride);
     yield* registerThreadProjectMoveGate(bots.projectMoveRefusal);
     yield* forkParked(
       bots.recover.pipe(
@@ -39,6 +43,9 @@ export const BotContextLive = Layer.effectDiscard(
       mentions.recover.pipe(
         Effect.catch((cause) => Effect.logError("Bot mention recovery failed", { cause })),
       ),
+    );
+    yield* forkParked(
+      retryOperational(lookAround.loop, { operation: "bot-look-around-scheduler" }),
     );
   }),
 );
@@ -69,12 +76,28 @@ export const BOTS_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
     [M.subscribeReleases]: AuthOrchestrationReadScope,
     [M.getDeployStatus]: AuthOrchestrationReadScope,
     [M.setProjectReleasePrefs]: AuthOrchestrationOperateScope,
+    [M.saveLookAround]: AuthOrchestrationOperateScope,
+    [M.runLookAround]: AuthOrchestrationOperateScope,
+    [M.startFinding]: AuthOrchestrationOperateScope,
   },
   handlers: () =>
     BotsRpcGroup.toLayer(
       BotsRpcGroup.of({
-        [M.list]: () => Effect.flatMap(BotService, (bots) => bots.list),
-        [M.save]: (input) => Effect.flatMap(BotService, (bots) => bots.save(input)),
+        [M.list]: Effect.fn("BotsRpc.list")(function* () {
+          const bots = yield* BotService;
+          const lookAround = yield* BotLookAroundService;
+          const [list, states] = yield* Effect.all([bots.list, lookAround.statesByBot]);
+          return list.map((bot) => ({
+            ...bot,
+            lookAround: states.get(bot.agent.id) ?? null,
+          }));
+        }),
+        [M.save]: Effect.fn("BotsRpc.save")(function* (input) {
+          const bots = yield* BotService;
+          const lookAround = yield* BotLookAroundService;
+          const saved = yield* bots.save(input);
+          return { ...saved, lookAround: yield* lookAround.stateForBot(saved.agent.id) };
+        }),
         [M.remove]: (input) => Effect.flatMap(BotService, (bots) => bots.remove(input.agentId)),
         [M.memory]: (input) => Effect.flatMap(BotService, (bots) => bots.memory(input.agentId)),
         [M.remember]: (input) =>
@@ -113,6 +136,14 @@ export const BOTS_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
           Effect.flatMap(ReleaseService, (releases) => releases.getDeployStatus(input)),
         [M.setProjectReleasePrefs]: (input) =>
           Effect.flatMap(ReleaseService, (releases) => releases.setProjectReleasePrefs(input)),
+        [M.saveLookAround]: (input) =>
+          Effect.flatMap(BotLookAroundService, (lookAround) => lookAround.saveConfig(input)),
+        [M.runLookAround]: (input) =>
+          Effect.flatMap(BotLookAroundService, (lookAround) => lookAround.runNow(input.agentId)),
+        [M.startFinding]: (input) =>
+          Effect.flatMap(BotLookAroundService, (lookAround) =>
+            lookAround.startFinding(input.taskId),
+          ),
       }),
     ),
 });

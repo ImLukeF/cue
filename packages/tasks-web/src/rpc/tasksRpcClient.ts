@@ -49,6 +49,9 @@ export interface TasksWebRpcClient {
     readonly subscribeReleases: SubscribeReleases;
     readonly getDeployStatus: RpcUnaryMethod<typeof BOTS_RPC_METHODS.getDeployStatus>;
     readonly setProjectReleasePrefs: RpcUnaryMethod<typeof BOTS_RPC_METHODS.setProjectReleasePrefs>;
+    readonly saveLookAround: RpcUnaryMethod<typeof BOTS_RPC_METHODS.saveLookAround>;
+    readonly runLookAround: RpcUnaryMethod<typeof BOTS_RPC_METHODS.runLookAround>;
+    readonly startFinding: RpcUnaryMethod<typeof BOTS_RPC_METHODS.startFinding>;
   };
 
   readonly tasks: {
@@ -249,6 +252,12 @@ export function createTasksWebRpcClient(
           BOTS_RPC_METHODS.setProjectReleasePrefs,
           input,
         ),
+      saveLookAround: (input) =>
+        request("bots.saveLookAround", "canMutateAgents", BOTS_RPC_METHODS.saveLookAround, input),
+      runLookAround: (input) =>
+        request("bots.runLookAround", "canMutateAgents", BOTS_RPC_METHODS.runLookAround, input),
+      startFinding: (input) =>
+        request("bots.startFinding", "canMutateAgents", BOTS_RPC_METHODS.startFinding, input),
     },
     tasks: {
       create: (input) => request("tasks.create", "canMutateTasks", TASKS_RPC_METHODS.create, input),

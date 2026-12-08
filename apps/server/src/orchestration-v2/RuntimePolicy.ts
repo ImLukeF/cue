@@ -69,6 +69,39 @@ export const RuntimePolicyV2Override = Schema.Struct({
 });
 export type RuntimePolicyV2Override = typeof RuntimePolicyV2Override.Type;
 
+export interface RuntimePolicyOverrideInput {
+  readonly thread: OrchestrationV2AppThread;
+  readonly modelSelection: ModelSelection;
+}
+
+type RuntimePolicyOverrideResolver = (
+  input: RuntimePolicyOverrideInput,
+) => RuntimePolicyV2Override | undefined;
+
+const runtimePolicyOverrideResolvers = new Set<RuntimePolicyOverrideResolver>();
+
+/** Scoped override hook for Cue features (e.g. read-only bot sweeps). */
+export const registerRuntimePolicyOverrideResolver = (value: RuntimePolicyOverrideResolver) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      runtimePolicyOverrideResolvers.add(value);
+    }),
+    () =>
+      Effect.sync(() => {
+        runtimePolicyOverrideResolvers.delete(value);
+      }),
+  );
+
+function resolveRegisteredOverride(
+  input: RuntimePolicyOverrideInput,
+): RuntimePolicyV2Override | undefined {
+  for (const resolver of runtimePolicyOverrideResolvers) {
+    const override = resolver(input);
+    if (override !== undefined) return override;
+  }
+  return undefined;
+}
+
 export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread;
@@ -196,13 +229,23 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        const registeredOverride = resolveRegisteredOverride(input);
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
-          cwd,
+          cwd: registeredOverride?.cwd ?? cwd,
           ...(additionalDirectories.length === 0 ? {} : { additionalDirectories }),
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(registeredOverride?.approvalPolicy === undefined
+            ? {}
+            : { approvalPolicy: registeredOverride.approvalPolicy }),
+          ...(registeredOverride?.sandboxPolicy === undefined
+            ? {}
+            : { sandboxPolicy: registeredOverride.sandboxPolicy }),
+          ...(registeredOverride?.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: registeredOverride.reasoningEffort }),
         });
       }),
     });
