@@ -539,4 +539,78 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
       expect(colors.sendIdleOpacity).toBe("0.4");
     },
   );
+
+  it("applies Cue's frosted glass drop-up styling to the docked composer model picker", async () => {
+    const popupMarkup = `
+      <div data-slot="popover-popup" data-side="top" class="dropdown-glass rounded-lg">
+        <div data-slot="popover-viewport">
+          <div data-model-picker-content="true">
+            <div data-model-picker-sidebar="true" class="bg-muted/30"></div>
+            <div data-model-picker-list="true" class="bg-muted/40"></div>
+          </div>
+          <div data-model-picker-effort class="bg-muted/40"></div>
+        </div>
+      </div>
+    `;
+    await page.setContent(
+      documentHtml({
+        css,
+        markup: popupMarkup,
+        theme: CUE_THEME,
+        appearance: "dark",
+        width: 900,
+      }),
+    );
+    const darkGlass = await page.evaluate(() => {
+      const popup = document.querySelector<HTMLElement>('[data-slot="popover-popup"]')!;
+      const list = document.querySelector<HTMLElement>('[data-model-picker-list="true"]')!;
+      const popupStyle = getComputedStyle(popup);
+      const listStyle = getComputedStyle(list);
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const alpha = (color: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return ctx.getImageData(0, 0, 1, 1).data[3]!;
+      };
+      return {
+        popupAlpha: alpha(popupStyle.backgroundColor),
+        listAlpha: alpha(listStyle.backgroundColor),
+        backdropFilter: popupStyle.backdropFilter,
+        borderRadius: popupStyle.borderRadius,
+        translate: popupStyle.translate,
+      };
+    });
+    expect(darkGlass.popupAlpha).toBeLessThan(150);
+    expect(darkGlass.popupAlpha).toBeGreaterThan(120);
+    expect(darkGlass.listAlpha).toBe(0);
+    expect(darkGlass.backdropFilter).toContain("blur(25.6px)");
+    expect(darkGlass.backdropFilter).toContain("saturate(1.45)");
+    expect(darkGlass.borderRadius).toBe("16px");
+    expect(darkGlass.translate).toBe("0px -4px");
+
+    await page.setContent(
+      documentHtml({
+        css,
+        markup: popupMarkup,
+        theme: CUE_THEME,
+        appearance: "dark",
+        width: 900,
+        glassOpacity: 100,
+      }).replace("<html ", '<html data-glass-solid="true" '),
+    );
+    const solid = await page.evaluate(() => {
+      const popup = document.querySelector<HTMLElement>('[data-slot="popover-popup"]')!;
+      const style = getComputedStyle(popup);
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      ctx.fillStyle = style.backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return {
+        popupAlpha: ctx.getImageData(0, 0, 1, 1).data[3]!,
+        backdropFilter: style.backdropFilter,
+      };
+    });
+    expect(solid.popupAlpha).toBe(255);
+    expect(solid.backdropFilter).toBe("none");
+  });
 });
