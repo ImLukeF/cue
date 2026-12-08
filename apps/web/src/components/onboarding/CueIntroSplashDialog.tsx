@@ -15,7 +15,7 @@ import { T, useGT, Var } from "gt-react";
 import { useEffect, useId, useState } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
-import { openUseInAnotherApp } from "../mcp/UseInAnotherAppDialog";
+import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {

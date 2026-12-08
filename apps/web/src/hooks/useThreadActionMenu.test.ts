@@ -35,7 +35,7 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/customSnoozeDialogStore", () => ({ requestCustomSnooze: vi.fn() }));
 // Its toast description is a React element; this test's React mock renders none.
 vi.mock("../components/errors/ErrorDetails", () => ({
   errorToastDescription: (error: unknown) => String(error),

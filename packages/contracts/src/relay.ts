@@ -13,6 +13,7 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import {
   DpopFailureReason,
   EnvironmentId,
+  PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -722,6 +723,20 @@ export class RelayWebPushSubscriptionConflictError extends Schema.TaggedError<Re
   }
 }
 
+export class RelayAgentActivityPublishRateLimitedError extends Schema.TaggedError<RelayAgentActivityPublishRateLimitedError>()(
+  "RelayAgentActivityPublishRateLimitedError",
+  {
+    code: Schema.Literal("agent_activity_publish_rate_limited"),
+    retryAfterSeconds: PositiveInt,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 429 },
+) {
+  override get message(): string {
+    return "Too many agent activity publishes for this environment";
+  }
+}
+
 export class RelayInternalError extends Schema.TaggedError<RelayInternalError>()(
   "RelayInternalError",
   {
@@ -750,6 +765,7 @@ export const RelayProtectedError = Schema.Union([
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
   RelayWebPushSubscriptionConflictError,
+  RelayAgentActivityPublishRateLimitedError,
   RelayHostRequestInvalidError,
   RelayHostRequestNotFoundError,
   RelayHostRequestConflictError,
@@ -796,6 +812,7 @@ const RelayAgentActivityPublishErrors = [
   RelayAuthInvalidError,
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
+  RelayAgentActivityPublishRateLimitedError,
   RelayInternalError,
 ] as const;
 

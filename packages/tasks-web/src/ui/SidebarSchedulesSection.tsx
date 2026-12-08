@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
 
-import { ScheduledRelativeLabel } from "../../../../apps/web/src/components/settings/ScheduledTasksSettings.tsx";
+import { ScheduledRelativeLabel } from "../../../../apps/web/src/components/settings/ScheduledRelativeLabel.tsx";
 import {
   scheduleLabel,
   scheduledTaskDefaultModel,

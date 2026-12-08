@@ -5,7 +5,7 @@ import { useGT } from "gt-react";
 import { PlugIcon, XIcon } from "lucide-react";
 
 import type { ExperimentalWebRightPanelSurfaceProps } from "../../../../apps/web/src/product/WebFeature.ts";
-import { openUseInAnotherApp } from "../../../../apps/web/src/components/mcp/UseInAnotherAppDialog.tsx";
+import { openUseInAnotherApp } from "../../../../apps/web/src/components/mcp/useInAnotherAppDialogStore.ts";
 import { GROK_BOT_URL } from "../../../../apps/web/src/components/preview/grokBot.ts";
 import { openPreviewSession } from "../../../../apps/web/src/components/preview/openPreviewSession.ts";
 import { PreviewPanel } from "../../../../apps/web/src/components/preview/PreviewPanel.tsx";

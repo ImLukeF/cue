@@ -234,6 +234,8 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
           "Cue Connect rejected this computer's activity updates. Turn Cue Connect off and on again.",
         ),
       ];
+    case "RelayAgentActivityPublishRateLimitedError":
+      return [msg("Cue Connect is limiting agent activity updates from this environment.")];
     case "RelayWebPushSubscriptionConflictError":
       return [
         msg(
