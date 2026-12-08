@@ -2265,7 +2265,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? {
             viewport,
             top: viewport.scrollTop,
-            labelHeight: labelHeight * (activeSection === "pinned" ? 1 : 2),
+            // Cue renders section headers in-list instead of drag-only labels, so pickup adds 0px.
+            labelHeight: sidebarSectionsInList
+              ? 0
+              : labelHeight * (activeSection === "pinned" ? 1 : 2),
             outside: false,
           }
         : null;
