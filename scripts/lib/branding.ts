@@ -461,7 +461,7 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
   ...["apps/server/src/triage/triagePrompt.ts", ".github/triage/PLAYBOOK.md"].map((path) => ({
     path,
     requires: [
-      "https://raw.githubusercontent.com/ImLukeF/cue/cue/.github/triage/PLAYBOOK.md",
+      "https://raw.githubusercontent.com/ImLukeF/cue/main/.github/triage/PLAYBOOK.md",
       "core-v",
       "repos/ImLukeF/cue --jq .node_id",
       "https://github.com/ImLukeF/cue/issues/new?template=via-triage.yml",
