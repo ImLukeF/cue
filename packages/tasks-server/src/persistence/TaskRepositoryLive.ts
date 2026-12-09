@@ -3281,6 +3281,29 @@ const makeTaskRepository = Effect.gen(function* () {
       ),
     );
 
+  const getBotAllowedProjectsRow = SqlSchema.findOneOption({
+    Request: Schema.Struct({ agentId: TaskAgentId }),
+    Result: Schema.Struct({
+      allowedProjects: Schema.fromJsonString(Schema.Array(Task.fields.projectId)),
+    }),
+    execute: ({ agentId }) => sql`
+      SELECT allowed_projects_json AS "allowedProjects"
+      FROM bots
+      WHERE agent_id = ${agentId}
+    `,
+  });
+
+  const getBotAllowedProjects: TaskRepositoryShape["getBotAllowedProjects"] = (input) =>
+    getBotAllowedProjectsRow(input).pipe(
+      Effect.map(Option.map((row) => row.allowedProjects)),
+      Effect.mapError(
+        toSqlOrDecodeError(
+          "TaskRepository.getBotAllowedProjects:query",
+          "TaskRepository.getBotAllowedProjects:decodeRows",
+        ),
+      ),
+    );
+
   // Agents change no task, so this change names none; it tells clients to refetch bots.
   const agentsChanged = Effect.gen(function* () {
     const event: PendingTaskChange = {
@@ -4091,6 +4114,7 @@ const makeTaskRepository = Effect.gen(function* () {
     events: listTaskEvents,
     upsertAgent,
     getAgentById,
+    getBotAllowedProjects,
     searchAgents,
     listAllAgents,
     deleteAgent,

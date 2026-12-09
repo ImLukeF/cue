@@ -660,6 +660,9 @@ const make = Effect.gen(function* () {
       }
       const activeRuns = yield* repository.listAllActiveAgentRuns();
       if (activeRuns.some((active) => active.agentId === agent.id)) return;
+      const botAllowedProjects = yield* repository.getBotAllowedProjects({ agentId: agent.id });
+      const projectAllowed = (projectId: Task["projectId"]) =>
+        Option.isNone(botAllowedProjects) || botAllowedProjects.value.includes(projectId);
       const projectFilter = agent.projectId === null ? {} : { projectId: agent.projectId };
       const nowMs = Date.parse(yield* now);
       for (const status of agent.startStatuses) {
@@ -670,7 +673,13 @@ const make = Effect.gen(function* () {
           limit: 50,
         });
         for (const task of waiting) {
-          if (task.id === finishedTaskId || !startsForTask(agent, task, nowMs)) continue;
+          if (
+            task.id === finishedTaskId ||
+            !projectAllowed(task.projectId) ||
+            !startsForTask(agent, task, nowMs)
+          ) {
+            continue;
+          }
           const [previousRun] = yield* repository.searchAgentRuns({
             taskId: task.id,
             agentId: agent.id,
@@ -692,6 +701,7 @@ const make = Effect.gen(function* () {
       const next = candidates.find(
         (candidate) =>
           candidate.id !== finishedTaskId &&
+          projectAllowed(candidate.projectId) &&
           startsForTask(agent, { ...candidate, status: todoStatus }, nowMs),
       );
       if (next === undefined) return;
@@ -1196,12 +1206,17 @@ const make = Effect.gen(function* () {
             return;
           }
           // Interrupted, cancelled or rolled back: hold while pending work is
-          // active, and give a grace window after it clears.
-          if (yield* threadHasPendingWork(run.threadId)) {
+          // active (skip for rolled_back since delegatedTaskProgress drops
+          // rolled_back runs and treats an empty history as working), and give
+          // a grace window after it clears.
+          if (latest.status !== "rolled_back" && (yield* threadHasPendingWork(run.threadId))) {
             pendingWorkSeenAt.set(run.id, nowMs);
             return;
           }
-          const graceBaseMs = Math.max(Date.parse(endedAt), pendingWorkSeenAt.get(run.id) ?? 0);
+          const graceBaseMs =
+            latest.status === "rolled_back"
+              ? Date.parse(endedAt)
+              : Math.max(Date.parse(endedAt), pendingWorkSeenAt.get(run.id) ?? 0);
           if (nowMs - graceBaseMs > PENDING_RESULT_CONSUMPTION_TIMEOUT_MS) {
             pendingWorkSeenAt.delete(run.id);
             yield* stopActiveRun(run, "turn-interrupted");

@@ -437,7 +437,7 @@ interface Harness {
    */
   readonly endRun: (
     threadId: string,
-    status: "completed" | "failed" | "interrupted",
+    status: "completed" | "failed" | "interrupted" | "rolled_back",
     options?: {
       readonly lastError?: string;
       readonly reply?: {
@@ -2576,6 +2576,22 @@ test("pending delegates keep a task-agent run alive and restart the grace window
       NodeAssert.equal(
         Option.getOrThrow(yield* repository.getAgentRunById({ id: run.id })).status,
         "running",
+      );
+
+      // A fully rolled-back run must still stop after the grace window even if delegatedTaskResultPending reports true.
+      setDelegatedTaskResultPending(run.threadId, true);
+      endRun(run.threadId, "rolled_back", {
+        endedAt: new Date(Date.now() - 5 * 60 * 1_000).toISOString(),
+      });
+      yield* waitFor(
+        "the rolled-back run to stop",
+        repository
+          .getAgentRunById({ id: run.id })
+          .pipe(
+            Effect.map((found) =>
+              Option.isSome(found) && found.value.status === "stopped" ? found.value : undefined,
+            ),
+          ),
       );
     }),
   );
