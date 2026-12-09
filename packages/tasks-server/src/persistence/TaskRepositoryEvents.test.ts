@@ -57,6 +57,33 @@ it.layer(TaskRepositoryLive.pipe(Layer.provideMerge(database)))("Task events", (
       const stored = (yield* repository.events({ taskId: TaskId.make("task-real") })).events;
       assert.isTrue(stored.some(({ id }) => id === "kept"));
 
+      yield* repository.appendEvent(event("second", "task-real"));
+      yield* repository.appendEvent(event("third", "task-real"));
+      const page1 = (yield* repository.events({
+        taskId: TaskId.make("task-real"),
+        kinds: ["note"],
+        limit: 2,
+      })).events;
+      assert.deepStrictEqual(
+        page1.map(({ id }) => id),
+        ["third", "second"],
+      );
+      const page2 = (yield* repository.events({
+        taskId: TaskId.make("task-real"),
+        kinds: ["note"],
+        beforeEventId: page1.at(-1)!.id,
+        limit: 2,
+      })).events;
+      assert.deepStrictEqual(
+        page2.map(({ id }) => id),
+        ["kept"],
+      );
+      const unknownCursor = (yield* repository.events({
+        taskId: TaskId.make("task-real"),
+        beforeEventId: TaskEventId.make("does-not-exist"),
+      })).events;
+      assert.deepStrictEqual(unknownCursor, []);
+
       yield* repository.deleteTask({ id: TaskId.make("task-real") });
       assert.deepStrictEqual(
         (yield* repository.events({ taskId: TaskId.make("task-real") })).events,

@@ -415,6 +415,7 @@ interface FakeThread {
     readonly kind: "subagent" | "background_task" | "monitor" | "command";
     readonly awaited?: boolean;
   }>;
+  delegatedTaskResultPending?: boolean;
   /** The modes the thread was created with; unset for a thread the test only seeded. */
   modes?: { readonly runtimeMode: string; readonly interactionMode: string };
 }
@@ -436,7 +437,7 @@ interface Harness {
    */
   readonly endRun: (
     threadId: string,
-    status: "completed" | "failed" | "interrupted",
+    status: "completed" | "failed" | "interrupted" | "rolled_back",
     options?: {
       readonly lastError?: string;
       readonly reply?: {
@@ -453,6 +454,7 @@ interface Harness {
     threadId: string,
     tasks: NonNullable<FakeThread["pendingBackgroundTasks"]>,
   ) => void;
+  readonly setDelegatedTaskResultPending: (threadId: string, pending: boolean) => void;
 }
 
 function deterministicCrypto(): Layer.Layer<SecureRandom.SecureRandom> {
@@ -564,6 +566,8 @@ function fakeThreads() {
         pendingBackgroundTasks: threadOf(threadId).pendingBackgroundTasks ?? [],
         ...threadOf(threadId).modes,
       })),
+    delegatedTaskResultPending: (threadId: ThreadId) =>
+      Effect.sync(() => threadOf(threadId).delegatedTaskResultPending ?? false),
     streamDomainEvents: Stream.never,
   };
   const endRun: Harness["endRun"] = (threadId, status, options = {}) => {
@@ -598,7 +602,20 @@ function fakeThreads() {
   const setPendingBackgroundTasks: Harness["setPendingBackgroundTasks"] = (threadId, tasks) => {
     threadOf(threadId).pendingBackgroundTasks = tasks;
   };
-  return { service, calls, endRun, seedRun, setPendingBackgroundTasks };
+  const setDelegatedTaskResultPending: Harness["setDelegatedTaskResultPending"] = (
+    threadId,
+    pending,
+  ) => {
+    threadOf(threadId).delegatedTaskResultPending = pending;
+  };
+  return {
+    service,
+    calls,
+    endRun,
+    seedRun,
+    setPendingBackgroundTasks,
+    setDelegatedTaskResultPending,
+  };
 }
 
 async function withScheduler(
@@ -642,6 +659,7 @@ async function withScheduler(
           endRun: threads.endRun,
           seedRun: threads.seedRun,
           setPendingBackgroundTasks: threads.setPendingBackgroundTasks,
+          setDelegatedTaskResultPending: threads.setDelegatedTaskResultPending,
         });
       }).pipe(
         Effect.provide(
@@ -2514,10 +2532,16 @@ test("a finished run releases its thread's provider sessions", async () => {
   );
 });
 
-test("pending delegates or awaited watches keep a task-agent run alive past the no_result grace window", async () => {
+test("pending delegates keep a task-agent run alive and restart the grace window when cleared", async () => {
   await withScheduler((harness) =>
     Effect.gen(function* () {
-      const { repository, service, endRun, setPendingBackgroundTasks } = harness;
+      const {
+        repository,
+        service,
+        endRun,
+        setPendingBackgroundTasks,
+        setDelegatedTaskResultPending,
+      } = harness;
       yield* repository.upsertAgent(agentInput("dev"));
       const task = yield* repository.upsert(taskInput("t"));
       yield* service.scheduleTaskChanged({ task, reason: "created" });
@@ -2537,14 +2561,35 @@ test("pending delegates or awaited watches keep a task-agent run alive past the 
         "running",
       );
 
+      // Even after pendingBackgroundTasks clears, an undelivered delegate wake-up holds the run.
       setPendingBackgroundTasks(run.threadId, []);
+      setDelegatedTaskResultPending(run.threadId, true);
+      yield* Effect.sleep("1200 millis");
+      NodeAssert.equal(
+        Option.getOrThrow(yield* repository.getAgentRunById({ id: run.id })).status,
+        "running",
+      );
+
+      // Clearing all pending work starts a fresh 2-minute grace window so the parent wake turn can land.
+      setDelegatedTaskResultPending(run.threadId, false);
+      yield* Effect.sleep("1200 millis");
+      NodeAssert.equal(
+        Option.getOrThrow(yield* repository.getAgentRunById({ id: run.id })).status,
+        "running",
+      );
+
+      // A fully rolled-back run must still stop after the grace window even if delegatedTaskResultPending reports true.
+      setDelegatedTaskResultPending(run.threadId, true);
+      endRun(run.threadId, "rolled_back", {
+        endedAt: new Date(Date.now() - 5 * 60 * 1_000).toISOString(),
+      });
       yield* waitFor(
-        "the run to fail once pending background work clears without a result",
+        "the rolled-back run to stop",
         repository
           .getAgentRunById({ id: run.id })
           .pipe(
             Effect.map((found) =>
-              Option.isSome(found) && found.value.status === "failed" ? found.value : undefined,
+              Option.isSome(found) && found.value.status === "stopped" ? found.value : undefined,
             ),
           ),
       );
@@ -2552,12 +2597,27 @@ test("pending delegates or awaited watches keep a task-agent run alive past the 
   );
 });
 
-test("server promotes the bottom queued task when a worker run ends, even after a crash", async () => {
+test("server promotes the bottom queued task only on To Do worker completion, pauses on crash, ignores stale/postponed tasks, and skips reviewers", async () => {
   await withScheduler((harness) =>
     Effect.gen(function* () {
       const { repository, service, endRun } = harness;
       yield* repository.upsertAgent(
         agentInput("dev", { startStatuses: ["To Do"], startTags: ["dev"] }),
+      );
+      yield* repository.upsertAgent(
+        agentInput("reviewer", { startStatuses: ["To Verify"], startTags: ["dev"] }),
+      );
+      // Stale In Progress and postponed To Do tasks must not jam the queue.
+      yield* repository.upsert(
+        taskInput("stale", { status: "In Progress", tags: ["dev"], audience: "agent" }),
+      );
+      yield* repository.upsert(
+        taskInput("later", {
+          status: "To Do",
+          tags: ["dev"],
+          audience: "agent",
+          notBefore: new Date(Date.now() + 60 * 60 * 1_000).toISOString(),
+        }),
       );
       // New tasks go to the top; queues run from the bottom, so q1 is below q2.
       const q1 = yield* repository.upsert(
@@ -2566,40 +2626,84 @@ test("server promotes the bottom queued task when a worker run ends, even after 
       const q2 = yield* repository.upsert(
         taskInput("q2", { status: "Queued", tags: ["dev"], audience: "agent" }),
       );
-      const first = yield* repository.upsert(
-        taskInput("first", { status: "To Do", tags: ["dev"], audience: "agent" }),
+      const broken = yield* repository.upsert(
+        taskInput("broken", { status: "To Do", tags: ["dev"], audience: "agent" }),
       );
-      yield* service.scheduleTaskChanged({ task: first, reason: "created" });
+      yield* service.scheduleTaskChanged({ task: broken, reason: "created" });
 
-      const firstRun = yield* waitFor(
-        "first run to start",
-        runsOf(repository, "first").pipe(Effect.map((runs) => runs[0])),
+      const brokenRun = yield* waitFor(
+        "broken run to start",
+        runsOf(repository, "broken").pipe(Effect.map((runs) => runs[0])),
       );
 
-      // Crash the first run: server moves first to Failed and promotes q1 (bottom of Queued) to To Do.
-      endRun(firstRun.threadId, "failed", { lastError: "provider died" });
+      // A crash must pause the queue instead of burning through Queued tasks.
+      endRun(brokenRun.threadId, "failed", { lastError: "usage limit" });
+      yield* waitFor(
+        "broken run to fail",
+        repository
+          .getAgentRunById({ id: brokenRun.id })
+          .pipe(
+            Effect.map((found) =>
+              Option.isSome(found) && found.value.status === "failed" ? found.value : undefined,
+            ),
+          ),
+      );
+      yield* Effect.sleep("200 millis");
+      NodeAssert.equal(
+        Option.getOrThrow(yield* repository.getById({ id: q1.id })).status,
+        "Queued",
+      );
+      NodeAssert.equal((yield* runsOf(repository, "q1")).length, 0);
 
-      const q1Run = yield* waitFor(
+      // A reviewer starting on To Verify sharing tag "dev" must never pull Queued work into To Verify.
+      const reviewTask = yield* repository.upsert(
+        taskInput("review-me", { status: "To Verify", tags: ["dev"], audience: "agent" }),
+      );
+      yield* service.scheduleTaskChanged({ task: reviewTask, reason: "created" });
+      const reviewRun = yield* waitFor(
+        "reviewer run to start",
+        runsOf(repository, "review-me").pipe(Effect.map((runs) => runs[0])),
+      );
+      endRun(reviewRun.threadId, "completed", {
+        reply: { status: "Done", summary: "reviewed" },
+      });
+      yield* waitFor(
+        "reviewer run to complete",
+        repository
+          .getAgentRunById({ id: reviewRun.id })
+          .pipe(
+            Effect.map((found) =>
+              Option.isSome(found) && found.value.status === "completed" ? found.value : undefined,
+            ),
+          ),
+      );
+      yield* Effect.sleep("200 millis");
+      NodeAssert.equal(
+        Option.getOrThrow(yield* repository.getById({ id: q1.id })).status,
+        "Queued",
+      );
+
+      // Normal completion promotes q1 even if the finished task stays To Do and a postponed To Do task exists.
+      const okTask = yield* repository.upsert(
+        taskInput("ok", { status: "To Do", tags: ["dev"], audience: "agent" }),
+      );
+      yield* service.scheduleTaskChanged({ task: okTask, reason: "created" });
+      const okRun = yield* waitFor(
+        "ok run to start",
+        runsOf(repository, "ok").pipe(Effect.map((runs) => runs[0])),
+      );
+      endRun(okRun.threadId, "completed", {
+        reply: { status: "To Do", summary: "ok done" },
+      });
+      yield* waitFor(
         "bottom queued task q1 to be promoted and started",
         runsOf(repository, "q1").pipe(Effect.map((runs) => runs[0])),
       );
       NodeAssert.equal(Option.getOrThrow(yield* repository.getById({ id: q1.id })).status, "To Do");
-      // Top queued task q2 stays Queued while q1 is active.
       NodeAssert.equal(
         Option.getOrThrow(yield* repository.getById({ id: q2.id })).status,
         "Queued",
       );
-      NodeAssert.equal((yield* runsOf(repository, "q2")).length, 0);
-
-      // Complete q1 via result block -> q2 gets promoted next.
-      endRun(q1Run.threadId, "completed", {
-        reply: { status: "To Verify", summary: "q1 done" },
-      });
-      yield* waitFor(
-        "q2 to be promoted and started after q1 finishes",
-        runsOf(repository, "q2").pipe(Effect.map((runs) => runs[0])),
-      );
-      NodeAssert.equal(Option.getOrThrow(yield* repository.getById({ id: q2.id })).status, "To Do");
     }),
   );
 });

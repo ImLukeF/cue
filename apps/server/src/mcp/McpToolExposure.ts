@@ -71,8 +71,17 @@ const SEARCH_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "thread_deploy",
 ]);
 
+/** Core delegation and everyday task tools that stay eager in OpenCode `core` mode despite `task_` prefix. */
+const CORE_EAGER_TOOLS: ReadonlySet<string> = new Set([
+  "task_cancel",
+  "task_create",
+  "task_get",
+  "task_update",
+]);
+
 const isSearchOnly = (tool: string) =>
-  SEARCH_ONLY_TOOLS.has(tool) || SEARCH_ONLY_PREFIXES.some((prefix) => tool.startsWith(prefix));
+  !CORE_EAGER_TOOLS.has(tool) &&
+  (SEARCH_ONLY_TOOLS.has(tool) || SEARCH_ONLY_PREFIXES.some((prefix) => tool.startsWith(prefix)));
 
 /**
  * `deferred`: only the direct tools until a search (Copilot). `deferred-proxy`: fixed tool list

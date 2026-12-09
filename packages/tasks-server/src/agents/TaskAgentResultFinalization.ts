@@ -89,6 +89,8 @@ export const makeTaskAgentResultConsumer =
     readonly onRunFinalized?: (input: {
       readonly agentId: TaskAgentId;
       readonly taskId: TaskId;
+      readonly status: "completed" | "blocked" | "failed";
+      readonly summary: string;
     }) => Effect.Effect<void>;
   }) =>
   (input: { readonly threadId: ThreadId; readonly markdown: string; readonly createdAt: string }) =>
@@ -108,7 +110,11 @@ export const makeTaskAgentResultConsumer =
       });
       if (!claimed) return true;
       const taskOption = yield* repository.getById({ id: run.taskId });
-      const recordFinished = (finalized: boolean, reasonCode: AgentRunReasonCode) => {
+      const recordFinished = (
+        finalized: boolean,
+        reasonCode: AgentRunReasonCode,
+        outcome: { readonly status: "completed" | "blocked" | "failed"; readonly summary: string },
+      ) => {
         if (!finalized) return Effect.void;
         const record =
           deps.recordRunFinished !== undefined
@@ -116,7 +122,12 @@ export const makeTaskAgentResultConsumer =
             : Effect.void;
         const onFinalized =
           deps.onRunFinalized !== undefined
-            ? deps.onRunFinalized({ agentId: run.agentId, taskId: run.taskId })
+            ? deps.onRunFinalized({
+                agentId: run.agentId,
+                taskId: run.taskId,
+                status: outcome.status,
+                summary: outcome.summary,
+              })
             : Effect.void;
         return record.pipe(Effect.andThen(onFinalized));
       };
@@ -130,7 +141,10 @@ export const makeTaskAgentResultConsumer =
           releaseAssignment: true,
           events: [],
         });
-        yield* recordFinished(finalized, "task_deleted");
+        yield* recordFinished(finalized, "task_deleted", {
+          status: "failed",
+          summary: "Task was deleted before the run finished.",
+        });
         return true;
       }
       const task = taskOption.value;
@@ -190,7 +204,10 @@ export const makeTaskAgentResultConsumer =
         releaseAssignment: true,
         events,
       });
-      yield* recordFinished(finalized, result.blocked ? "result_blocked" : "result");
+      yield* recordFinished(finalized, result.blocked ? "result_blocked" : "result", {
+        status: result.blocked ? "blocked" : "completed",
+        summary,
+      });
       // A blocked run can start agents waiting on run statuses even when the
       // task status stays the same.
       if (finalized && (statusChanged || result.blocked)) {

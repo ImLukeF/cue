@@ -298,6 +298,7 @@ async function firstTurn(input: {
   /** Newest first, as the repository returns them. */
   readonly events?: ReadonlyArray<TaskEvent>;
   readonly previousRun?: TaskAgentRun;
+  readonly workflowVersion?: 1 | 2;
   readonly taskExecution?: ReadonlyArray<{
     readonly projectId: string | null;
     readonly text: string;
@@ -345,6 +346,7 @@ async function firstTurn(input: {
         startAgentRun: (run: unknown) => Effect.succeedSome(run as never),
         events: () => Effect.succeed({ events: input.events ?? [] }),
         appendEvent: (event: unknown) => Effect.succeed(event as never),
+        workflowVersion: () => Effect.succeed(input.workflowVersion ?? 2),
       } as unknown as TaskRepositoryShape,
       {
         get: (target, property) =>
@@ -422,6 +424,13 @@ test("a first run without events gets no event or previous-run section", async (
   NodeAssert.ok(turn.includes("Metadata:\n(none)\n\nAgent run identity:"), turn);
   NodeAssert.ok(turn.includes("so do not call task_get at the start"), turn);
   NodeAssert.ok(turn.includes('Claim the task by setting assigneeAgentRunId to "task-agent-run-'));
+  NodeAssert.ok(turn.includes('"status":"To Verify"'), turn);
+
+  const legacyTurn = await firstTurn({ workflowVersion: 1 });
+  NodeAssert.ok(legacyTurn?.includes('"Needs Review"'), legacyTurn);
+  NodeAssert.ok(legacyTurn?.includes('"Needs Input"'), legacyTurn);
+  NodeAssert.ok(legacyTurn?.includes('"status":"Needs Review"'), legacyTurn);
+  NodeAssert.ok(!legacyTurn?.includes('"To Verify"'), legacyTurn);
 });
 
 test("a repeat run's first message carries recent events and its previous run, deterministically", async () => {

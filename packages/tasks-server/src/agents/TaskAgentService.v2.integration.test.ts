@@ -68,6 +68,7 @@ import * as ProviderAdapterRegistry from "../../../../apps/server/src/orchestrat
 import * as ProjectStore from "../../../../apps/server/src/orchestration-v2/ProjectStore.ts";
 import * as CommandReceiptStore from "../../../../apps/server/src/orchestration-v2/CommandReceiptStore.ts";
 import * as ThreadManagementService from "../../../../apps/server/src/orchestration-v2/ThreadManagementService.ts";
+import * as ThreadLaunchService from "../../../../apps/server/src/orchestration-v2/ThreadLaunchService.ts";
 import * as ProviderReplayHarness from "../../../../apps/server/src/orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as EffectOutbox from "../../../../apps/server/src/orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../../../../apps/server/src/orchestration-v2/EventSink.ts";
@@ -507,8 +508,9 @@ function makeLayer(
         ? Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) })
         : layerAnalytics(options.analytics),
     ),
-    // The tasks Inbox reads these when it is built; these tests never create it.
+    // The tasks Inbox and bots look-around read these when built; these tests never launch bot threads.
     Layer.provideMerge(Layer.mock(ProjectService)({})),
+    Layer.provideMerge(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
     Layer.provideMerge(Layer.succeed(ServerConfig, { baseDir: cwd } as never)),
     // A custom instance id runs only when it is configured.
     Layer.provideMerge(

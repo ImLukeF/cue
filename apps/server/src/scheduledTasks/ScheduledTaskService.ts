@@ -577,7 +577,7 @@ const reportNotice = (
 /** Clears a task's notices whose problem is gone. */
 const resolveNotices = (
   taskId: string | null,
-  kinds: ReadonlyArray<"damaged" | "stuck" | "missed">,
+  kinds: ReadonlyArray<"damaged" | "stuck" | "missed" | "problem">,
 ) =>
   Effect.serviceOption(BackgroundNotices.BackgroundNotices).pipe(
     Effect.flatMap((notices) =>
@@ -1179,6 +1179,14 @@ export const layer = Layer.effect(
         `;
       if (run.status === "completed") {
         const cleared = yield* clearHeldWarning();
+        const succeededRows = yield* sql<{ readonly task_id: string }>`
+          SELECT task_id FROM scheduled_tasks
+          WHERE task_id = ${taskId} AND last_run_at = ${startedAtIso} AND last_run_status = 'succeeded'
+          LIMIT 1
+        `;
+        if (succeededRows.length > 0) {
+          yield* resolveNotices(taskId, ["problem"]);
+        }
         const removed = yield* sql`
           DELETE FROM scheduled_tasks
           WHERE task_id = ${taskId} AND last_run_at = ${startedAtIso}
@@ -2123,7 +2131,7 @@ export const layer = Layer.effect(
     const deleteTask: ScheduledTaskService["Service"]["delete"] = (input) =>
       deleteRow(input.id).pipe(
         Effect.andThen(forgetWebhookTask(input.id)),
-        Effect.andThen(resolveNotices(input.id, ["damaged", "stuck", "missed"])),
+        Effect.andThen(resolveNotices(input.id, ["damaged", "stuck", "missed", "problem"])),
         Effect.andThen(notifyChanged),
         Effect.as({ id: input.id }),
       );
@@ -2150,9 +2158,14 @@ export const layer = Layer.effect(
             taskError("Could not delete thread's schedule tasks.", { cause }),
           ),
         );
-      yield* Effect.forEach(removed, ({ task_id }) => forgetWebhookTask(task_id), {
-        discard: true,
-      });
+      yield* Effect.forEach(
+        removed,
+        ({ task_id }) =>
+          forgetWebhookTask(task_id).pipe(
+            Effect.andThen(resolveNotices(task_id, ["damaged", "stuck", "missed", "problem"])),
+          ),
+        { discard: true },
+      );
       if (removed.length > 0) yield* notifyChanged;
     });
 

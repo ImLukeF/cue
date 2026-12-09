@@ -627,6 +627,7 @@ export const TaskEventsInput = Schema.Struct({
   taskId: TaskId,
   kinds: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(20))),
   limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(200))),
+  beforeEventId: Schema.optional(TaskEventId),
 });
 export type TaskEventsInput = typeof TaskEventsInput.Type;
 export const TaskEventsResult = Schema.Struct({ events: Schema.Array(TaskEvent) });
