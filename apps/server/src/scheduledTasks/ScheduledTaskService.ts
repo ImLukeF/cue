@@ -2158,9 +2158,14 @@ export const layer = Layer.effect(
             taskError("Could not delete thread's schedule tasks.", { cause }),
           ),
         );
-      yield* Effect.forEach(removed, ({ task_id }) => forgetWebhookTask(task_id), {
-        discard: true,
-      });
+      yield* Effect.forEach(
+        removed,
+        ({ task_id }) =>
+          forgetWebhookTask(task_id).pipe(
+            Effect.andThen(resolveNotices(task_id, ["damaged", "stuck", "missed", "problem"])),
+          ),
+        { discard: true },
+      );
       if (removed.length > 0) yield* notifyChanged;
     });
 

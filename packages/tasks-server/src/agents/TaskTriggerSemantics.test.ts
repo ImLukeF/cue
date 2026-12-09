@@ -415,6 +415,7 @@ interface FakeThread {
     readonly kind: "subagent" | "background_task" | "monitor" | "command";
     readonly awaited?: boolean;
   }>;
+  delegatedTaskResultPending?: boolean;
   /** The modes the thread was created with; unset for a thread the test only seeded. */
   modes?: { readonly runtimeMode: string; readonly interactionMode: string };
 }
@@ -453,6 +454,7 @@ interface Harness {
     threadId: string,
     tasks: NonNullable<FakeThread["pendingBackgroundTasks"]>,
   ) => void;
+  readonly setDelegatedTaskResultPending: (threadId: string, pending: boolean) => void;
 }
 
 function deterministicCrypto(): Layer.Layer<SecureRandom.SecureRandom> {
@@ -564,6 +566,8 @@ function fakeThreads() {
         pendingBackgroundTasks: threadOf(threadId).pendingBackgroundTasks ?? [],
         ...threadOf(threadId).modes,
       })),
+    delegatedTaskResultPending: (threadId: ThreadId) =>
+      Effect.sync(() => threadOf(threadId).delegatedTaskResultPending ?? false),
     streamDomainEvents: Stream.never,
   };
   const endRun: Harness["endRun"] = (threadId, status, options = {}) => {
@@ -598,7 +602,20 @@ function fakeThreads() {
   const setPendingBackgroundTasks: Harness["setPendingBackgroundTasks"] = (threadId, tasks) => {
     threadOf(threadId).pendingBackgroundTasks = tasks;
   };
-  return { service, calls, endRun, seedRun, setPendingBackgroundTasks };
+  const setDelegatedTaskResultPending: Harness["setDelegatedTaskResultPending"] = (
+    threadId,
+    pending,
+  ) => {
+    threadOf(threadId).delegatedTaskResultPending = pending;
+  };
+  return {
+    service,
+    calls,
+    endRun,
+    seedRun,
+    setPendingBackgroundTasks,
+    setDelegatedTaskResultPending,
+  };
 }
 
 async function withScheduler(
@@ -642,6 +659,7 @@ async function withScheduler(
           endRun: threads.endRun,
           seedRun: threads.seedRun,
           setPendingBackgroundTasks: threads.setPendingBackgroundTasks,
+          setDelegatedTaskResultPending: threads.setDelegatedTaskResultPending,
         });
       }).pipe(
         Effect.provide(
@@ -2517,7 +2535,13 @@ test("a finished run releases its thread's provider sessions", async () => {
 test("pending delegates keep a task-agent run alive and restart the grace window when cleared", async () => {
   await withScheduler((harness) =>
     Effect.gen(function* () {
-      const { repository, service, endRun, setPendingBackgroundTasks } = harness;
+      const {
+        repository,
+        service,
+        endRun,
+        setPendingBackgroundTasks,
+        setDelegatedTaskResultPending,
+      } = harness;
       yield* repository.upsertAgent(agentInput("dev"));
       const task = yield* repository.upsert(taskInput("t"));
       yield* service.scheduleTaskChanged({ task, reason: "created" });
@@ -2537,8 +2561,17 @@ test("pending delegates keep a task-agent run alive and restart the grace window
         "running",
       );
 
-      // Clearing pending work starts a fresh 2-minute grace window so the parent wake turn can land.
+      // Even after pendingBackgroundTasks clears, an undelivered delegate wake-up holds the run.
       setPendingBackgroundTasks(run.threadId, []);
+      setDelegatedTaskResultPending(run.threadId, true);
+      yield* Effect.sleep("1200 millis");
+      NodeAssert.equal(
+        Option.getOrThrow(yield* repository.getAgentRunById({ id: run.id })).status,
+        "running",
+      );
+
+      // Clearing all pending work starts a fresh 2-minute grace window so the parent wake turn can land.
+      setDelegatedTaskResultPending(run.threadId, false);
       yield* Effect.sleep("1200 millis");
       NodeAssert.equal(
         Option.getOrThrow(yield* repository.getAgentRunById({ id: run.id })).status,
@@ -2548,7 +2581,7 @@ test("pending delegates keep a task-agent run alive and restart the grace window
   );
 });
 
-test("server promotes the bottom queued task only on To Do worker completion, pauses on crash, ignores stale In Progress, and skips reviewers", async () => {
+test("server promotes the bottom queued task only on To Do worker completion, pauses on crash, ignores stale/postponed tasks, and skips reviewers", async () => {
   await withScheduler((harness) =>
     Effect.gen(function* () {
       const { repository, service, endRun } = harness;
@@ -2558,9 +2591,17 @@ test("server promotes the bottom queued task only on To Do worker completion, pa
       yield* repository.upsertAgent(
         agentInput("reviewer", { startStatuses: ["To Verify"], startTags: ["dev"] }),
       );
-      // Stale In Progress task with no active run must not jam the queue.
+      // Stale In Progress and postponed To Do tasks must not jam the queue.
       yield* repository.upsert(
         taskInput("stale", { status: "In Progress", tags: ["dev"], audience: "agent" }),
+      );
+      yield* repository.upsert(
+        taskInput("later", {
+          status: "To Do",
+          tags: ["dev"],
+          audience: "agent",
+          notBefore: new Date(Date.now() + 60 * 60 * 1_000).toISOString(),
+        }),
       );
       // New tasks go to the top; queues run from the bottom, so q1 is below q2.
       const q1 = yield* repository.upsert(
@@ -2626,7 +2667,7 @@ test("server promotes the bottom queued task only on To Do worker completion, pa
         "Queued",
       );
 
-      // Normal completion of a To Do worker promotes q1 (bottom of Queued) to To Do, even with stale In Progress present.
+      // Normal completion promotes q1 even if the finished task stays To Do and a postponed To Do task exists.
       const okTask = yield* repository.upsert(
         taskInput("ok", { status: "To Do", tags: ["dev"], audience: "agent" }),
       );
@@ -2636,7 +2677,7 @@ test("server promotes the bottom queued task only on To Do worker completion, pa
         runsOf(repository, "ok").pipe(Effect.map((runs) => runs[0])),
       );
       endRun(okRun.threadId, "completed", {
-        reply: { status: "To Verify", summary: "ok done" },
+        reply: { status: "To Do", summary: "ok done" },
       });
       yield* waitFor(
         "bottom queued task q1 to be promoted and started",
