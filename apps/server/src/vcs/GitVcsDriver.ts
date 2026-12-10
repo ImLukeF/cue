@@ -572,6 +572,18 @@ export class GitVcsDriver extends Context.Service<
     readonly fetchRemoteBranch: (
       input: GitFetchRemoteBranchInput,
     ) => Effect.Effect<void, GitCommandError>;
+    /**
+     * Moves a local branch forward to its tip on the primary remote, with Git's own fetch so
+     * local commits are never dropped. Nothing moves for a branch some checkout has
+     * (`checked-out`), one with commits the remote lacks (`diverged`), or one not here (`missing`).
+     */
+    readonly fastForwardBranch: (input: {
+      readonly cwd: string;
+      readonly branch: string;
+    }) => Effect.Effect<
+      "updated" | "current" | "checked-out" | "diverged" | "missing",
+      GitCommandError
+    >;
     readonly fetchRemoteTrackingBranch: (
       input: GitFetchRemoteTrackingBranchInput,
     ) => Effect.Effect<void, GitCommandError>;

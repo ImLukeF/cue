@@ -121,6 +121,21 @@ export function buildTemporaryWorktreeBranchName(
   return `${WORKTREE_BRANCH_PREFIX}/${token}`;
 }
 
+/** The branch a new thread starts on: `cue/<8 hex>`, or the token under a project's static prefix. */
+export function buildThreadWorktreeBranchName(
+  randomHex: (byteLength: number) => string,
+  staticPrefix?: string,
+): string {
+  const temporary = buildTemporaryWorktreeBranchName(randomHex);
+  return staticPrefix === undefined
+    ? temporary
+    : formatGeneratedBranchName(temporary.slice(-8), {
+        mode: "static",
+        prefix: staticPrefix,
+        instructions: "",
+      });
+}
+
 /** Flatten temporary t3/<hex> refs because an existing t3 branch blocks nested refs. */
 export function flattenTemporaryWorktreeBranchName(refName: string): string {
   const normalized = refName.trim().toLowerCase();

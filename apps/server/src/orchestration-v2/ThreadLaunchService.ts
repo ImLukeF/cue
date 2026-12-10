@@ -44,9 +44,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
-  buildTemporaryWorktreeBranchName,
+  buildThreadWorktreeBranchName,
   flattenTemporaryWorktreeBranchName,
-  formatGeneratedBranchName,
   isTemporaryWorktreeBranch,
 } from "@t3tools/shared/git";
 
@@ -731,18 +730,14 @@ const make = Effect.gen(function* () {
       let branch: string | null;
       if (generatedTemporaryBranch) {
         const uuid = yield* randomUuidV4;
-        branch = buildTemporaryWorktreeBranchName(() => uuid.replaceAll("-", ""));
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.map((settings) => resolveProjectSettings(settings, input.projectId).settings),
           Effect.orElseSucceed(() => null),
         );
-        if (settings?.branchNamingMode === "static") {
-          branch = formatGeneratedBranchName(branch.slice(-8), {
-            mode: "static",
-            prefix: settings.branchNamePrefix,
-            instructions: "",
-          });
-        }
+        branch = buildThreadWorktreeBranchName(
+          () => uuid.replaceAll("-", ""),
+          settings?.branchNamingMode === "static" ? settings.branchNamePrefix : undefined,
+        );
       } else {
         branch = yield* launchBranch(input.workspaceStrategy, project.workspaceRoot);
       }

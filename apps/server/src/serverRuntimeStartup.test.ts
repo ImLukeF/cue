@@ -268,10 +268,12 @@ it.effect("queues commands until startup signals readiness", () =>
 it.effect("automatic pull only updates enabled, behind, clean default-branch checkouts", () =>
   Effect.gen(function* () {
     const pulled: string[] = [];
+    const forwarded: string[] = [];
     const workingTreeReads: string[] = [];
     const facts = (cwd: string) => ({
       isRepo: true,
-      isDefaultBranch: cwd !== "/feature",
+      isDefaultBranch: !cwd.startsWith("/feature"),
+      defaultBranch: "main",
       hasUpstream: true,
       aheadCount: cwd === "/ahead" ? 1 : 0,
       behindCount: cwd === "/current" ? 0 : 1,
@@ -288,6 +290,12 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
         Effect.sync(() => {
           workingTreeReads.push(cwd);
           return { ...facts(cwd), hasWorkingTreeChanges: cwd === "/dirty" } as never;
+        }),
+      // A root on another branch is never pulled; its default branch moves forward instead.
+      fastForwardBranch: (input: { readonly cwd: string; readonly branch: string }) =>
+        Effect.sync(() => {
+          forwarded.push(`${input.cwd}:${input.branch}`);
+          return input.cwd === "/feature-held" ? ("checked-out" as const) : ("updated" as const);
         }),
       pullCurrentBranch: (cwd: string) =>
         Effect.sync(() => {
@@ -311,6 +319,7 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
       ),
     });
 
+    const skips = new Map<string, string>([["/clean", "working-tree-changes"]]);
     yield* ServerRuntimeStartup.autoPullProjects(
       [
         project("/clean"),
@@ -318,6 +327,7 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
         project("/dirty"),
         project("/ahead"),
         project("/feature"),
+        project("/feature-held"),
         project("/disabled"),
       ],
       overrides({
@@ -326,12 +336,21 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
         "/dirty": true,
         "/ahead": true,
         "/feature": true,
+        "/feature-held": true,
         "/disabled": false,
       }),
+      skips,
     ).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
 
     assert.deepStrictEqual(pulled, ["/clean"]);
+    assert.deepStrictEqual(forwarded.sort(), ["/feature-held:main", "/feature:main"]);
     assert.deepStrictEqual(workingTreeReads, ["/clean", "/dirty"]);
+    // Each root left alone keeps its reason; one that pulled drops the reason it had.
+    assert.deepStrictEqual([...skips].sort(), [
+      ["/ahead", "local-commits"],
+      ["/dirty", "working-tree-changes"],
+      ["/feature-held", "default-branch-checked-out"],
+    ]);
 
     pulled.length = 0;
     yield* ServerRuntimeStartup.autoPullProjects(

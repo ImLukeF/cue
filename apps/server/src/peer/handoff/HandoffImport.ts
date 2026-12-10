@@ -94,8 +94,7 @@ const make = Effect.gen(function* () {
         ),
       );
       const worktreesSetting = currentSettings.worktreesDirectory;
-      const submodules = resolveProjectSettings(currentSettings, input.projectId).settings
-        .worktreeSubmodules;
+      const projectSettings = resolveProjectSettings(currentSettings, input.projectId).settings;
       const parent = resolveWorktreesDirectory(
         worktreesSetting,
         config.worktreesDir,
@@ -129,7 +128,11 @@ const make = Effect.gen(function* () {
           branch: input.bundle.branch,
           tip: input.bundle.tip,
           snapshot: input.bundle.snapshot,
-          submodules,
+          submodules: projectSettings.worktreeSubmodules,
+          branchPrefix:
+            projectSettings.branchNamingMode === "static"
+              ? projectSettings.branchNamePrefix
+              : undefined,
           fenced: input.fenced,
         })
         .pipe(

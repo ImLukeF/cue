@@ -17,6 +17,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostPowerMonitor from "./HostPowerMonitor.ts";
@@ -38,6 +39,8 @@ export class BackgroundPolicy extends Context.Service<
     readonly shouldRunOpportunisticWork: Effect.Effect<boolean>;
     /** Host power and lock state only, for server-owned work that no client lease asks for. */
     readonly shouldRunHostWork: Effect.Effect<boolean>;
+    /** Completes at the host's next power change: a wake, an unlock, a move to mains. */
+    readonly hostPowerChanged: Effect.Effect<void>;
   }
 >()("t3/background/BackgroundPolicy") {}
 
@@ -299,6 +302,7 @@ export const make = Effect.fn("background.policy.make")(function* () {
     shouldRunScopeWork,
     shouldRunOpportunisticWork,
     shouldRunHostWork,
+    hostPowerChanged: hostPowerMonitor.streamChanges.pipe(Stream.take(1), Stream.runDrain),
   });
 });
 

@@ -9444,6 +9444,48 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     );
   });
 
+  const fastForwardBranch: GitVcsDriver.GitVcsDriver["Service"]["fastForwardBranch"] = Effect.fn(
+    "GitVcsDriver.fastForwardBranch",
+  )(function* (input) {
+    const ref = `refs/heads/${input.branch}`;
+    const readTip = executeGit(
+      "GitVcsDriver.fastForwardBranch.tip",
+      input.cwd,
+      ["rev-parse", "--verify", "--quiet", ref],
+      { allowNonZeroExit: true },
+    ).pipe(Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : null)));
+    const before = yield* readTip;
+    if (before === null) return "missing";
+    // Git before 2.35 fetches into a branch another worktree has checked out.
+    const worktrees = yield* readWorktreeBranchPaths(yield* resolveGitCommonDir(input.cwd));
+    if (worktrees === null || worktrees.paths.has(input.branch)) return "checked-out";
+    const remoteName = yield* resolvePrimaryRemoteName(input.cwd);
+    return yield* executeGit(
+      "GitVcsDriver.fastForwardBranch",
+      input.cwd,
+      // Unforced: Git refuses anything but a fast-forward.
+      ["fetch", "--quiet", "--no-tags", "--", remoteName, `${ref}:${ref}`],
+      { fallbackErrorDetail: "git fetch into branch failed" },
+    ).pipe(
+      Effect.andThen(readTip),
+      Effect.map((after) => (after === before ? ("current" as const) : ("updated" as const))),
+      // A refused fetch still updates the remote-tracking ref, which tells a branch with local
+      // commits from a fetch that failed.
+      Effect.catch((error) =>
+        executeGit(
+          "GitVcsDriver.fastForwardBranch.ancestor",
+          input.cwd,
+          ["merge-base", "--is-ancestor", ref, `refs/remotes/${remoteName}/${input.branch}`],
+          { allowNonZeroExit: true },
+        ).pipe(
+          Effect.flatMap((ancestor) =>
+            ancestor.exitCode === 1 ? Effect.succeed("diverged" as const) : Effect.fail(error),
+          ),
+        ),
+      ),
+    );
+  });
+
   const fetchRemoteTrackingBranch: GitVcsDriver.GitVcsDriver["Service"]["fetchRemoteTrackingBranch"] =
     Effect.fn("fetchRemoteTrackingBranch")(function* (input) {
       // Storage cleanup runs this every sweep, and a killed fetch strands a `tmp_pack_*`.
@@ -10107,6 +10149,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }),
     fetchRemoteBranch: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, fetchRemoteBranch(input));
+    }),
+    fastForwardBranch: Effect.fnUntraced(function* (input) {
+      return yield* withListRefsInvalidation(input.cwd, fastForwardBranch(input));
     }),
     fetchRemoteTrackingBranch: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, fetchRemoteTrackingBranch(input));

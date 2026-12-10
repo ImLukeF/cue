@@ -194,9 +194,15 @@ interface AutoBootstrapWelcomeTargets {
   readonly bootstrapThreadCreated?: boolean;
 }
 
+/**
+ * Pulls each enabled project root that is behind on its default branch. A root on another branch
+ * is left alone, and its default branch is moved forward instead. `skips` holds why each root was
+ * last left alone, so a standing reason is logged once and not on every pass.
+ */
 export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
   projects: ReadonlyArray<Pick<Project, "id" | "workspaceRoot" | "autoPull">>,
   settings = DEFAULT_SERVER_SETTINGS,
+  skips = new Map<string, string>(),
 ) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const workspaceRoots = [
@@ -207,33 +213,54 @@ export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
     ),
   ];
 
+  /** Pulls `cwd` when it can, and returns why not otherwise; null when there is nothing to say. */
+  const pull = Effect.fn("autoPullProjects.pull")(function* (cwd: string) {
+    // Startup checks once, so it waits for the fetch rather than reading the old references.
+    // The remote status is cheap; the working-tree scan runs only for a checkout that is behind.
+    const remote = yield* git
+      .statusDetailsRemote(cwd, { includeAheadOfDefault: false })
+      .pipe(Effect.provideService(GitVcsDriver.AwaitStatusFetch, true));
+    if (!remote.isRepo) return "not-a-repository";
+    if (!remote.isDefaultBranch) {
+      if (remote.defaultBranch === null) return "not-on-default-branch";
+      const moved = yield* git.fastForwardBranch({ cwd, branch: remote.defaultBranch });
+      if (moved === "checked-out" || moved === "diverged") return `default-branch-${moved}`;
+      if (moved === "updated") {
+        yield* Effect.logDebug("Automatic project pull moved the default branch forward", {
+          cwd,
+          refName: remote.defaultBranch,
+        });
+      }
+      return null;
+    }
+    if (!remote.hasUpstream) return "no-upstream";
+    if (remote.aheadCount > 0) return "local-commits";
+    if (remote.behindCount <= 0) return null;
+
+    const local = yield* git.statusDetailsLocal(cwd, { includeDivergence: false });
+    if (local.hasWorkingTreeChanges) return "working-tree-changes";
+
+    const result = yield* git.pullCurrentBranch(cwd);
+    yield* Effect.logDebug("Automatic project pull completed", {
+      cwd,
+      status: result.status,
+      refName: result.refName,
+    });
+    return null;
+  });
+
   yield* Effect.forEach(
     workspaceRoots,
     (cwd) =>
-      Effect.gen(function* () {
-        // Startup checks once, so it waits for the fetch rather than reading the old references.
-        // The remote status is cheap; the working-tree scan runs only for a checkout that is behind.
-        const remote = yield* git
-          .statusDetailsRemote(cwd, { includeAheadOfDefault: false })
-          .pipe(Effect.provideService(GitVcsDriver.AwaitStatusFetch, true));
-        const skip = (reason: string) =>
-          Effect.logDebug("Skipped automatic project pull", { cwd, reason });
-        if (!remote.isRepo) return yield* skip("not-a-repository");
-        if (!remote.isDefaultBranch) return yield* skip("not-on-default-branch");
-        if (!remote.hasUpstream) return yield* skip("no-upstream");
-        if (remote.aheadCount > 0) return yield* skip("local-commits");
-        if (remote.behindCount <= 0) return;
-
-        const local = yield* git.statusDetailsLocal(cwd, { includeDivergence: false });
-        if (local.hasWorkingTreeChanges) return yield* skip("working-tree-changes");
-
-        const result = yield* git.pullCurrentBranch(cwd);
-        yield* Effect.logDebug("Automatic project pull completed", {
-          cwd,
-          status: result.status,
-          refName: result.refName,
-        });
-      }).pipe(
+      pull(cwd).pipe(
+        Effect.flatMap((reason) => {
+          if (reason === null) return Effect.sync(() => skips.delete(cwd));
+          const standing = skips.get(cwd) === reason;
+          skips.set(cwd, reason);
+          return standing
+            ? Effect.logDebug("Skipped automatic project pull", { cwd, reason })
+            : Effect.logInfo("Skipped automatic project pull", { cwd, reason });
+        }),
         Effect.catch((cause) =>
           Effect.logWarning("Automatic project pull failed", {
             cwd,
@@ -583,24 +610,34 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
     const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+    const autoPullSkips = new Map<string, string>();
     const autoPullEnabledProjects = Effect.gen(function* () {
       const projects = yield* projectStore.listShells();
       const settings = yield* serverSettings.getSettings;
-      yield* autoPullProjects(projects, settings);
+      yield* autoPullProjects(projects, settings, autoPullSkips);
     }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("Failed to load projects for automatic pull", { cause }),
       ),
     );
     // Status subscriptions only poll roots someone views, so unviewed roots are pulled here.
+    // One fiber does every pull, so a wake and a tick never run Git in the same root together.
+    let heldByHost = false;
     const autoPullOnFetchInterval = Effect.gen(function* () {
       const interval = yield* automaticFetchInterval;
-      yield* Effect.sleep(
+      const tick = Effect.sleep(
         Duration.isZero(interval) ? DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL : interval,
       );
-      if (!Duration.isZero(interval) && (yield* backgroundPolicy.shouldRunHostWork)) {
-        yield* autoPullEnabledProjects;
+      // A laptop wakes locked with its tick already due. A pull the host held back runs when
+      // the host's power state next changes, not an interval later.
+      yield* heldByHost ? Effect.race(tick, backgroundPolicy.hostPowerChanged) : tick;
+      if (Duration.isZero(interval)) return;
+      const held = !(yield* backgroundPolicy.shouldRunHostWork);
+      if (held && !heldByHost) {
+        yield* Effect.logInfo("Automatic project pull is waiting for the host to allow work");
       }
+      heldByHost = held;
+      if (!held) yield* autoPullEnabledProjects;
     }).pipe(Effect.forever);
     yield* runStartupPhase("projects.auto-pull", autoPullEnabledProjects).pipe(
       Effect.andThen(autoPullOnFetchInterval),

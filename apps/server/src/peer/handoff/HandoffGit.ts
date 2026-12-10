@@ -3,6 +3,8 @@ import {
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { buildThreadWorktreeBranchName } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
@@ -84,16 +86,6 @@ export class HandoffMissingBaseError extends Schema.TaggedError<HandoffMissingBa
   }
 }
 
-/** The branch is checked out in another worktree here, at another commit. */
-export class HandoffBranchCheckedOutError extends Schema.TaggedError<HandoffBranchCheckedOutError>()(
-  "HandoffBranchCheckedOutError",
-  { branch: Schema.String },
-) {
-  override get message(): string {
-    return `${this.branch} is checked out in another worktree here and differs. Switch that checkout off it, then hand off again.`;
-  }
-}
-
 /** The branch here has commits the handed-off work lacks. */
 export class HandoffBranchDivergedError extends Schema.TaggedError<HandoffBranchDivergedError>()(
   "HandoffBranchDivergedError",
@@ -125,14 +117,14 @@ export type HandoffGitError =
   | HandoffNotARepositoryError
   | HandoffTooLargeError
   | HandoffMissingBaseError
-  | HandoffBranchCheckedOutError
   | HandoffBranchDivergedError
   | HandoffGitStepError;
 
 /**
  * Moves a thread's git work as one bundle: commits no remote has, plus a snapshot commit of
  * the working tree. Applying it touches only the checkout it creates, moves an existing
- * branch only forward, and undoes what it did when a step fails.
+ * branch only forward, and undoes what it did when a step fails. A branch some checkout here
+ * has, or one every checkout builds on, is never moved: the work lands on a branch of its own.
  */
 export class HandoffGit extends Context.Service<
   HandoffGit,
@@ -148,8 +140,9 @@ export class HandoffGit extends Context.Service<
       readonly trackedFolders?: ReadonlyArray<{ readonly path: string; readonly name: string }>;
     }) => Effect.Effect<HandoffPackage, HandoffGitError>;
     /**
-     * Applies a package in `repoRoot`: a new worktree at `worktreePath` on its
-     * branch, with the working tree as it was. Nothing is left behind on failure.
+     * Applies a package in `repoRoot`: a new worktree at `worktreePath` on its branch, or on a
+     * new thread branch when that one is taken, with the working tree as it was. Nothing is
+     * left behind on failure.
      */
     readonly apply: (input: {
       readonly repoRoot: string;
@@ -161,10 +154,15 @@ export class HandoffGit extends Context.Service<
       readonly snapshot: string;
       /** Project's saved worktreeSubmodules setting; null falls back to repoRoot's HEAD:t3.json. */
       readonly submodules?: WorktreeSubmodules | null | undefined;
+      /** The project's static branch prefix; unset names a new thread branch `cue/<8 hex>`. */
+      readonly branchPrefix?: string | undefined;
       /** True when the move arrived over a non-full-access peer link. */
       readonly fenced?: boolean | undefined;
     }) => Effect.Effect<
-      /** `undo` takes the checkout and the branch change back out, for a caller that fails later. */
+      /**
+       * `branch` is the one the checkout is on, null only for work handed off detached. `undo`
+       * takes the checkout and the branch change back out, for a caller that fails later.
+       */
       { readonly branch: string | null; readonly undo: Effect.Effect<void> },
       HandoffGitError
     >;
@@ -326,6 +324,9 @@ const withGitConfigs = (
 };
 
 const handoffRef = (handoffId: string, name: string) => `refs/t3code/handoff/${handoffId}/${name}`;
+
+/** Branches every checkout builds on, beside the remote's own default. */
+const SHARED_BRANCHES: ReadonlySet<string> = new Set(["main", "master", "beta", "production"]);
 
 /**
  * The checkout holds what another machine sent, and a repository can keep its hooks in the
@@ -1524,6 +1525,44 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** True for a branch every checkout builds on: a release branch, or any remote's default. */
+  const isSharedBranch = Effect.fn("HandoffGit.isSharedBranch")(function* (
+    repoRoot: string,
+    branch: string,
+  ) {
+    if (SHARED_BRANCHES.has(branch)) return true;
+    const remoteRefs = yield* out(repoRoot, [
+      "for-each-ref",
+      "--format=%(refname) %(symref)",
+      "refs/remotes",
+    ]);
+    return remoteRefs.split(/\r?\n/).some((line) => {
+      const [name, target] = line.split(" ");
+      return (
+        name !== undefined &&
+        name.endsWith("/HEAD") &&
+        target === `${name.slice(0, -"HEAD".length)}${branch}`
+      );
+    });
+  });
+
+  /** A branch named like a new thread's, flattened when an existing branch blocks nested refs. */
+  const newThreadBranch = Effect.fn("HandoffGit.newThreadBranch")(function* (
+    repoRoot: string,
+    branchPrefix: string | undefined,
+  ) {
+    const uuid = yield* randomUuidV4;
+    const name = buildThreadWorktreeBranchName(() => uuid.replaceAll("-", ""), branchPrefix);
+    const parts = name.split("/");
+    for (let depth = 1; depth < parts.length; depth++) {
+      const parent = `refs/heads/${parts.slice(0, depth).join("/")}`;
+      if (yield* ok(repoRoot, ["rev-parse", "--verify", "--quiet", parent])) {
+        return name.replaceAll("/", "-");
+      }
+    }
+    return name;
+  });
+
   const apply: HandoffGit["Service"]["apply"] = Effect.fn("HandoffGit.apply")(function* (input) {
     const fetched = handoffRef(input.handoffId, "snapshot");
     const fetchedStaged = handoffRef(input.handoffId, "index");
@@ -1742,24 +1781,45 @@ const make = Effect.gen(function* () {
       const branch = yield* repoLocks.withLock(
         resolvedCommonDir,
         Effect.gen(function* () {
-          // The branch here may only move forward to the tip, and only when no
-          // checkout has it, so nobody's work is overwritten.
+          // Only while the ref is still absent, and its undo only while it is still the tip: a
+          // branch someone made or moved since keeps their commits. Uninterruptible with its undo
+          // registration, so rollback fires only when this update-ref wrote the branch.
+          const createBranch = (ref: string) =>
+            Effect.uninterruptible(
+              git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", ref, input.tip, ""], {
+                env: noHooksEnv,
+              }).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    undo.push(
+                      git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", ref, input.tip], {
+                        env: noHooksEnv,
+                      }).pipe(Effect.ignore),
+                    );
+                  }),
+                ),
+              ),
+            );
           let targetBranch = input.branch;
           if (targetBranch !== null) {
             const ref = `refs/heads/${targetBranch}`;
-            const existing = yield* git(repoRoot, ["rev-parse", "--verify", "--quiet", ref], {
-              allowNonZeroExit: true,
-            });
-            if (existing.exitCode === 0) {
-              const current = existing.stdout.trim();
-              const worktrees = yield* git(repoRoot, ["worktree", "list", "--porcelain"]);
-              const checkedOut = worktrees.stdout
-                .split("\n")
-                .some((line) => line === `branch ${ref}`);
-              if (checkedOut && current !== input.tip) {
-                return yield* new HandoffBranchCheckedOutError({ branch: targetBranch });
-              }
-              if (current !== input.tip) {
+            const worktrees = yield* git(repoRoot, ["worktree", "list", "--porcelain"]);
+            const checkedOut = worktrees.stdout.split(/\r?\n/).includes(`branch ${ref}`);
+            if (checkedOut || (yield* isSharedBranch(repoRoot, targetBranch))) {
+              // Moving a checked-out branch would change that checkout behind its back, and a
+              // shared branch is not this thread's to move. Whatever its tip here, it stays, and
+              // the thread works on a branch of its own at the handed-off tip.
+              targetBranch = yield* newThreadBranch(repoRoot, input.branchPrefix);
+              yield* createBranch(`refs/heads/${targetBranch}`);
+            } else {
+              const existing = yield* git(repoRoot, ["rev-parse", "--verify", "--quiet", ref], {
+                allowNonZeroExit: true,
+              });
+              const current = existing.exitCode === 0 ? existing.stdout.trim() : null;
+              if (current === null) {
+                yield* createBranch(ref);
+              } else if (current !== input.tip) {
+                // The branch here may only move forward to the tip, so nobody's work is overwritten.
                 if (!(yield* ok(repoRoot, ["merge-base", "--is-ancestor", current, input.tip]))) {
                   return yield* new HandoffBranchDivergedError({ branch: targetBranch });
                 }
@@ -1781,24 +1841,6 @@ const make = Effect.gen(function* () {
                   ),
                 );
               }
-              if (checkedOut) targetBranch = null;
-            } else {
-              // Only while it is still the tip: a branch someone moved on since keeps their commits.
-              yield* Effect.uninterruptible(
-                git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", ref, input.tip, ""], {
-                  env: noHooksEnv,
-                }).pipe(
-                  Effect.tap(() =>
-                    Effect.sync(() => {
-                      undo.push(
-                        git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", ref, input.tip], {
-                          env: noHooksEnv,
-                        }).pipe(Effect.ignore),
-                      );
-                    }),
-                  ),
-                ),
-              );
             }
           }
           // The removal below is forced, so it must never meet a checkout that was already there.

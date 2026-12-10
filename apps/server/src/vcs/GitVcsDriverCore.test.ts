@@ -1303,6 +1303,47 @@ describe("pullCurrentBranch", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("moves a branch no checkout has forward, and never past a checkout or local work", () =>
+    Effect.gen(function* () {
+      const { cwd, initialBranch, remoteHead } = yield* cloneBehindRemote;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const forward = driver.fastForwardBranch({ cwd, branch: initialBranch });
+      const ref = `refs/heads/${initialBranch}`;
+      const tip = git(cwd, ["rev-parse", ref]);
+      const stale = yield* tip;
+
+      // The root has it checked out: its own pull moves it, not this.
+      assert.equal(yield* forward, "checked-out");
+      assert.equal(yield* tip, stale);
+
+      // The root is elsewhere and another worktree has it: still that worktree's to move.
+      yield* git(cwd, ["checkout", "-b", "feature"]);
+      const other = yield* makeTmpDir("git-vcs-driver-worktree-");
+      yield* git(cwd, ["worktree", "add", other, initialBranch]);
+      assert.equal(yield* forward, "checked-out");
+      assert.equal(yield* tip, stale);
+
+      // No checkout has it, and it holds a commit the remote lacks: the commit stays.
+      yield* writeTextFile(other, "local.txt", "local\n");
+      yield* git(other, ["add", "local.txt"]);
+      yield* git(other, ["commit", "-m", "local commit"]);
+      yield* git(other, ["checkout", "--detach"]);
+      const local = yield* tip;
+      assert.equal(yield* forward, "diverged");
+      assert.equal(yield* tip, local);
+
+      yield* git(cwd, ["update-ref", ref, stale]);
+      assert.equal(yield* forward, "updated");
+      assert.equal(yield* tip, remoteHead);
+      assert.equal(yield* forward, "current");
+      assert.equal(yield* driver.fastForwardBranch({ cwd, branch: "absent" }), "missing");
+      // The root's own checkout never moved.
+      assert.equal(yield* git(cwd, ["symbolic-ref", "--short", "HEAD"]), "feature");
+      assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), stale);
+      assert.equal(yield* git(cwd, ["status", "--porcelain"]), "");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect.each([false])(
     "pulls past an unrelated lock with custom fetch mapping=%s",
     (customMapping) =>

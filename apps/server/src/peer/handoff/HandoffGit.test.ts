@@ -1423,6 +1423,138 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  // The box's root checkout is on main. Whatever main is there, the thread lands on a branch of
+  // its own at the handed-off tip, and the root checkout is not touched.
+  it.effect.each(["equal", "behind", "ahead", "diverged"] as const)(
+    "gives a thread on main its own branch when main here is %s",
+    (boxMain) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { laptop, box, outDir, root } = yield* repos;
+          if (boxMain === "behind" || boxMain === "diverged") {
+            yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), "laptop commit\n");
+            yield* sh(laptop, ["commit", "--quiet", "-am", "laptop: on main"]);
+          }
+          // Pushed, as a main that ran ahead on another machine is: the box fetches it as the base.
+          if (boxMain === "behind") yield* sh(laptop, ["push", "--quiet", "origin", "main"]);
+          if (boxMain === "ahead" || boxMain === "diverged") {
+            yield* fileSystem.writeFileString(path.join(box, "box.ts"), "box commit\n");
+            yield* sh(box, ["add", "."]);
+            yield* sh(box, ["commit", "--quiet", "-m", "box: on main"]);
+          }
+          yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), "uncommitted\n");
+          const packed = yield* handoff.pack({ cwd: laptop, handoffId: boxMain, outDir });
+          assert.equal(packed.branch, "main");
+
+          const rootBefore = {
+            head: yield* sh(box, ["symbolic-ref", "HEAD"]),
+            main: yield* sh(box, ["rev-parse", "refs/heads/main"]),
+            status: yield* status(box),
+            files: (yield* fileSystem.readDirectory(box)).sort(),
+          };
+          assert.equal(rootBefore.main === packed.tip, boxMain === "equal");
+          const branchesBefore = yield* sh(box, ["for-each-ref", "refs/heads"]);
+
+          const worktree = path.join(root, "box-worktree");
+          const applied = yield* handoff.apply({
+            repoRoot: box,
+            worktreePath: worktree,
+            handoffId: boxMain,
+            bundlePath: packed.bundlePath,
+            branch: packed.branch,
+            tip: packed.tip,
+            snapshot: packed.snapshot,
+          });
+
+          // On a branch, never detached, so commits made there belong somewhere.
+          assert.match(applied.branch ?? "", /^cue\/[0-9a-f]{8}$/);
+          assert.equal(
+            yield* sh(worktree, ["symbolic-ref", "HEAD"]),
+            `refs/heads/${applied.branch}`,
+          );
+          assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
+          assert.equal(
+            yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
+            "uncommitted\n",
+          );
+          assert.deepEqual(yield* status(worktree), [" M app.ts"]);
+
+          assert.deepEqual(
+            {
+              head: yield* sh(box, ["symbolic-ref", "HEAD"]),
+              main: yield* sh(box, ["rev-parse", "refs/heads/main"]),
+              status: yield* status(box),
+              files: (yield* fileSystem.readDirectory(box)).sort(),
+            },
+            rootBefore,
+          );
+          assert.equal(yield* sh(box, ["rev-parse", "HEAD"]), rootBefore.main);
+
+          // Taking the move back removes its branch and checkout, and nothing else.
+          yield* applied.undo;
+          assert.equal(yield* sh(box, ["for-each-ref", "refs/heads"]), branchesBefore);
+          assert.isFalse(yield* fileSystem.exists(worktree));
+        }),
+      ),
+  );
+
+  it.effect("leaves a shared or checked-out branch alone even when no checkout holds main", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        const move = (branch: string, handoffId: string, branchPrefix?: string) =>
+          Effect.gen(function* () {
+            yield* sh(laptop, ["checkout", "--quiet", "-B", branch]);
+            yield* fileSystem.writeFileString(path.join(laptop, "app.ts"), `${handoffId}\n`);
+            yield* sh(laptop, ["commit", "--quiet", "-am", handoffId]);
+            const packed = yield* handoff.pack({ cwd: laptop, handoffId, outDir });
+            const worktreePath = path.join(root, `box-${handoffId}`);
+            const applied = yield* handoff.apply({
+              repoRoot: box,
+              worktreePath,
+              handoffId,
+              bundlePath: packed.bundlePath,
+              branch: packed.branch,
+              tip: packed.tip,
+              snapshot: packed.snapshot,
+              branchPrefix,
+            });
+            assert.equal(yield* sh(worktreePath, ["rev-parse", "HEAD"]), packed.tip);
+            assert.equal(
+              yield* sh(worktreePath, ["symbolic-ref", "HEAD"]),
+              `refs/heads/${applied.branch}`,
+            );
+            return applied.branch ?? "";
+          });
+
+        // The root sits on another branch: main is free to move, and still must not. A branch
+        // named `cue` blocks nested `cue/<hex>` refs, so the thread's name is flattened.
+        yield* sh(box, ["checkout", "--quiet", "-b", "side"]);
+        yield* sh(box, ["branch", "cue"]);
+        const boxMain = yield* sh(box, ["rev-parse", "refs/heads/main"]);
+        assert.match(yield* move("main", "default"), /^cue-[0-9a-f]{8}$/);
+        assert.equal(yield* sh(box, ["rev-parse", "refs/heads/main"]), boxMain);
+
+        // A release branch the box has never had is not created either; the project's prefix names
+        // the thread's branch.
+        assert.match(yield* move("production", "release", "luke"), /^luke\/[0-9a-f]{8}$/);
+        assert.equal(yield* sh(box, ["for-each-ref", "refs/heads/production"]), "");
+
+        // A feature branch the box has checked out, behind the handed-off tip, stays where it is.
+        const boxSide = yield* sh(box, ["rev-parse", "refs/heads/side"]);
+        assert.match(yield* move("side", "feature"), /^cue-[0-9a-f]{8}$/);
+        assert.equal(yield* sh(box, ["rev-parse", "refs/heads/side"]), boxSide);
+        assert.deepEqual(yield* status(box), []);
+      }),
+    ),
+  );
+
   it.effect("carries the whole working tree when the thread sits in a subdirectory", () =>
     Effect.scoped(
       Effect.gen(function* () {
