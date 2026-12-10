@@ -540,7 +540,7 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
     },
   );
 
-  it("applies ~70% frosted glass drop-up styling on bundled themes while leaving custom themes alone", async () => {
+  it("applies sidebar-matched frosted glass drop-up styling on bundled themes while leaving custom themes alone", async () => {
     const popupMarkup = `
       <div data-slot="popover-popup" data-side="top" class="dropdown-glass rounded-lg">
         <div data-slot="popover-viewport">
@@ -587,15 +587,30 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
         }),
       );
       const glass = await measureGlass();
-      // ~70% opacity at default 80% --glass-opacity (~178/255).
-      expect(glass.popupAlpha).toBeGreaterThanOrEqual(170);
-      expect(glass.popupAlpha).toBeLessThanOrEqual(188);
+      // Matches sidebar vibrancy at default 80% --glass-opacity: 34% tint (~87/255).
+      expect(glass.popupAlpha).toBeGreaterThanOrEqual(80);
+      expect(glass.popupAlpha).toBeLessThanOrEqual(94);
       expect(glass.listAlpha).toBe(0);
-      expect(glass.backdropFilter).toContain("blur(25.6px)");
-      expect(glass.backdropFilter).toContain("saturate(1.45)");
+      expect(glass.backdropFilter).toContain("blur(28px)");
+      expect(glass.backdropFilter).toContain("saturate(1.6)");
       expect(glass.borderRadius).toBe("16px");
       expect(glass.translate).toBe("0px -4px");
     }
+
+    // Scales down smoothly with the Glass Opacity slider (17% tint at 40% slider -> ~43/255).
+    await page.setContent(
+      documentHtml({
+        css,
+        markup: popupMarkup,
+        theme: CUE_THEME,
+        appearance: "dark",
+        width: 900,
+        glassOpacity: 40,
+      }),
+    );
+    const lowGlass = await measureGlass();
+    expect(lowGlass.popupAlpha).toBeGreaterThanOrEqual(38);
+    expect(lowGlass.popupAlpha).toBeLessThanOrEqual(50);
 
     // Custom user themes opt out via data-theme-custom="true" so authors keep full control.
     await page.setContent(
