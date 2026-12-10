@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { stackedThreadToast, toastManager } from "../../../../apps/web/src/components/ui/toast.tsx";
 import {
+  readAllThreadDeployStatuses,
   registerReleaseTrigger,
   setThreadDeployStatus,
   updateProjectDeployStatus,
@@ -299,11 +300,26 @@ function ReleaseStatusSync(props: {
             threadsToRefresh.add(routeThreadId);
           }
         } else if (previous === "running" && job.status !== "running") {
+          const succeeded = job.status === "succeeded";
           if (job.projectId) {
             updateProjectDeployStatus(props.environmentId, job.projectId, (cur) => ({
               ...cur,
               deploying: false,
             }));
+          }
+          const cachedStatuses = readAllThreadDeployStatuses();
+          for (const cached of cachedStatuses) {
+            if (cached.environmentId !== props.environmentId) continue;
+            if (cached.threadId === job.threadId && succeeded) {
+              setThreadDeployStatus(props.environmentId, job.threadId, {
+                ...cached.status,
+                deploying: false,
+                undeployedCommits: 0,
+              });
+            }
+            if (job.projectId !== null && cached.status.projectId === job.projectId) {
+              threadsToRefresh.add(cached.threadId);
+            }
           }
           threadsToRefresh.add(job.threadId);
           if (routeEnvironmentId === props.environmentId && routeThreadId) {
@@ -311,6 +327,15 @@ function ReleaseStatusSync(props: {
           }
         }
       } else if (job.kind === "merge" && previous === "running" && job.status === "succeeded") {
+        for (const cached of readAllThreadDeployStatuses()) {
+          if (
+            cached.environmentId === props.environmentId &&
+            job.projectId !== null &&
+            cached.status.projectId === job.projectId
+          ) {
+            threadsToRefresh.add(cached.threadId);
+          }
+        }
         threadsToRefresh.add(job.threadId);
         if (routeEnvironmentId === props.environmentId && routeThreadId) {
           threadsToRefresh.add(routeThreadId);

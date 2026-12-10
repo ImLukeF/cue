@@ -1303,6 +1303,12 @@ const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
   ...BUILT_IN_THEMES,
 ];
 
+const BUILT_IN_THEME_IDS = new Set(BUILT_IN_THEME_DEFINITIONS.map((definition) => definition.id));
+
+function isBuiltInThemeId(themeId: string): boolean {
+  return BUILT_IN_THEME_IDS.has(themeId);
+}
+
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
   return (
@@ -1793,6 +1799,7 @@ export function applyThemeColorPreview(
   if (!root?.style) return;
 
   root.dataset.themeId = THEME_PREVIEW_ID;
+  root.dataset.themeCustom = "true";
   root.classList.toggle("dark", appearance === "dark");
   for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
@@ -1819,6 +1826,11 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
 
   if (palette) {
     root.dataset.themeId = palette.id;
+    if (isBuiltInThemeId(palette.id)) {
+      delete root.dataset.themeCustom;
+    } else {
+      root.dataset.themeCustom = "true";
+    }
     const mode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
     const colors = getThemeColorsForMode(palette, mode) ?? palette.colors;
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
@@ -1829,6 +1841,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   }
 
   delete root.dataset.themeId;
+  delete root.dataset.themeCustom;
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }

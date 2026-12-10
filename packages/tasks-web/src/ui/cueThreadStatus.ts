@@ -181,11 +181,25 @@ export function formatSidebarGreeting(
 }
 
 /** True when a recently finished, unsettled thread sits on a branch or worktree ready to merge/deploy. */
-export function isReadyToShipThread(entry: LiveThreadEntry): boolean {
+export function isReadyToShipThread(
+  entry: LiveThreadEntry,
+  deployStatus?: {
+    readonly hasDeployScript: boolean;
+    readonly undeployedCommits: number;
+    readonly deploying: boolean;
+  } | null,
+): boolean {
+  if (
+    entry.state.tone !== "done" ||
+    entry.shell.settledAt !== null ||
+    (entry.shell.branch === null && entry.shell.worktreePath === null)
+  ) {
+    return false;
+  }
+  if (deployStatus === undefined) return true;
+  if (deployStatus === null) return false;
   return (
-    entry.state.tone === "done" &&
-    entry.shell.settledAt === null &&
-    (entry.shell.branch !== null || entry.shell.worktreePath !== null)
+    deployStatus.hasDeployScript && deployStatus.undeployedCommits > 0 && !deployStatus.deploying
   );
 }
 

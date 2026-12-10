@@ -394,8 +394,14 @@
             document.documentElement.dataset.themeId = effectiveCustomTheme
               ? effectiveCustomTheme.id
               : effectiveThemeId;
+            if (effectiveCustomTheme) {
+              document.documentElement.dataset.themeCustom = "true";
+            } else {
+              delete document.documentElement.dataset.themeCustom;
+            }
           } else {
             delete document.documentElement.dataset.themeId;
+            delete document.documentElement.dataset.themeCustom;
           }
           // A resolved half is a selection even when the base theme is gone
           // (deleting the base leaves the mix pointing at a real theme).
@@ -431,6 +437,7 @@
             prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           } catch {}
           document.documentElement.dataset.themeId = DEFAULT_THEME_ID;
+          delete document.documentElement.dataset.themeCustom;
           delete document.documentElement.dataset.themeSelected;
           document.documentElement.classList.toggle("dark", prefersDark);
           const fallbackColor =

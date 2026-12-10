@@ -540,7 +540,7 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
     },
   );
 
-  it("applies Cue's frosted glass drop-up styling to the docked composer model picker", async () => {
+  it("applies ~70% frosted glass drop-up styling on bundled themes while leaving custom themes alone", async () => {
     const popupMarkup = `
       <div data-slot="popover-popup" data-side="top" class="dropdown-glass rounded-lg">
         <div data-slot="popover-viewport">
@@ -552,42 +552,64 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
         </div>
       </div>
     `;
+    const measureGlass = () =>
+      page.evaluate(() => {
+        const popup = document.querySelector<HTMLElement>('[data-slot="popover-popup"]')!;
+        const list = document.querySelector<HTMLElement>('[data-model-picker-list="true"]')!;
+        const popupStyle = getComputedStyle(popup);
+        const listStyle = getComputedStyle(list);
+        const ctx = document
+          .createElement("canvas")
+          .getContext("2d", { willReadFrequently: true })!;
+        const alpha = (color: string) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          return ctx.getImageData(0, 0, 1, 1).data[3]!;
+        };
+        return {
+          popupAlpha: alpha(popupStyle.backgroundColor),
+          listAlpha: alpha(listStyle.backgroundColor),
+          backdropFilter: popupStyle.backdropFilter,
+          borderRadius: popupStyle.borderRadius,
+          translate: popupStyle.translate,
+        };
+      });
+
+    for (const theme of [CUE_THEME, GROVE_THEME, T3_CHAT_THEME]) {
+      await page.setContent(
+        documentHtml({
+          css,
+          markup: popupMarkup,
+          theme,
+          appearance: "dark",
+          width: 900,
+        }),
+      );
+      const glass = await measureGlass();
+      // ~70% opacity at default 80% --glass-opacity (~178/255).
+      expect(glass.popupAlpha).toBeGreaterThanOrEqual(170);
+      expect(glass.popupAlpha).toBeLessThanOrEqual(188);
+      expect(glass.listAlpha).toBe(0);
+      expect(glass.backdropFilter).toContain("blur(25.6px)");
+      expect(glass.backdropFilter).toContain("saturate(1.45)");
+      expect(glass.borderRadius).toBe("16px");
+      expect(glass.translate).toBe("0px -4px");
+    }
+
+    // Custom user themes opt out via data-theme-custom="true" so authors keep full control.
     await page.setContent(
       documentHtml({
         css,
         markup: popupMarkup,
-        theme: CUE_THEME,
+        theme: GROVE_THEME,
         appearance: "dark",
         width: 900,
-      }),
+      }).replace("<html ", '<html data-theme-custom="true" '),
     );
-    const darkGlass = await page.evaluate(() => {
-      const popup = document.querySelector<HTMLElement>('[data-slot="popover-popup"]')!;
-      const list = document.querySelector<HTMLElement>('[data-model-picker-list="true"]')!;
-      const popupStyle = getComputedStyle(popup);
-      const listStyle = getComputedStyle(list);
-      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-      const alpha = (color: string) => {
-        ctx.clearRect(0, 0, 1, 1);
-        ctx.fillStyle = color;
-        ctx.fillRect(0, 0, 1, 1);
-        return ctx.getImageData(0, 0, 1, 1).data[3]!;
-      };
-      return {
-        popupAlpha: alpha(popupStyle.backgroundColor),
-        listAlpha: alpha(listStyle.backgroundColor),
-        backdropFilter: popupStyle.backdropFilter,
-        borderRadius: popupStyle.borderRadius,
-        translate: popupStyle.translate,
-      };
-    });
-    expect(darkGlass.popupAlpha).toBeLessThan(150);
-    expect(darkGlass.popupAlpha).toBeGreaterThan(120);
-    expect(darkGlass.listAlpha).toBe(0);
-    expect(darkGlass.backdropFilter).toContain("blur(25.6px)");
-    expect(darkGlass.backdropFilter).toContain("saturate(1.45)");
-    expect(darkGlass.borderRadius).toBe("16px");
-    expect(darkGlass.translate).toBe("0px -4px");
+    const custom = await measureGlass();
+    expect(custom.borderRadius).not.toBe("16px");
+    expect(custom.translate).toBe("none");
 
     await page.setContent(
       documentHtml({
@@ -599,17 +621,7 @@ describe.skipIf(browser === null)("composer colors follow the theme", () => {
         glassOpacity: 100,
       }).replace("<html ", '<html data-glass-solid="true" '),
     );
-    const solid = await page.evaluate(() => {
-      const popup = document.querySelector<HTMLElement>('[data-slot="popover-popup"]')!;
-      const style = getComputedStyle(popup);
-      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-      ctx.fillStyle = style.backgroundColor;
-      ctx.fillRect(0, 0, 1, 1);
-      return {
-        popupAlpha: ctx.getImageData(0, 0, 1, 1).data[3]!,
-        backdropFilter: style.backdropFilter,
-      };
-    });
+    const solid = await measureGlass();
     expect(solid.popupAlpha).toBe(255);
     expect(solid.backdropFilter).toBe("none");
   });

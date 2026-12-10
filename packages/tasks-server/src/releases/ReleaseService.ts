@@ -65,12 +65,26 @@ interface CommandResult {
   readonly code: number | null;
 }
 
+/** Strips ELECTRON_RUN_AS_NODE so launched macOS apps and scripts open as GUI apps, not Node. */
+export function buildReleaseChildEnv(
+  cwd?: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...baseEnv };
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (cwd) {
+    env.PATH = `${NodePath.join(cwd, "node_modules", ".bin")}:/opt/homebrew/bin:/usr/local/bin:${baseEnv.PATH ?? ""}`;
+  }
+  return env;
+}
+
 function runCommand(
   command: string,
   args: ReadonlyArray<string>,
   cwd: string,
   timeoutMs = CMD_TIMEOUT_MS,
   onProgressLine?: (line: string) => void,
+  extraEnv?: NodeJS.ProcessEnv,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     const child = NodeChildProcess.execFile(
@@ -80,10 +94,7 @@ function runCommand(
         cwd,
         timeout: timeoutMs,
         maxBuffer: 8 * 1024 * 1024,
-        env: {
-          ...process.env,
-          PATH: `${NodePath.join(cwd, "node_modules", ".bin")}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}`,
-        },
+        env: extraEnv ? { ...buildReleaseChildEnv(cwd), ...extraEnv } : buildReleaseChildEnv(cwd),
       },
       (error, stdout, stderr) => {
         if (!error) {
@@ -158,6 +169,7 @@ function slugify(value: string): string {
 interface StoredReleaseJobEntry {
   readonly job: ReleaseJob;
   readonly isSelfApp: boolean;
+  readonly mergedSha?: string | null | undefined;
 }
 
 function sortJobEntries(
@@ -302,15 +314,39 @@ export function resolveDeployCommand(options: {
 
 function tmpReleaseBaseDir(): string {
   const home =
-    process.env.CUE_HOME || process.env.T3_HOME || NodePath.join(NodeOS.homedir(), ".cue");
+    process.env.CUE_HOME ||
+    process.env.T3_HOME ||
+    process.env.T3CODE_HOME ||
+    NodePath.join(NodeOS.homedir(), ".cue");
   return NodePath.join(home, "tmp-releases");
 }
 
 const STALE_RELEASE_DIR_MS = 3 * 60 * 60 * 1000;
+const RELEASE_TEMP_DIR_PID_RE = /^(?:deploy|merge)-.+-p(\d+)-(\d{13})$/;
+const RELEASE_TEMP_DIR_LEGACY_RE = /^(?:deploy|merge)-.+-(\d{13})$/;
 
-// Jobs live in memory, so a restart (a Cue self-deploy restarts the app) orphans their
-// temp copies. Folder names end in the job's start time, which marks them safe to delete.
-function sweepStaleReleaseDirs(nowMs: number): void {
+/** Extracts the owning repo's `.git` common dir from a linked worktree folder before deletion. */
+function resolveWorktreeRepoCommonDir(worktreeDir: string): string | null {
+  try {
+    const dotGitPath = NodePath.join(worktreeDir, ".git");
+    if (!NodeFS.existsSync(dotGitPath) || !NodeFS.statSync(dotGitPath).isFile()) return null;
+    const raw = NodeFS.readFileSync(dotGitPath, "utf8");
+    const match = /^gitdir:\s*(.+)$/m.exec(raw);
+    const rawGitDir = match?.[1]?.trim();
+    if (!rawGitDir) return null;
+    const resolvedGitDir = NodePath.resolve(worktreeDir, rawGitDir);
+    if (NodePath.basename(NodePath.dirname(resolvedGitDir)) !== "worktrees") return null;
+    return NodePath.dirname(NodePath.dirname(resolvedGitDir));
+  } catch {
+    return null;
+  }
+}
+
+// Jobs live in memory, so a server crash or Cue self-restart orphans their temp copies.
+// Folders tagged with `-p<pid>-<ms>` are swept immediately once that owning PID is gone
+// (never touching a live sibling/dev server's active build); legacy untagged folders wait
+// STALE_RELEASE_DIR_MS before sweeping.
+export async function sweepStaleReleaseDirs(nowMs: number): Promise<void> {
   const base = tmpReleaseBaseDir();
   let entries: string[];
   try {
@@ -318,12 +354,36 @@ function sweepStaleReleaseDirs(nowMs: number): void {
   } catch {
     return;
   }
+  const commonGitDirsToPrune = new Set<string>();
   for (const name of entries) {
-    const startedMs = Number(/-(\d{13})$/.exec(name)?.[1]);
-    if (!Number.isFinite(startedMs) || nowMs - startedMs < STALE_RELEASE_DIR_MS) continue;
-    void NodeFS.promises
-      .rm(NodePath.join(base, name), { recursive: true, force: true })
-      .catch(() => {});
+    const pidMatch = RELEASE_TEMP_DIR_PID_RE.exec(name);
+    let shouldSweep = false;
+    if (pidMatch) {
+      const ownerPid = Number.parseInt(pidMatch[1] ?? "", 10);
+      const startedMs = Number(pidMatch[2]);
+      if (!Number.isFinite(startedMs)) continue;
+      if (Number.isInteger(ownerPid) && ownerPid > 1 && isPidAlive(ownerPid)) {
+        // Owner process is alive: only reclaim if it's way past the stale ceiling and not us.
+        shouldSweep = ownerPid !== process.pid && nowMs - startedMs >= STALE_RELEASE_DIR_MS;
+      } else {
+        shouldSweep = true;
+      }
+    } else {
+      const legacyMatch = RELEASE_TEMP_DIR_LEGACY_RE.exec(name);
+      if (!legacyMatch) continue;
+      const startedMs = Number(legacyMatch[1]);
+      if (!Number.isFinite(startedMs)) continue;
+      shouldSweep = nowMs - startedMs >= STALE_RELEASE_DIR_MS;
+    }
+    if (!shouldSweep) continue;
+    const fullPath = NodePath.join(base, name);
+    const commonGitDir = resolveWorktreeRepoCommonDir(fullPath);
+    if (commonGitDir) commonGitDirsToPrune.add(commonGitDir);
+    await NodeFS.promises.rm(fullPath, { recursive: true, force: true }).catch(() => {});
+  }
+  for (const gitDir of commonGitDirsToPrune) {
+    if (!NodeFS.existsSync(gitDir)) continue;
+    await runCommand("git", ["--git-dir", gitDir, "worktree", "prune"], "/", 15_000);
   }
 }
 
@@ -377,18 +437,24 @@ async function listDirtyTrackedFiles(cwd: string): Promise<ReadonlyArray<string>
 }
 
 async function removeReleaseWorktree(tmpDir: string, repoCwd: string): Promise<void> {
-  await runCommand("git", ["worktree", "remove", "--force", tmpDir], repoCwd, 30_000);
-  if (!NodeFS.existsSync(tmpDir)) return;
-  await NodeFS.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  const resolvedBase = NodePath.resolve(tmpReleaseBaseDir());
+  const resolvedTarget = NodePath.resolve(tmpDir);
+  if (resolvedTarget.startsWith(`${resolvedBase}${NodePath.sep}`)) {
+    // Direct rm + prune avoids git worktree remove timing out on large node_modules trees.
+    await NodeFS.promises.rm(resolvedTarget, { recursive: true, force: true }).catch(() => {});
+  } else {
+    await runCommand("git", ["worktree", "remove", "--force", tmpDir], repoCwd, 30_000);
+  }
   await runCommand("git", ["worktree", "prune"], repoCwd, 15_000);
 }
 
-// Moves a local branch to `sha` only when that is a fast-forward and the branch is not checked
-// out, so no one's working tree changes underneath them.
+// Moves a local branch to `sha` when that is a fast-forward. If the branch is checked out
+// in a clean worktree (such as the repo's root checkout on `main`), fast-forwards it in place
+// so the root checkout stays aligned with origin instead of drifting behind every deploy.
 async function fastForwardLocalBranch(cwd: string, branch: string, sha: string): Promise<void> {
   const ref = `refs/heads/${branch}`;
   const current = await runCommand("git", ["rev-parse", "--verify", ref], cwd, 10_000);
-  if (!current.ok) return;
+  if (!current.ok || current.stdout === sha) return;
   const isAncestor = await runCommand(
     "git",
     ["merge-base", "--is-ancestor", current.stdout, sha],
@@ -397,8 +463,32 @@ async function fastForwardLocalBranch(cwd: string, branch: string, sha: string):
   );
   if (!isAncestor.ok) return;
   const worktrees = await runCommand("git", ["worktree", "list", "--porcelain"], cwd, 10_000);
-  if (worktrees.ok && worktrees.stdout.split("\n").includes(`branch ${ref}`)) return;
-  await runCommand("git", ["update-ref", ref, sha, current.stdout], cwd, 10_000);
+  let checkedOutPath: string | null = null;
+  if (worktrees.ok) {
+    let currentWorktreePath: string | null = null;
+    for (const line of worktrees.stdout.split("\n")) {
+      if (line.startsWith("worktree ")) {
+        currentWorktreePath = line.slice("worktree ".length).trim();
+      } else if (line === `branch ${ref}` && currentWorktreePath) {
+        checkedOutPath = currentWorktreePath;
+        break;
+      } else if (line.trim() === "") {
+        currentWorktreePath = null;
+      }
+    }
+  }
+  if (!checkedOutPath) {
+    await runCommand("git", ["update-ref", ref, sha, current.stdout], cwd, 10_000);
+    return;
+  }
+  const dirty = await runCommand(
+    "git",
+    ["status", "--porcelain", "--untracked-files=no"],
+    checkedOutPath,
+    10_000,
+  );
+  if (!dirty.ok || dirty.stdout !== "") return;
+  await runCommand("git", ["merge", "--ff-only", sha], checkedOutPath, 15_000);
 }
 
 // After a merge, starts the thread's own branch again from the merged base so its next deploy
@@ -718,7 +808,96 @@ async function readMacAppBundleId(appPath: string): Promise<string | null> {
   return defaultsRes.ok && defaultsRes.stdout ? defaultsRes.stdout.trim() : null;
 }
 
-/** Gracefully quits a running macOS app via AppleScript and relaunches it. */
+async function readMacAppExecutableName(appPath: string): Promise<string> {
+  const infoPlistPath = NodePath.join(appPath, "Contents", "Info.plist");
+  const plutilRes = await runCommand(
+    "plutil",
+    ["-extract", "CFBundleExecutable", "raw", "-o", "-", infoPlistPath],
+    "/",
+    3_000,
+  );
+  if (plutilRes.ok && plutilRes.stdout) {
+    return plutilRes.stdout.trim();
+  }
+  return NodePath.basename(appPath, ".app");
+}
+
+interface RunningMacAppProcess {
+  readonly pid: number;
+  readonly startedAtMs: number | null;
+}
+
+const PS_LSTART_LINE_RE =
+  /^\s*(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$/;
+
+/** Parses `LC_ALL=C ps -axo pid=,lstart=,command=` for main GUI processes of a macOS `.app` bundle. */
+export function parseRunningMacAppProcesses(
+  psOutput: string,
+  appPath: string,
+  executableName: string,
+): ReadonlyArray<RunningMacAppProcess> {
+  const normalizedAppPath = appPath.replace(/\/+$/, "");
+  const execPath = `${normalizedAppPath}/Contents/MacOS/${executableName}`;
+  const results: RunningMacAppProcess[] = [];
+  for (const line of psOutput.split("\n")) {
+    const match = PS_LSTART_LINE_RE.exec(line);
+    if (!match) continue;
+    const pid = Number.parseInt(match[1] ?? "", 10);
+    const lstartRaw = match[2] ?? "";
+    const command = (match[3] ?? "").trim();
+    if (!Number.isInteger(pid) || pid <= 1) continue;
+    if (command !== execPath && !command.startsWith(`${execPath} `)) continue;
+    // Exclude Electron helper / ELECTRON_RUN_AS_NODE child processes sharing the binary path.
+    const args = command.slice(execPath.length);
+    if (/(?:^|\s)(?:--type=|--require\b|--bootstrap-fd\b)/.test(args)) continue;
+    if (/(?:^|\s)\S+\.(?:m?js|cjs)(?:\s|$)/.test(args)) continue;
+    const parsedStart = Date.parse(lstartRaw);
+    results.push({
+      pid,
+      startedAtMs: Number.isFinite(parsedStart) ? parsedStart : null,
+    });
+  }
+  return results;
+}
+
+async function findRunningMacAppProcesses(
+  appPath: string,
+): Promise<ReadonlyArray<RunningMacAppProcess>> {
+  const [execName, psRes] = await Promise.all([
+    readMacAppExecutableName(appPath),
+    runCommand("ps", ["-axo", "pid=,lstart=,command="], "/", 3_000, undefined, { LC_ALL: "C" }),
+  ]);
+  if (!psRes.ok || !psRes.stdout) return [];
+  return parseRunningMacAppProcesses(psRes.stdout, appPath, execName);
+}
+
+/** True when the app already has a live main process launched at or after `sinceMs` (e.g. by its install script). */
+async function wasMacAppRestartedSince(appPath: string, sinceMs: number): Promise<boolean> {
+  const running = await findRunningMacAppProcesses(appPath);
+  return running.some((proc) => proc.startedAtMs !== null && proc.startedAtMs >= sinceMs - 2_000);
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function isMacAppRunningByBundleId(bundleId: string): Promise<boolean> {
+  const escapedId = bundleId.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  const running = await runCommand(
+    "osascript",
+    ["-e", `application id "${escapedId}" is running`],
+    "/",
+    2_000,
+  );
+  return running.ok && running.stdout.trim().toLowerCase() === "true";
+}
+
+/** Gracefully quits a running macOS app, waits for its processes to exit, and relaunches it cleanly. */
 export async function restartMacApp(
   appPath: string,
 ): Promise<{ readonly restarted: boolean; readonly detail: string }> {
@@ -726,11 +905,16 @@ export async function restartMacApp(
     return { restarted: false, detail: "Refusing to auto-restart Cue itself." };
   }
 
-  const bundleId = await readMacAppBundleId(appPath);
+  const [bundleId, beforeProcs] = await Promise.all([
+    readMacAppBundleId(appPath),
+    findRunningMacAppProcesses(appPath),
+  ]);
+  const pidsToExit = beforeProcs.map((proc) => proc.pid);
 
+  let appleScriptQuitSent = false;
   if (bundleId) {
     const escapedId = bundleId.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-    await runCommand(
+    const quitRes = await runCommand(
       "osascript",
       [
         "-e",
@@ -739,33 +923,78 @@ export async function restartMacApp(
       "/",
       5_000,
     );
-
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      const running = await runCommand(
-        "osascript",
-        ["-e", `application id "${escapedId}" is running`],
-        "/",
-        2_000,
-      );
-      if (!running.ok || running.stdout.toLowerCase() === "false") {
-        break;
+    appleScriptQuitSent = quitRes.ok;
+  }
+  if (!appleScriptQuitSent) {
+    for (const pid of pidsToExit) {
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // Ignore already exited processes.
       }
-      await Effect.runPromise(Effect.sleep("250 millis"));
     }
-    await Effect.runPromise(Effect.sleep("350 millis"));
   }
 
+  const waitStart = Date.now();
+  const deadline = waitStart + 15_000;
+  let exitedCleanly = false;
+  while (Date.now() < deadline) {
+    const anyPidAlive = pidsToExit.some(isPidAlive);
+    const bundleRunning = bundleId ? await isMacAppRunningByBundleId(bundleId) : false;
+    if (!anyPidAlive && !bundleRunning) {
+      exitedCleanly = true;
+      break;
+    }
+    await Effect.runPromise(Effect.sleep("250 millis"));
+  }
+  if (!exitedCleanly) {
+    const stillAlive =
+      pidsToExit.some(isPidAlive) || (bundleId ? await isMacAppRunningByBundleId(bundleId) : false);
+    if (stillAlive) {
+      return {
+        restarted: false,
+        detail: `${NodePath.basename(appPath, ".app")} did not quit in time (it may have an open dialog). Please restart it manually.`,
+      };
+    }
+  }
+  await Effect.runPromise(Effect.sleep("350 millis"));
+
   const opened = await runCommand("open", ["-a", appPath], "/", 10_000);
-  if (opened.ok) {
+  if (!opened.ok) {
     return {
-      restarted: true,
-      detail: bundleId ? `Restarted ${bundleId}` : `Opened ${appPath}`,
+      restarted: false,
+      detail: conciseError(opened, `Could not open ${appPath}.`),
     };
+  }
+
+  // Only retry with `open -n` when we have an authoritative running check (bundleId or a prior PID
+  // match), so non-standard bundles whose argv[0] differs from CFBundleExecutable aren't duplicated.
+  const canConfirmLaunch = Boolean(bundleId || pidsToExit.length > 0);
+  let retriedFresh = false;
+  const launchStart = Date.now();
+  const launchDeadline = launchStart + 5_000;
+  while (Date.now() < launchDeadline) {
+    await Effect.runPromise(Effect.sleep("350 millis"));
+    const runningNow = await findRunningMacAppProcesses(appPath);
+    const hasFreshPid = runningNow.some((proc) => !pidsToExit.includes(proc.pid));
+    if (hasFreshPid || (bundleId && (await isMacAppRunningByBundleId(bundleId)))) {
+      return {
+        restarted: true,
+        detail: bundleId ? `Restarted ${bundleId}` : `Opened ${appPath}`,
+      };
+    }
+    if (canConfirmLaunch && !retriedFresh && Date.now() - launchStart >= 1_500) {
+      retriedFresh = true;
+      await runCommand("open", ["-n", "-a", appPath], "/", 10_000);
+    }
+  }
+
+  if (!canConfirmLaunch) {
+    return { restarted: true, detail: `Opened ${appPath}` };
   }
   return {
     restarted: false,
-    detail: conciseError(opened, `Could not open ${appPath}.`),
+    detail: `Launched ${NodePath.basename(appPath, ".app")} but it did not stay running. Open it manually.`,
   };
 }
 
@@ -785,6 +1014,7 @@ async function resolveSelfHostPid(appPath: string): Promise<number | null> {
 /** Builds the detached POSIX shell helper that waits for Cue to fully exit before reopening it. */
 export function buildSelfRestartScript(): string {
   return [
+    "unset ELECTRON_RUN_AS_NODE",
     "sleep 0.25",
     'bid="$1"',
     'app="$2"',
@@ -849,6 +1079,7 @@ async function restartSelfMacApp(
     {
       detached: true,
       stdio: "ignore",
+      env: buildReleaseChildEnv(),
     },
   );
   child.unref();
@@ -1098,7 +1329,8 @@ export const ReleaseServiceLive = Layer.effect(
       projectLocks.set(key, created);
       return created;
     };
-    sweepStaleReleaseDirs(Date.now());
+    // Reclaim temp release folders whose owning server PID is gone (never touching live sibling servers).
+    void sweepStaleReleaseDirs(Date.now());
 
     const list = Ref.get(state).pipe(
       Effect.map((entries) => sortJobEntries(entries).map((entry) => entry.job)),
@@ -1107,7 +1339,7 @@ export const ReleaseServiceLive = Layer.effect(
     const updateJob = Effect.fn("ReleaseService.updateJob")(function* (
       id: string,
       patch: Partial<ReleaseJob>,
-      meta?: { readonly isSelfApp?: boolean },
+      meta?: { readonly isSelfApp?: boolean; readonly mergedSha?: string | null },
     ) {
       const snapshot = yield* Ref.modify(state, (current) => {
         const existing = current.get(id);
@@ -1120,6 +1352,7 @@ export const ReleaseServiceLive = Layer.effect(
         next.set(id, {
           job: { ...existing.job, ...patch },
           isSelfApp: meta?.isSelfApp ?? existing.isSelfApp,
+          mergedSha: meta?.mergedSha !== undefined ? meta.mergedSha : existing.mergedSha,
         });
         const ordered = sortJobEntries(next);
         return [
@@ -1169,7 +1402,10 @@ export const ReleaseServiceLive = Layer.effect(
       const slug = slugify(projectTitle);
       const releaseBranch = `release/${slug}-${shortSha}`;
       const shippedRef = `refs/cue/shipped/${shortThread}`;
-      const tmpDir = NodePath.join(tmpReleaseBaseDir(), `merge-${slug}-${shortSha}-${Date.now()}`);
+      const tmpDir = NodePath.join(
+        tmpReleaseBaseDir(),
+        `merge-${slug}-${shortSha}-p${process.pid}-${Date.now()}`,
+      );
       let createdWorktree = false;
 
       const cleanup = () =>
@@ -1416,7 +1652,10 @@ export const ReleaseServiceLive = Layer.effect(
       const shortThread = threadId.slice(0, 8);
       const shippedRef = `refs/cue/shipped/${shortThread}`;
       const slug = slugify(projectTitle);
-      const tmpDir = NodePath.join(tmpReleaseBaseDir(), `deploy-${slug}-${shortSha}-${Date.now()}`);
+      const tmpDir = NodePath.join(
+        tmpReleaseBaseDir(),
+        `deploy-${slug}-${shortSha}-p${process.pid}-${Date.now()}`,
+      );
       let createdWorktree = false;
 
       const cleanup = () =>
@@ -1590,6 +1829,7 @@ export const ReleaseServiceLive = Layer.effect(
             isAppInstall ? "Building & installing app…" : "Running deploy build…",
           ),
         });
+        const buildStartedAtMs = Date.now();
         const runFork = Effect.runForkWith(yield* Effect.context<never>());
         const built = yield* Effect.promise(() =>
           runShell(command, runCwd, (liveLine) => {
@@ -1726,19 +1966,29 @@ export const ReleaseServiceLive = Layer.effect(
         let detail = `Ran: ${command}`;
         let autoRestarted = false;
 
-        if (isMac && isAppInstall && !isSelf && autoRestartApp && detected) {
-          yield* updateJob(jobId, {
-            step: TrimmedNonEmptyString.make(`Restarting ${detected.appName}…`),
-          });
-          const restarted = yield* Effect.promise(() => restartMacApp(detected.appPath));
-          if (restarted.restarted) {
+        if (isMac && isAppInstall && !isSelf && detected) {
+          const installCutoffMs = Math.max(buildStartedAtMs, getBundleMtimeMs(detected.appPath));
+          const alreadyRestartedByScript = yield* Effect.promise(() =>
+            wasMacAppRestartedSince(detected.appPath, installCutoffMs),
+          );
+          if (alreadyRestartedByScript) {
             autoRestarted = true;
             summary = `Deployed and restarted ${detected.appName}.`;
             step = `Deployed · restarted ${detected.appName}`;
-          } else {
-            summary = `Deployed. Please restart ${detected.appName}.`;
-            step = `Deployed · restart ${detected.appName}`;
-            detail = `Ran: ${command}\nRestart note: ${restarted.detail}`;
+          } else if (autoRestartApp) {
+            yield* updateJob(jobId, {
+              step: TrimmedNonEmptyString.make(`Restarting ${detected.appName}…`),
+            });
+            const restarted = yield* Effect.promise(() => restartMacApp(detected.appPath));
+            if (restarted.restarted) {
+              autoRestarted = true;
+              summary = `Deployed and restarted ${detected.appName}.`;
+              step = `Deployed · restarted ${detected.appName}`;
+            } else {
+              summary = `Deployed. Please restart ${detected.appName}.`;
+              step = `Deployed · restart ${detected.appName}`;
+              detail = `Ran: ${command}\nRestart note: ${restarted.detail}`;
+            }
           }
         }
 
@@ -1762,7 +2012,7 @@ export const ReleaseServiceLive = Layer.effect(
             ...(merged?.prUrl ? { prUrl: merged.prUrl } : {}),
             finishedAt,
           },
-          { isSelfApp: isSelf },
+          { isSelfApp: isSelf, mergedSha: merged?.mergedSha ?? mergedSha },
         );
       });
 
@@ -1847,7 +2097,7 @@ export const ReleaseServiceLive = Layer.effect(
       }
 
       const startedAtMs = Date.now();
-      sweepStaleReleaseDirs(startedAtMs);
+      void sweepStaleReleaseDirs(startedAtMs);
       const now = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
       const jobId = TrimmedNonEmptyString.make(
         `rel:${input.kind}:${NodeCrypto.randomBytes(6).toString("hex")}`,
@@ -1887,7 +2137,10 @@ export const ReleaseServiceLive = Layer.effect(
         InsertionResult
       >(state, (current) => {
         for (const existing of current.values()) {
-          if (existing.job.kind !== input.kind || existing.job.headSha !== headSha) continue;
+          const matchesCommit =
+            existing.job.headSha === headSha ||
+            (headSha !== null && existing.mergedSha === headSha);
+          if (existing.job.kind !== input.kind || !matchesCommit) continue;
           const sameThread = existing.job.threadId === input.threadId;
           const sameProjectCommit =
             headSha !== null && job.projectId !== null && existing.job.projectId === job.projectId;

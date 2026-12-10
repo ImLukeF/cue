@@ -740,6 +740,14 @@ export function CueBrainView(props: CueBrainViewProps) {
     };
   }, [completedReleaseStamp, deployProbeCandidates, props.environmentId]);
 
+  const deployStatusByThreadKey = useMemo(() => {
+    const map = new Map<string, (typeof allDeployStatuses)[number]["status"]>();
+    for (const entry of allDeployStatuses) {
+      map.set(`${entry.environmentId}:${entry.threadId}`, entry.status);
+    }
+    return map;
+  }, [allDeployStatuses]);
+
   const readyDeployCandidates = useMemo(
     () =>
       allDeployStatuses.flatMap((entry) => {
@@ -1892,7 +1900,11 @@ export function CueBrainView(props: CueBrainViewProps) {
                       );
                     });
                   const releaseActionKey = `${shell.environmentId}:${shell.id}:deploy`;
-                  const canShip = isReadyToShipThread(entry) && !hasActiveThreadRelease;
+                  const rowDeployStatus = deployStatusByThreadKey.get(
+                    `${shell.environmentId}:${shell.id}`,
+                  );
+                  const canShip =
+                    isReadyToShipThread(entry, rowDeployStatus) && !hasActiveThreadRelease;
                   return (
                     <div
                       key={`rec:${shell.environmentId}:${shell.id}`}

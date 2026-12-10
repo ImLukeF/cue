@@ -17,13 +17,16 @@ import {
 import {
   ReleaseService,
   ReleaseServiceLive,
+  buildReleaseChildEnv,
   buildSelfRestartScript,
   detectInstalledMacApp,
   isSelfCueApp,
+  parseRunningMacAppProcesses,
   resolveDeployCommand,
   resolveReleaseStatePath,
   resolveRestartAppTarget,
   resolveUndeployedCommits,
+  sweepStaleReleaseDirs,
 } from "./ReleaseService.ts";
 
 describe("resolveDeployCommand", () => {
@@ -1590,12 +1593,84 @@ describe("resolveUndeployedCommits", () => {
 });
 
 describe("buildSelfRestartScript", () => {
-  it("produces valid POSIX shell syntax and waits for host_pid before reopening", () => {
+  it("produces valid POSIX shell syntax, strips ELECTRON_RUN_AS_NODE, and waits for host_pid before reopening", () => {
     const script = buildSelfRestartScript();
     const check = NodeChildProcess.spawnSync("/bin/sh", ["-n", "-c", script], { encoding: "utf8" });
     expect(check.status).toBe(0);
+    expect(script).toContain("unset ELECTRON_RUN_AS_NODE");
     expect(script).toContain('kill -0 "$host_pid"');
     expect(script).toContain('open -a "$app"');
     expect(script).toContain('open -n -a "$app"');
+  });
+});
+
+describe("buildReleaseChildEnv", () => {
+  it("strips ELECTRON_RUN_AS_NODE so launched GUI apps do not exit as Node", () => {
+    const env = buildReleaseChildEnv("/tmp/repo", {
+      PATH: "/usr/bin",
+      ELECTRON_RUN_AS_NODE: "1",
+      HOME: "/Users/test",
+    });
+    expect(env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+    expect(env.HOME).toBe("/Users/test");
+    expect(env.PATH).toContain("/tmp/repo/node_modules/.bin");
+  });
+});
+
+describe("parseRunningMacAppProcesses", () => {
+  it("matches only the main GUI app process and ignores Electron helpers and node child processes", () => {
+    const psOutput = [
+      "10358 Thu Dec 10 15:46:22 2026 /Applications/Cue.app/Contents/MacOS/Cue",
+      "10373 Thu Dec 10 15:46:23 2026 /Applications/Cue.app/Contents/MacOS/Cue --require /Applications/Cue.app/Contents/Resources/app.asar/compileCache.cjs /Applications/Cue.app/Contents/Resources/app.asar/bin.mjs --bootstrap-fd 3",
+      "42292 Thu Dec 10 22:07:15 2026 /Applications/Parley.app/Contents/MacOS/Parley",
+      "42296 Thu Dec 10 22:07:16 2026 /Applications/Parley.app/Contents/MacOS/Parley --type=renderer",
+      "42299 Thu Dec 10 22:07:16 2026 /Applications/Parley.app/Contents/MacOS/Parley /tmp/script.mjs",
+    ].join("\n");
+
+    const parley = parseRunningMacAppProcesses(psOutput, "/Applications/Parley.app", "Parley");
+    expect(parley).toHaveLength(1);
+    expect(parley[0]?.pid).toBe(42292);
+    expect(parley[0]?.startedAtMs).toBe(Date.parse("Thu Dec 10 22:07:15 2026"));
+
+    const cue = parseRunningMacAppProcesses(psOutput, "/Applications/Cue.app", "Cue");
+    expect(cue).toHaveLength(1);
+    expect(cue[0]?.pid).toBe(10358);
+  });
+});
+
+describe("sweepStaleReleaseDirs", () => {
+  it("sweeps dead-PID temp release worktrees and prunes git metadata while sparing live-PID builds", async () => {
+    const repo = createTempGitRepo("cue-sweep-repo-");
+    const { cueHome, restore } = withTempCueHome("cue-sweep-home-");
+    const fixedNowMs = 1_796_900_000_000;
+    const tmpBase = NodePath.join(cueHome, "tmp-releases");
+    const orphanedDir = NodePath.join(tmpBase, `deploy-demo-abc12345-p99999999-${fixedNowMs}`);
+    const liveDir = NodePath.join(tmpBase, `deploy-demo-def67890-p${process.pid}-${fixedNowMs}`);
+    try {
+      NodeFS.mkdirSync(tmpBase, { recursive: true });
+      NodeChildProcess.execFileSync("git", ["worktree", "add", "--detach", orphanedDir, "HEAD"], {
+        cwd: repo,
+      });
+      NodeChildProcess.execFileSync("git", ["worktree", "add", "--detach", liveDir, "HEAD"], {
+        cwd: repo,
+      });
+
+      await sweepStaleReleaseDirs(fixedNowMs);
+
+      expect(NodeFS.existsSync(orphanedDir)).toBe(false);
+      expect(NodeFS.existsSync(liveDir)).toBe(true);
+      const worktreeList = NodeChildProcess.execFileSync(
+        "git",
+        ["worktree", "list", "--porcelain"],
+        {
+          cwd: repo,
+        },
+      ).toString();
+      expect(worktreeList).not.toContain(orphanedDir);
+      expect(worktreeList).toContain(liveDir);
+    } finally {
+      restore();
+      NodeFS.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

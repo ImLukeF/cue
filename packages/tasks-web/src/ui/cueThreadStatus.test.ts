@@ -581,6 +581,33 @@ describe("buildSubagentStatusHints & summarizeLiveThreadsStatus", () => {
     expect(
       isReadyToShipThread({ shell: branchDone, state: describeThreadPlainly(branchDone) }),
     ).toBe(true);
+    expect(
+      isReadyToShipThread(
+        { shell: branchDone, state: describeThreadPlainly(branchDone) },
+        { hasDeployScript: true, undeployedCommits: 1, deploying: false },
+      ),
+    ).toBe(true);
+    expect(
+      isReadyToShipThread(
+        { shell: branchDone, state: describeThreadPlainly(branchDone) },
+        { hasDeployScript: true, undeployedCommits: 0, deploying: false },
+      ),
+    ).toBe(false);
+    expect(
+      isReadyToShipThread(
+        { shell: branchDone, state: describeThreadPlainly(branchDone) },
+        { hasDeployScript: false, undeployedCommits: 2, deploying: false },
+      ),
+    ).toBe(false);
+    expect(
+      isReadyToShipThread(
+        { shell: branchDone, state: describeThreadPlainly(branchDone) },
+        { hasDeployScript: true, undeployedCommits: 2, deploying: true },
+      ),
+    ).toBe(false);
+    expect(
+      isReadyToShipThread({ shell: branchDone, state: describeThreadPlainly(branchDone) }, null),
+    ).toBe(false);
     expect(isReadyToShipThread({ shell: plainDone, state: describeThreadPlainly(plainDone) })).toBe(
       false,
     );
