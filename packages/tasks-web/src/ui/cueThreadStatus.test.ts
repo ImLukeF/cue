@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   NodeId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -769,6 +770,7 @@ describe("extractWorkingActivityDetail & extractActiveProjectionSubagents", () =
 
   it("extracts active projection subagents directly even without a child shell", () => {
     const now = DateTime.makeUnsafe("2026-12-03T00:05:00.000Z");
+    const remoteEnv = EnvironmentId.make("env-remote");
     const parentStructure = {
       environmentId: ENV,
       projection: {
@@ -777,6 +779,8 @@ describe("extractWorkingActivityDetail & extractActiveProjectionSubagents", () =
           {
             id: NodeId.make("sub-node-1"),
             childThreadId: null,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
             title: "Subagent: Codebase Researcher",
             prompt: "Audit SidebarThreadRow layout",
             progress: "Reading SidebarThreadRow.tsx",
@@ -786,8 +790,28 @@ describe("extractWorkingActivityDetail & extractActiveProjectionSubagents", () =
             result: null,
           },
           {
+            id: NodeId.make("sub-node-remote"),
+            childThreadId: null,
+            remoteChild: {
+              environmentId: remoteEnv,
+              threadId: ThreadId.make("remote-child-1"),
+              label: "ai-vps",
+            },
+            driver: ProviderDriverKind.make("antigravity"),
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            title: "Subagent: VPS Deploy Worker",
+            prompt: "Deploy branch",
+            progress: null,
+            status: "running",
+            startedAt: now,
+            updatedAt: now,
+            result: null,
+          },
+          {
             id: NodeId.make("sub-node-2"),
             childThreadId: ThreadId.make("child-done"),
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: ProviderInstanceId.make("codex"),
             title: "Subagent: Linter",
             prompt: "Run lint",
             progress: null,
@@ -806,8 +830,22 @@ describe("extractWorkingActivityDetail & extractActiveProjectionSubagents", () =
         key: `${ENV}:sub:sub-node-1`,
         id: null,
         environmentId: ENV,
+        providerEnvironmentId: ENV,
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
         title: "Codebase Researcher",
         detail: "Reading SidebarThreadRow.tsx",
+        tone: "working",
+      },
+      {
+        key: `${ENV}:sub:sub-node-remote`,
+        id: null,
+        environmentId: ENV,
+        providerEnvironmentId: remoteEnv,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        driver: null,
+        title: "VPS Deploy Worker",
+        detail: "Deploy branch",
         tone: "working",
       },
     ]);

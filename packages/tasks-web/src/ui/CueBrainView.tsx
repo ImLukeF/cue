@@ -1,6 +1,8 @@
 import {
   ProjectId,
   type EnvironmentId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -46,6 +48,7 @@ import {
   TooltipTrigger,
 } from "../../../../apps/web/src/components/ui/tooltip.tsx";
 import { cn } from "../../../../apps/web/src/lib/utils.ts";
+import { ProviderInstanceIcon } from "../../../../apps/web/src/components/chat/ProviderInstanceIcon.tsx";
 import {
   insertThreadContextInActiveComposer,
   startThreadContextPointerDrag,
@@ -60,7 +63,15 @@ import {
   type TrackedThreadDeployStatus,
   updateProjectDeployStatus,
 } from "../../../../apps/web/src/product/releaseActions.ts";
-import { usePrimaryEnvironmentId } from "../../../../apps/web/src/state/environments.ts";
+import {
+  deriveProviderEntriesByEnvironment,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../../../apps/web/src/providerInstances.ts";
+import {
+  useEnvironmentProviders,
+  usePrimaryEnvironmentId,
+} from "../../../../apps/web/src/state/environments.ts";
 import {
   useActiveSubagentParentProjections,
   useActiveWorkingThreadProjections,
@@ -139,6 +150,48 @@ function dotClassForTone(tone: ThreadPlainState["tone"]): string {
   }
 }
 
+function SubagentProviderIcon(props: {
+  readonly environmentId: EnvironmentId;
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly driver?: ProviderDriverKind | null;
+  readonly providerEntriesByEnvironment: ReadonlyMap<
+    string,
+    ReadonlyMap<string, ProviderInstanceEntry>
+  >;
+}) {
+  const envEntries = props.providerEntriesByEnvironment.get(props.environmentId);
+  const entry =
+    props.providerInstanceId !== null ? envEntries?.get(props.providerInstanceId) : undefined;
+  const driverKind = entry?.driverKind ?? props.driver ?? null;
+  if (driverKind === null) return null;
+  const displayName = entry?.displayName ?? props.providerInstanceId ?? driverKind;
+  const showBadge =
+    entry !== undefined &&
+    entry.accentColor !== undefined &&
+    envEntries !== undefined &&
+    shouldShowInstanceBadge(entry, envEntries.values());
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex shrink-0 items-center" />}>
+        <ProviderInstanceIcon
+          driverKind={driverKind}
+          displayName={displayName}
+          accentColor={entry?.accentColor}
+          acpRegistryAgentId={entry?.acpRegistryAgentId}
+          acpRegistryIconUrl={entry?.acpRegistryIconUrl}
+          showBadge={showBadge}
+          badgeContent="none"
+          badgeClassName="h-2 min-w-2 px-0"
+          size="compact"
+          className="z-auto"
+          indicatorBackground="var(--card)"
+        />
+      </TooltipTrigger>
+      <TooltipPopup side="top">{displayName}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 type ProactiveCard =
   | {
       readonly kind: "approval";
@@ -197,6 +250,19 @@ export function CueBrainView(props: CueBrainViewProps) {
   const activeParentProjections = useActiveSubagentParentProjections();
   const projects = useProjects();
   const serverConfigs = useServerConfigs();
+  const providersByEnvironment = useEnvironmentProviders();
+  const providerEntriesByEnvironment = useMemo(
+    () =>
+      deriveProviderEntriesByEnvironment(
+        Array.from(providersByEnvironment, ([environmentId, providers]) => {
+          const settings = serverConfigs.get(environmentId)?.settings;
+          return settings
+            ? ([environmentId, providers, settings] as const)
+            : ([environmentId, providers] as const);
+        }),
+      ),
+    [providersByEnvironment, serverConfigs],
+  );
   const widgets = useSyncExternalStore(
     subscribeSidebarWidgets,
     readSidebarWidgets,
@@ -497,12 +563,22 @@ export function CueBrainView(props: CueBrainViewProps) {
       if (!item.state.active || !item.shell.lineage.parentThreadId) continue;
       const parentKey = `${item.shell.environmentId}:${item.shell.lineage.parentThreadId}`;
       const childKey = `${item.shell.environmentId}:${item.shell.id}`;
+      const hint = subagentHints.get(childKey);
+      const providerInstanceId =
+        item.shell.runtime?.providerInstanceId ??
+        item.shell.modelSelection.instanceId ??
+        item.shell.providerInstanceId ??
+        hint?.providerInstanceId ??
+        null;
       seenKeys.add(childKey);
       const list = map.get(parentKey) ?? [];
       list.push({
         key: childKey,
         id: item.shell.id,
         environmentId: item.shell.environmentId,
+        providerEnvironmentId: item.shell.environmentId,
+        providerInstanceId,
+        driver: hint?.driver ?? null,
         title: formatSubagentDisplayTitle(item.shell.title),
         detail: item.state.activityDetail ?? null,
         tone: item.state.tone,
@@ -519,7 +595,7 @@ export function CueBrainView(props: CueBrainViewProps) {
       }
     }
     return map;
-  }, [projectionByKey, subagentThreads]);
+  }, [projectionByKey, subagentHints, subagentThreads]);
 
   const workingThreadKeys = useMemo(
     () => new Set(groupedThreads.working.map(({ shell }) => `${shell.environmentId}:${shell.id}`)),
@@ -1645,6 +1721,12 @@ export function CueBrainView(props: CueBrainViewProps) {
                                     dotClassForTone(child.tone),
                                   )}
                                 />
+                                <SubagentProviderIcon
+                                  environmentId={child.providerEnvironmentId}
+                                  providerInstanceId={child.providerInstanceId}
+                                  driver={child.driver}
+                                  providerEntriesByEnvironment={providerEntriesByEnvironment}
+                                />
                                 <span
                                   className={cn(
                                     "truncate text-xs font-medium text-foreground",
@@ -1682,6 +1764,13 @@ export function CueBrainView(props: CueBrainViewProps) {
                   <div className="mt-0.5 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-card/60 p-1.5">
                     {orphanSubagentThreads.map(({ shell, state }) => {
                       const displayTitle = formatSubagentDisplayTitle(shell.title);
+                      const hint = subagentHints.get(`${shell.environmentId}:${shell.id}`);
+                      const providerInstanceId =
+                        shell.runtime?.providerInstanceId ??
+                        shell.modelSelection.instanceId ??
+                        shell.providerInstanceId ??
+                        hint?.providerInstanceId ??
+                        null;
                       return (
                         <div
                           key={`sub:${shell.environmentId}:${shell.id}`}
@@ -1704,13 +1793,19 @@ export function CueBrainView(props: CueBrainViewProps) {
                                 parentRef: scopeThreadRef(props.environmentId, props.threadId),
                               })
                             }
-                            className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left"
+                            className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left"
                           >
                             <span
                               className={cn(
                                 "size-1.5 shrink-0 rounded-full",
                                 dotClassForTone(state.tone),
                               )}
+                            />
+                            <SubagentProviderIcon
+                              environmentId={shell.environmentId}
+                              providerInstanceId={providerInstanceId}
+                              driver={hint?.driver ?? null}
+                              providerEntriesByEnvironment={providerEntriesByEnvironment}
                             />
                             <span className="truncate font-medium text-foreground">
                               {displayTitle}

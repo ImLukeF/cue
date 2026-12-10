@@ -7,7 +7,13 @@ import {
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
 import { deriveProviderSubagentStatus } from "@t3tools/client-runtime/state/thread-execution";
-import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
+  type EnvironmentId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
@@ -26,6 +32,8 @@ export interface SubagentStatusHint {
   readonly progress?: string | null;
   readonly prompt?: string | null;
   readonly result?: string | null;
+  readonly driver?: ProviderDriverKind | null;
+  readonly providerInstanceId?: ProviderInstanceId | null;
 }
 
 export interface ThreadPlainState {
@@ -394,6 +402,9 @@ export interface InlineSubagentEntry {
   readonly key: string;
   readonly id: EnvironmentThreadShell["id"] | null;
   readonly environmentId: EnvironmentThreadShell["environmentId"];
+  readonly providerEnvironmentId: EnvironmentId;
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly driver: ProviderDriverKind | null;
   readonly title: string;
   readonly detail: string | null;
   readonly tone: ThreadPlainState["tone"];
@@ -420,6 +431,10 @@ export function extractActiveProjectionSubagents(
         : `${projection.environmentId}:sub:${subagent.id}`,
       id: subagent.childThreadId,
       environmentId: projection.environmentId,
+      providerEnvironmentId: subagent.remoteChild?.environmentId ?? projection.environmentId,
+      providerInstanceId:
+        subagent.modelSelection?.instanceId ?? subagent.providerInstanceId ?? null,
+      driver: subagent.remoteChild === undefined ? (subagent.driver ?? null) : null,
       title,
       detail,
       tone: subagent.status === "waiting" ? "waiting" : "working",
@@ -510,6 +525,9 @@ export function buildSubagentStatusHints(
           progress: subagent.progress ?? null,
           prompt: subagent.prompt || null,
           result: subagent.result ?? null,
+          driver: subagent.driver ?? null,
+          providerInstanceId:
+            subagent.modelSelection?.instanceId ?? subagent.providerInstanceId ?? null,
         },
         DateTime.toEpochMillis(subagent.updatedAt),
       );

@@ -3,16 +3,23 @@ import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subage
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, PanelRightOpenIcon, XIcon } from "lucide-react";
-import { useMemo } from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useQuietThreadShell } from "../../state/entities";
+import {
+  brandProviderInstanceEntries,
+  deriveProviderInstanceEntries,
+  shouldShowInstanceBadge,
+} from "../../providerInstances";
+import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
+import { useEnvironmentProviders } from "../../state/environments";
 import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup } from "../ui/dialog";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { closeSubagentPeek, useSubagentPeekTarget } from "./subagentPeekStore";
 
 const noop = () => {};
@@ -26,24 +33,42 @@ export function SubagentPeekHost() {
   const gt = useGT();
   const navigate = useNavigate();
 
-  const threadRef = useMemo(
-    () => (target ? scopeThreadRef(target.environmentId, target.threadId) : null),
-    [target],
-  );
+  const threadRef = target ? scopeThreadRef(target.environmentId, target.threadId) : null;
   const shell = useQuietThreadShell(threadRef);
+  const providersByEnvironment = useEnvironmentProviders();
+  const serverConfigs = useServerConfigs();
 
-  const embeddedParent = useMemo<SideChatParentPanel | null>(() => {
-    if (!target || !threadRef) return null;
-    return {
-      hostRef: target.parentRef ?? threadRef,
-      openToolDiff: noop,
-      runShellCommand: noop,
-    };
-  }, [target, threadRef]);
+  const embeddedParent: SideChatParentPanel | null =
+    target && threadRef
+      ? {
+          hostRef: target.parentRef ?? threadRef,
+          openToolDiff: noop,
+          runShellCommand: noop,
+        }
+      : null;
 
   if (!target || !threadRef || !embeddedParent) return null;
 
   const displayTitle = formatSubagentDisplayTitle(shell?.title ?? target.title ?? gt`Subagent`);
+  const envProviders = providersByEnvironment.get(target.environmentId) ?? [];
+  const envSettings = serverConfigs.get(target.environmentId)?.settings;
+  const derivedEntries = deriveProviderInstanceEntries(envProviders);
+  const providerEntries = envSettings
+    ? brandProviderInstanceEntries(derivedEntries, envSettings)
+    : derivedEntries;
+  const providerInstanceId =
+    shell?.runtime?.providerInstanceId ??
+    shell?.modelSelection.instanceId ??
+    shell?.providerInstanceId ??
+    null;
+  const providerEntry =
+    providerInstanceId !== null
+      ? providerEntries.find((entry) => entry.instanceId === providerInstanceId)
+      : undefined;
+  const showProviderBadge =
+    providerEntry !== undefined &&
+    providerEntry.accentColor !== undefined &&
+    shouldShowInstanceBadge(providerEntry, providerEntries);
   const canPinToRightPanel =
     target.parentRef !== undefined &&
     target.parentRef.environmentId === target.environmentId &&
@@ -73,10 +98,30 @@ export function SubagentPeekHost() {
     >
       <DialogPopup
         showCloseButton={false}
-        className="flex h-[min(84vh,820px)] max-w-3xl flex-col overflow-hidden p-0"
+        className="flex h-[min(84vh,820px)] max-w-3xl flex-col overflow-hidden"
       >
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border bg-card/80 px-3">
           <span className="size-2 shrink-0 rounded-full bg-info" aria-hidden="true" />
+          {providerEntry ? (
+            <Tooltip>
+              <TooltipTrigger render={<span className="inline-flex shrink-0 items-center" />}>
+                <ProviderInstanceIcon
+                  driverKind={providerEntry.driverKind}
+                  displayName={providerEntry.displayName}
+                  accentColor={providerEntry.accentColor}
+                  acpRegistryAgentId={providerEntry.acpRegistryAgentId}
+                  acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
+                  showBadge={showProviderBadge}
+                  badgeContent="none"
+                  badgeClassName="h-2 min-w-2 px-0"
+                  size="compact"
+                  className="z-auto"
+                  indicatorBackground="var(--card)"
+                />
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">{providerEntry.displayName}</TooltipPopup>
+            </Tooltip>
+          ) : null}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-foreground">{displayTitle}</p>
           </div>
