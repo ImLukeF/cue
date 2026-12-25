@@ -42,7 +42,9 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   isProviderNativeSubagentThread,
+  isStudioProject,
   MessageId,
+  type ProjectId,
   type RunId,
   ThreadId,
   type ProjectScript,
@@ -123,10 +125,15 @@ import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/projec
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import {
   type EnvironmentProject,
+  type EnvironmentThreadShell,
   SYNCING_SHOW_DELAY_MS,
 } from "@t3tools/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
-import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
+import {
+  environmentThreadShells,
+  threadEnvironment,
+  unconfirmedEnvironmentAtom,
+} from "../../state/threads";
 import { threadErrorText, type ThreadSyncError } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useProjects, useSideChats } from "../../state/entities";
@@ -153,7 +160,13 @@ import {
   threadUnavailableReason,
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
-import { ThreadHeader } from "./ThreadHeader";
+import { ThreadHeader, type ThreadHeaderStudio } from "./ThreadHeader";
+import {
+  isStudioChildThread,
+  resolveStudioSummaryKinds,
+} from "@t3tools/client-runtime/studio-threads";
+import { StudioInspectorPane, StudioMainChatWelcome, StudioNeedsYouBar } from "../studios";
+import { threadLastVisitedAt } from "../studios/studioData";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -693,8 +706,56 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   );
 }
 
+interface StudioMainChat {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly mainThreadId: ThreadId;
+}
+
+type ThreadRouteStudio =
+  | ({ readonly kind: "main" } & StudioMainChat &
+      Pick<Extract<ThreadHeaderStudio, { readonly kind: "main" }>, "onOpenInspector">)
+  | Extract<ThreadHeaderStudio, { readonly kind: "child" }>;
+
+/** The most pressing status across a Studio's main chat and its threads, and how many share it. */
+function studioHeaderStatus(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  studio: ThreadRouteStudio | null,
+) {
+  if (studio?.kind !== "main") return { status: null, count: 0 };
+  const summary = resolveStudioSummaryKinds(
+    threads.filter(
+      (thread) =>
+        isStudioChildThread(thread, studio) ||
+        (thread.environmentId === studio.environmentId && thread.id === studio.mainThreadId),
+    ),
+    threadLastVisitedAt,
+  );
+  return {
+    status: summary.topKind,
+    count:
+      summary.needsYouCount || summary.activeCount || summary.failedCount || summary.completedCount,
+  };
+}
+
+function useThreadHeaderStudio(studio: ThreadRouteStudio | null): ThreadHeaderStudio | undefined {
+  // Selected one field at a time: a new object would re-render the header for every thread update.
+  const { visibleThreadShellsAtom } = environmentThreadShells;
+  const status = useAtomValue(
+    visibleThreadShellsAtom,
+    (threads) => studioHeaderStatus(threads, studio).status,
+  );
+  const count = useAtomValue(
+    visibleThreadShellsAtom,
+    (threads) => studioHeaderStatus(threads, studio).count,
+  );
+  if (studio?.kind !== "main") return studio ?? undefined;
+  return { kind: "main", status, count, onOpenInspector: studio.onOpenInspector };
+}
+
 function ThreadRouteHeader(
-  props: Omit<ComponentProps<typeof ThreadHeader>, "subtitle"> & {
+  props: Omit<ComponentProps<typeof ThreadHeader>, "subtitle" | "studio"> & {
+    readonly studio: ThreadRouteStudio | null;
     readonly project: EnvironmentProject | null;
     readonly statusLabel: string | null;
     readonly statusAccent: boolean;
@@ -705,8 +766,16 @@ function ThreadRouteHeader(
   const m = useMessages();
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    environmentLabel,
+    originLabel,
+    studio: routeStudio,
+    ...headerProps
+  } = props;
+  const studio = useThreadHeaderStudio(routeStudio);
   const projectTitle = project
     ? (scratchProjectDefaultLabel(project, m) ??
       resolveProjectDisplayTitle(project, projects, projectGroupingSettings))
@@ -718,6 +787,7 @@ function ThreadRouteHeader(
       {...headerProps}
       subtitle={subtitle}
       subtitleAccent={statusLabel !== null && statusAccent}
+      studio={studio}
     />
   );
 }
@@ -870,6 +940,7 @@ function ThreadRouteContent(
   })();
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
+  const goBack = useWorkspaceBackNavigation();
   const openPullRequest = useOpenPullRequest();
   const mergeBack = useAtomCommand(threadEnvironment.mergeBack, "merge thread back");
   const mergeBackTargetThreadId = resolveMergeBackTargetThreadId(selectedThreadDetail);
@@ -912,16 +983,50 @@ function ThreadRouteContent(
   // supplies an inspector, which is also the default whenever it does.
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
   const previewTarget = props.inspectorPresentation ? undefined : params.inspector;
+  const projects = useProjects();
+  // A chat shown inside another one's inspector has no Studio controls of its own.
+  const studioThread = props.inspectorPresentation ? null : selectedThread;
+  const studioMainChat: StudioMainChat | null =
+    studioThread !== null &&
+    selectedThreadProject !== null &&
+    selectedThreadProject.studioMainThreadId === studioThread.id
+      ? {
+          environmentId: studioThread.environmentId,
+          projectId: selectedThreadProject.id,
+          mainThreadId: studioThread.id,
+        }
+      : null;
+  const owningStudio =
+    studioThread === null || studioMainChat !== null
+      ? null
+      : isStudioProject(selectedThreadProject)
+        ? selectedThreadProject
+        : (projects.find(
+            (project) =>
+              project.studioMainThreadId != null &&
+              isStudioChildThread(studioThread, {
+                environmentId: project.environmentId,
+                projectId: project.id,
+                mainThreadId: project.studioMainThreadId,
+              }),
+          ) ?? null);
+  // The pane reads its first tab on mount, so every request to open one mounts a new pane.
+  const [studioInspector, setStudioInspector] = useState<{
+    readonly tab: "threads" | "context";
+    readonly session: number;
+  }>({ tab: "threads", session: 0 });
   const inspectorMode = (() => {
     if (previewTarget) return "preview";
+    const chosen =
+      chosenInspectorMode === "studio" && studioMainChat === null ? null : chosenInspectorMode;
     const mode =
       props.renderInspector === undefined
-        ? chosenInspectorMode === "route"
+        ? chosen === "route"
           ? null
-          : chosenInspectorMode
-        : chosenInspectorMode === null || chosenInspectorMode === "route"
+          : chosen
+        : chosen === null || chosen === "route"
           ? "route"
-          : chosenInspectorMode;
+          : chosen;
     return mode === "files" && selectedThreadCwd === null ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
@@ -1040,6 +1145,59 @@ function ThreadRouteContent(
     };
     navigation.navigate("ThreadFile", params);
   };
+  // Stable, so the Studio views below keep their identity and don't re-render the thread screen.
+  const handleOpenStudioInspector = useStableCallback((tab: "threads" | "context") => {
+    navigation.setParams({ inspector: undefined });
+    setStudioInspector((current) => ({ tab, session: current.session + 1 }));
+    setChosenInspectorMode("studio");
+    showInspector();
+  });
+  const handleOpenStudioThread = useStableCallback((studioThreadId: ThreadId) => {
+    if (selectedThread === null) return;
+    selectDetail({
+      name: "Thread",
+      params: { environmentId: selectedThread.environmentId, threadId: studioThreadId },
+    });
+  });
+  const handleViewStudioThreads = useStableCallback(() => handleOpenStudioInspector("threads"));
+  const handleNewStudioThread = () => {
+    if (selectedThreadProject === null) return;
+    selectDetail({
+      name: "Thread",
+      params: {
+        draft: {
+          requestId: uuidv4(),
+          environmentId: String(selectedThreadProject.environmentId),
+          projectId: String(selectedThreadProject.id),
+          title: selectedThreadProject.title,
+        },
+      },
+    });
+  };
+  // The pane closes its own sheet before it calls any of these.
+  const renderStudioInspector = () =>
+    studioMainChat !== null ? (
+      <StudioInspectorPane
+        key={`${studioMainChat.environmentId}:${studioMainChat.projectId}:${studioInspector.session}`}
+        {...studioMainChat}
+        initialTab={studioInspector.tab}
+        onOpenThread={handleOpenStudioThread}
+        onOpenFile={handleSelectInspectorFile}
+        onNewStudioThread={handleNewStudioThread}
+        onDeletedStudio={goBack}
+      />
+    ) : null;
+  const owningStudioMainThreadId = owningStudio?.studioMainThreadId ?? null;
+  const headerStudio: ThreadRouteStudio | null =
+    studioMainChat !== null
+      ? { kind: "main", ...studioMainChat, onOpenInspector: handleOpenStudioInspector }
+      : owningStudio !== null && owningStudioMainThreadId !== null
+        ? {
+            kind: "child",
+            title: owningStudio.title,
+            onOpenMainChat: () => handleOpenStudioThread(owningStudioMainThreadId),
+          }
+        : null;
   const renderGitInspector = () => (
     <GitOverviewSheet
       presentation="inspector"
@@ -1116,6 +1274,7 @@ function ThreadRouteContent(
             { key: "files", render: renderFilesInspector, prewarm: true },
             { key: "git", render: renderGitInspector, prewarm: true },
             { key: "agents", render: renderAgentsInspector },
+            ...(studioMainChat !== null ? [{ key: "studio", render: renderStudioInspector }] : []),
             ...(props.renderInspector ? [{ key: "route", render: props.renderInspector }] : []),
           ],
         };
@@ -1662,10 +1821,35 @@ function ThreadRouteContent(
               hasThreadCwd={selectedThreadCwd !== null}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
+              studio={headerStudio}
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
             />
           )
+        }
+        studioWelcome={
+          // A sent message leaves the queue before the server's copy arrives.
+          studioMainChat !== null &&
+          composer.selectedThreadPendingAcknowledgedMessages.length === 0 ? (
+            <StudioMainChatWelcome
+              environmentId={studioMainChat.environmentId}
+              projectId={studioMainChat.projectId}
+              mainThreadId={studioMainChat.mainThreadId}
+              onOpenStudioInspector={handleOpenStudioInspector}
+              onOpenChildThread={handleOpenStudioThread}
+            />
+          ) : undefined
+        }
+        studioNeedsYouBar={
+          studioMainChat !== null ? (
+            <StudioNeedsYouBar
+              threadRef={selectedThreadDetailRef}
+              environmentId={studioMainChat.environmentId}
+              projectId={studioMainChat.projectId}
+              onOpenThread={handleOpenStudioThread}
+              onViewAll={handleViewStudioThreads}
+            />
+          ) : undefined
         }
         canOperateThread={canOperateThread}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}

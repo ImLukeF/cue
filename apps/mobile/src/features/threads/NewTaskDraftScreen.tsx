@@ -20,6 +20,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   CommonActions,
@@ -184,7 +185,9 @@ export function NewTaskDraftScreen(props: {
   const hasExplicitProject =
     selectedProject !== null &&
     selectedProjectKey === scopedProjectKey(selectedProject.environmentId, selectedProject.id);
-  useRememberThreadProject(hasExplicitProject ? selectedProject : null);
+  useRememberThreadProject(
+    hasExplicitProject && isNonStudioProject(selectedProject) ? selectedProject : null,
+  );
   const selectedProjectLabel = (() => {
     if (!selectedProject) return null;
     const scope = projectScopes.find((candidate) =>
@@ -503,10 +506,14 @@ export function NewTaskDraftScreen(props: {
 
     const preferences = appAtomRegistry.get(mobilePreferencesAtom);
     const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+    const codingProjects = projects.filter(isNonStudioProject);
+    const codingProjectScopes = pickableProjectGroups(projectScopes).filter((scope) =>
+      scope.projects.every(isNonStudioProject),
+    );
     const selection = resolveDraftProjectSelection(
       selectedProjectKey,
-      projects,
-      pickableProjectGroups(projectScopes),
+      codingProjects,
+      codingProjectScopes,
       {
         incomingShareId: props.incomingShareId,
         pickerClosed: initialPickerRef.current === "open" && isFocused,

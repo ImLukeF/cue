@@ -16,7 +16,7 @@ import { useTheme } from "../ui/theme.ts";
 import { openNewChatWithDraft } from "./rootNavigation.ts";
 import { useOptionalSplitView } from "./splitView.ts";
 
-export type SplitEmptyDetailKind = "chats" | "forge" | "issues" | "settings";
+export type SplitEmptyDetailKind = "chats" | "studios" | "forge" | "issues" | "settings";
 
 /**
  * Empty detail column shown beside a split sidebar when no item is selected, matching
@@ -84,7 +84,7 @@ function ForgeEmptyDetail() {
   );
 }
 
-function SimpleEmptyDetail(props: { readonly kind: "issues" | "settings" }) {
+function SimpleEmptyDetail(props: { readonly kind: "studios" | "issues" | "settings" }) {
   const m = useMessages();
   if (props.kind === "settings") {
     return (
@@ -93,6 +93,18 @@ function SimpleEmptyDetail(props: { readonly kind: "issues" | "settings" }) {
         icon="sidebar.left"
         title={m(msg("Select a setting"))}
         detail={m(msg("Choose a page from the sidebar."))}
+      />
+    );
+  }
+  if (props.kind === "studios") {
+    return (
+      <EmptyDetailFrame
+        headerTitle={m(
+          msg({ context: "navigation tab, workspaces run by one main chat" })`Studios`,
+        )}
+        icon="sidebar.left"
+        title={m(msg("Select a Studio"))}
+        detail={m(msg("Choose a Studio from the sidebar to open its main chat."))}
       />
     );
   }

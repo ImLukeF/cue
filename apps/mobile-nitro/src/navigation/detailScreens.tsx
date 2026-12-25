@@ -44,6 +44,8 @@ import { GitOverviewScreen } from "../features/thread/git/GitOverviewScreen.tsx"
 import { HtmlRenderScreen } from "../features/thread/HtmlRender.tsx";
 import { LinkedThreadScreen } from "../features/thread/LinkedThreadScreen.tsx";
 import { McpAppScreen } from "../features/thread/McpApp.tsx";
+import { NewStudioScreen } from "../features/studios/NewStudioScreen.tsx";
+import { StudioInspectorScreen } from "../features/studios/StudioInspectorScreen.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
@@ -66,7 +68,7 @@ function StandaloneWorkflowsScreen() {
 }
 const DetailStack = createStackNavigator<DetailRoutes>();
 
-/** Shared detail screens pushed onto any tab stack (Chats, PRs, Issues, and Settings overflow). */
+/** Shared detail screens pushed onto any tab stack (Chats, Studios, PRs, Issues, and Settings overflow). */
 export function detailScreens(m: MessageResolver) {
   return (
     <>
@@ -75,6 +77,16 @@ export function detailScreens(m: MessageResolver) {
         component={NewChatScreen}
         getId={() => "new-chat"}
         options={{ title: m(msg("New thread")) }}
+      />
+      <DetailStack.Screen
+        name="NewStudio"
+        component={NewStudioScreen}
+        options={{ title: m(msg("New Studio")) }}
+      />
+      <DetailStack.Screen
+        name="StudioInspector"
+        component={StudioInspectorScreen}
+        options={{ title: m(msg({ context: "noun, a workspace run by one main chat" })`Studio`) }}
       />
       <DetailStack.Screen
         name="NewChatBranch"

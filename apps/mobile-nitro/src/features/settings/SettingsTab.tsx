@@ -40,6 +40,7 @@ import { ProvidersScreen } from "./ProvidersScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
 import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
+import { StudiosScreen } from "../studios/StudiosScreen.tsx";
 import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsScreen.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 import { IssueTrackerScreen, SourceControlProviderScreen } from "./SourceControlScreens.tsx";
@@ -335,6 +336,14 @@ export function SettingsTab() {
         component={HomeScreen}
         getId={() => "OverflowChats"}
         options={{ title: m(msg({ context: "navigation tab, list of chat threads" })`Chats`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowStudios"
+        component={StudiosScreen}
+        getId={() => "OverflowStudios"}
+        options={{
+          title: m(msg({ context: "navigation tab, workspaces run by one main chat" })`Studios`),
+        }}
       />
       <SettingsStack.Screen
         name="OverflowPullRequests"

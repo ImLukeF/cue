@@ -18,6 +18,7 @@ import {
   pickableProjectGroups,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -214,6 +215,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const serverConfigs = useServerConfigs();
   const listScopes = pickableProjectGroups(projectScopes).filter(
     (scope) =>
+      scope.projects.every(isNonStudioProject) &&
       !scope.projects.every((project) =>
         isScratchProject(project, serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot),
       ),

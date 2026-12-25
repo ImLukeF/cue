@@ -4,7 +4,11 @@ import {
   type MobileFontId,
   type MobileMonoFontId,
 } from "./fontFamilies";
-import { BUILT_IN_THEME_IDS, type BuiltInThemeId } from "@t3tools/shared/themePalettes";
+import {
+  MOBILE_DEFAULT_THEME_ID,
+  MOBILE_THEME_IDS,
+  type MobileThemeId as SharedMobileThemeId,
+} from "@t3tools/shared/themePalettes";
 import {
   DEFAULT_MOBILE_THEME_ID,
   type MobileThemeAppearance,
@@ -12,9 +16,15 @@ import {
   type MobileThemeMode,
 } from "./mobileTheme";
 
+type NamedMobileThemeId = Exclude<SharedMobileThemeId, typeof MOBILE_DEFAULT_THEME_ID>;
+
+const NAMED_MOBILE_THEME_IDS: ReadonlyArray<NamedMobileThemeId> = MOBILE_THEME_IDS.filter(
+  (themeId): themeId is NamedMobileThemeId => themeId !== MOBILE_DEFAULT_THEME_ID,
+);
+
 export type MobileUniwindThemeName =
   | MobileThemeAppearance
-  | `${BuiltInThemeId}-${MobileThemeAppearance}`;
+  | `${NamedMobileThemeId}-${MobileThemeAppearance}`;
 
 export interface MobileThemeRuntimeState {
   readonly baseFontSize: number;
@@ -39,7 +49,7 @@ export type MobileThemeRuntimeOperation =
 const UNIWIND_THEME_NAMES: ReadonlyArray<"light" | "dark" | MobileUniwindThemeName> = [
   "light",
   "dark",
-  ...BUILT_IN_THEME_IDS.flatMap((themeId) => [
+  ...NAMED_MOBILE_THEME_IDS.flatMap((themeId) => [
     `${themeId}-light` as const,
     `${themeId}-dark` as const,
   ]),

@@ -32,6 +32,11 @@ describe("workspace root navigation", () => {
     state = workspaceTabsReducer(state, { type: "scroll", tab: "pullRequests", offset: 240 });
     state = workspaceTabsReducer(state, { type: "search" });
     state = workspaceTabsReducer(state, { type: "query", query: "navigation" });
+    state = workspaceTabsReducer(state, { type: "select", tab: "studios" });
+    expect(state.tabs.studios.query).toBe("");
+    state = workspaceTabsReducer(state, { type: "scroll", tab: "studios", offset: 120 });
+    state = workspaceTabsReducer(state, { type: "search" });
+    state = workspaceTabsReducer(state, { type: "query", query: "launch" });
     state = workspaceTabsReducer(state, { type: "select", tab: "threads" });
     expect(state.tabs.threads).toMatchObject({
       query: "keyboard",
@@ -47,6 +52,11 @@ describe("workspace root navigation", () => {
     expect(state.tabs.pullRequests).toMatchObject({
       query: "navigation",
       scrollOffset: 240,
+      searchMode: "active",
+    });
+    expect(state.tabs.studios).toMatchObject({
+      query: "launch",
+      scrollOffset: 120,
       searchMode: "active",
     });
   });
@@ -206,6 +216,7 @@ vi.mock("../../pull-requests/PullRequestFilterMenuContext", () => ({
 }));
 vi.mock("../../pull-requests/PullRequestsScreen", () => ({ PullRequestsScreen: () => null }));
 vi.mock("../../issues/IssuesScreen", () => ({ IssuesScreen: () => null }));
+vi.mock("../../studios/StudiosScreen", () => ({ StudiosScreen: () => null }));
 vi.mock("./ListSearchToolbar.android", () => ({ ListSearchToolbar: () => null }));
 vi.mock("./AndroidWorkspaceNavigation", () => ({
   AndroidWorkspaceNavigation: () => null,

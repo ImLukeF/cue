@@ -8,6 +8,10 @@ import {
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
+import {
+  isStudioNeedsYouKind,
+  type StudioThreadStatusKind,
+} from "@t3tools/client-runtime/studio-threads";
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -27,6 +31,7 @@ import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import {
   useAdaptiveWorkspaceLayout,
@@ -39,6 +44,73 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+
+/** What the header offers on a thread that belongs to a Studio. */
+export type ThreadHeaderStudio =
+  | {
+      readonly kind: "main";
+      readonly status: StudioThreadStatusKind | null;
+      /** How many of the Studio's threads share the status. */
+      readonly count: number;
+      readonly onOpenInspector: (tab: "threads" | "context") => void;
+    }
+  | {
+      readonly kind: "child";
+      readonly title: string;
+      readonly onOpenMainChat: () => void;
+    };
+
+const STUDIO_ICON = "square.stack.3d.up";
+
+function useStudioHeaderAction(
+  studio: ThreadHeaderStudio | undefined,
+  inspectorVisible: boolean,
+  closeInspector: () => void,
+): AppBarAction | null {
+  const gt = useGT();
+  const { colors } = useControlTheme();
+  if (studio === undefined) return null;
+  if (studio.kind === "child") {
+    return {
+      accessibilityLabel: gt`Studio main chat`,
+      icon: STUDIO_ICON,
+      subtitle: studio.title,
+      separateBackground: false,
+      onPress: studio.onOpenMainChat,
+    };
+  }
+  const { status: kind, count } = studio;
+  const { label, tintColor } = (() => {
+    if (kind === null) return { label: null };
+    if (isStudioNeedsYouKind(kind)) {
+      return { label: gt`${{ count }} needs you`, tintColor: colors["--color-warning-foreground"] };
+    }
+    switch (kind) {
+      case "waiting":
+        return { label: gt`${{ count }} waiting` };
+      case "limited":
+        return { label: gt`${{ count }} limited`, tintColor: colors["--color-warning-foreground"] };
+      case "failed":
+        return { label: gt`${{ count }} failed`, tintColor: colors["--color-danger-foreground"] };
+      case "done":
+        return { label: gt`${{ count }} ready` };
+      default:
+        return { label: gt`${{ count }} live`, tintColor: colors["--color-primary-text"] };
+    }
+  })();
+  return {
+    accessibilityLabel: inspectorVisible
+      ? gt`Close Studio threads`
+      : label === null
+        ? gt`Studio threads`
+        : gt`Studio threads, ${{ status: label }}`,
+    icon: STUDIO_ICON,
+    selected: inspectorVisible,
+    ...(tintColor === undefined ? {} : { tintColor }),
+    separateBackground: false,
+    onPress: inspectorVisible ? closeInspector : () => studio.onOpenInspector("threads"),
+  };
+}
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -53,6 +125,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly studio?: ThreadHeaderStudio | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -126,16 +199,33 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = [];
+  const studio = props.studio;
+  const studioAction = useStudioHeaderAction(
+    studio,
+    props.inspectorMode === "studio" && panes.auxiliaryPaneVisible,
+    toggleAuxiliaryPane,
+  );
+  const actions: AppBarAction[] = studioAction ? [studioAction] : [];
+  const menuItems: AppBarMenuItem[] = [];
+  if (studio?.kind === "main") {
+    menuItems.push({
+      id: "studio-context",
+      title: gt`Studio context & instructions`,
+      icon: "text.alignleft",
+      onPress: () => studio.onOpenInspector("context"),
+    });
+  }
   if (props.hasThreadCwd) {
-    actions.push({
-      accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
+    const title = filesVisible ? gt`Close files` : gt`Open files`;
+    const files = {
       icon: "folder",
       selected: filesVisible,
       disabled: !props.gitControls.canOpenFiles,
-      separateBackground: false,
       onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
-    });
+    } as const;
+    // The Studio button takes this one's place in the bar, so the title keeps its width.
+    if (studioAction) menuItems.push({ ...files, id: "thread-files", title });
+    else actions.push({ ...files, accessibilityLabel: title, separateBackground: false });
   }
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
@@ -157,10 +247,12 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const threadMenu =
-    gitMenu && props.activityMenu
-      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
-      : (gitMenu ?? props.activityMenu);
+  menuItems.push(...(props.activityMenu?.items ?? []));
+  const threadMenu: AppBarMenu | null = gitMenu
+    ? { ...gitMenu, items: [...menuItems, ...gitMenu.items] }
+    : menuItems.length > 0
+      ? { title: gt`More actions`, icon: "ellipsis", items: menuItems }
+      : null;
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
 
   const bar = (

@@ -12,6 +12,7 @@ import {
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { filterNonStudioThreads } from "@t3tools/client-runtime/studio-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -32,6 +33,7 @@ import {
   threadDropBusyAtom,
 } from "../../state/threadOrder.ts";
 import {
+  environmentProjects,
   environmentThreadShells,
   showLatestThreadRows,
   steadyNavigationThreadShellsAtom,
@@ -805,8 +807,16 @@ export async function moveThread(input: Thread, direction: ThreadMoveDestination
   const shells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
   const loaded = new Set(configs.keys());
   const nowIso = new Date().toISOString();
+  const steadyThreads = appAtomRegistry.get(steadyNavigationThreadShellsAtom);
+  // The list hides Studio threads, so a step past one of them would not show.
+  const listed = filterNonStudioThreads(
+    appAtomRegistry.get(environmentProjects.projectsAtom),
+    steadyThreads,
+  );
   const ordered = getThreadListOrderedSection({
-    threads: appAtomRegistry.get(steadyNavigationThreadShellsAtom),
+    threads: listed.some((entry) => threadKey(entry) === threadKey(thread))
+      ? listed
+      : steadyThreads,
     section,
     now: nowIso,
   });

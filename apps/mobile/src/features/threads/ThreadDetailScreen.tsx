@@ -266,6 +266,7 @@ import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
 import { threadOpens } from "../../state/threadOpens";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 
 export interface ThreadDetailScreenProps {
   readonly draftMode?: {
@@ -385,6 +386,10 @@ export interface ThreadDetailScreenProps {
   readonly onSubmitUserInput: () => Promise<unknown>;
   readonly onDismissUserInput: () => Promise<unknown>;
   readonly showContent?: boolean;
+  /** Stands in for the feed until the thread has its first message. */
+  readonly studioWelcome?: React.ReactNode;
+  /** Studio threads waiting on the user, above the composer. */
+  readonly studioNeedsYouBar?: React.ReactNode;
 }
 
 // iOS questions overlay the controls; Android questions stack with child approvals.
@@ -1484,6 +1489,19 @@ function ThreadDetailBody(
         : null,
     ),
   );
+  const showStudioWelcome =
+    props.studioWelcome != null &&
+    contentPresentationKind === "ready" &&
+    props.creationState === null &&
+    !props.worktreeSetup &&
+    !props.missingWorkspace &&
+    !props.pendingCreationMessage &&
+    quietVisibleTurnItems.length === 0 &&
+    props.queuedMessages.length === 0 &&
+    props.activityRun === null &&
+    props.activeWorkStartedAt === null &&
+    props.selectedThread.latestUserMessageAt === null &&
+    props.historyControls?.hasMoreHistory !== true;
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
   const contentMaxWidth =
@@ -1788,6 +1806,7 @@ function ThreadDetailBody(
     feedTouchStartRef.current = null;
   };
 
+  const contentSideInsets = deriveContentSideInsets(nativeMetrics);
   const feedProps = {
     toolCallVisibility,
     windowsHost: props.serverConfig?.environment.platform.os === "windows",
@@ -1847,7 +1866,7 @@ function ThreadDetailBody(
         (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP),
     contentMaxWidth,
     historyControls: props.historyControls,
-    contentSideInsets: deriveContentSideInsets(nativeMetrics),
+    contentSideInsets,
     layoutVariant,
     usesAutomaticContentInsets: props.usesAutomaticContentInsets,
     onHeaderMaterialVisibilityChange: props.onHeaderMaterialVisibilityChange,
@@ -1905,7 +1924,23 @@ function ThreadDetailBody(
             <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
               <ColumnWidth width={columnWidth}>
                 <McpServerIconsProvider environmentId={props.environmentId}>
-                  {props.selectedThreadFeed !== undefined ? (
+                  {showStudioWelcome ? (
+                    <ScreenScrollView
+                      className="flex-1"
+                      contentInsetAdjustmentBehavior="never"
+                      scrollIndicatorInsets={{ top: navigationHeaderHeight }}
+                      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={{
+                        paddingTop: navigationHeaderHeight,
+                        paddingBottom: liveKeyboardHeight + estimatedOverlayHeight + 24,
+                        paddingLeft: contentSideInsets.left,
+                        paddingRight: contentSideInsets.right,
+                      }}
+                    >
+                      {props.studioWelcome}
+                    </ScreenScrollView>
+                  ) : props.selectedThreadFeed !== undefined ? (
                     <ThreadFeed {...feedProps} feed={props.selectedThreadFeed} />
                   ) : (
                     <ThreadTimelineFeed
@@ -2075,6 +2110,7 @@ function ThreadDetailBody(
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
                     />
+                    {props.studioNeedsYouBar}
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}

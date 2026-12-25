@@ -31,8 +31,13 @@
   "73c0b71886204b98": "Elige una pull request de la barra lateral para revisarla.",
   "8ec215d16420c7ad": "Selecciona un ajuste",
   "8ab0b82371b72126": "Elige una página de la barra lateral.",
+  "e618a0c4e2ab0533": "Studios",
+  "bf3e8054d5467c59": "Select a Studio",
+  "a61b8bedf0435536": "Choose a Studio from the sidebar to open its main chat.",
   "cb0dfc74bf4b1a47": "Selecciona una issue",
   "df7afcdf1b878813": "Elige una issue en la barra lateral para leerla.",
+  "f047a70ab0d27077": "New Studio",
+  "4538b4e7e41ecc58": "Studio",
   "419f0d628cf40808": "Rama",
   "0311ad49db915a1c": "Repositorios",
   "727ca118d2b4c130": "Elegir proyecto",
@@ -3476,6 +3481,147 @@
   "85d5e261e96d9d94": "Hilo actual",
   "fb9cfa823dc71795": "Hilo",
   "0bb229440fb631b5": "Nueva tarea",
+  "f1eaf6e22c3201c7": "Could not create Studio",
+  "e8d7e12d5d1bf572": "Could not move project to a Studio",
+  "35421baf901a44b7": "Connect an environment to create a Studio.",
+  "f4d2bf6e1883cb41": "Enable a provider in Settings before creating a Studio.",
+  "42fdc5a2372f9daf": "New",
+  "eed44c45de3877a1": "Move project",
+  "d96153b0ff6dacc4": "Studio name",
+  "8060cb34ad7a502b": "Instructions (optional)",
+  "b7b5f8d42584a312": "Link projects",
+  "37234c2ea44958d1": "Create Studio",
+  "fbf0d143f0e57470": "Its chats, files, and settings come with it, plus a main chat to run parallel work.",
+  "ca4851e7d4ffbf9e": "No projects to move.",
+  "0276a3367cc7b6bf": "Moving…",
+  "94a53420a7964ed7": "This Studio is no longer available.",
+  "12c98a3ee9182f97": "Context",
+  "4b4347a583a51a97": "Needs you",
+  "13c92f17d836e66f": "Active",
+  "498c77d5efe49f9b": "Idle",
+  "11d52d4078651ba0": "Resolved",
+  "691a278a0cc18962": "All",
+  "d35dab2fc09121a6": "Reopen thread",
+  "6fbf36ce465eaa75": "Mark resolved",
+  "875235e18aff9e7e": "Archive thread",
+  "2b81b746b5fc7a6b": "Could not save instructions",
+  "7f6998e1cae80149": "Rename Studio",
+  "b7c8e3cef59ad0ba": "Converted back to a regular project",
+  "7e44e36c318c6f70": "All threads and files were kept.",
+  "c1af4dd9b9d8218d": ["Delete Studio \"", ["title"], "\"?"],
+  "2aa2e8ea2cf878dd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This removes the Studio and its ", ["count"], " thread. Files on disk are kept."],
+        "other": [
+          "This removes the Studio and its ",
+          ["count"],
+          " threads. Files on disk are kept."
+        ]
+      }
+    ]
+  ],
+  "0b4c9899dd002c04": "Delete",
+  "ecb350d90740c8e6": "Could not delete Studio",
+  "00774171552a4626": "Instructions",
+  "4b5b0a0c96d78c3d": "Could not load instructions.",
+  "04bd768e2dea4c16": "What should every thread in this Studio know?",
+  "e7387aa504b8b9bb": "No instructions yet",
+  "47ecba5a55787320": "Linked projects",
+  "9499dfe0b34bafc6": "Files & notes",
+  "8aee23987f89a680": "New note",
+  "d3b02f82498dcb0d": "Memory",
+  "4540c63a7f0f714f": "New memory",
+  "7c850a27259628a1": "Rename",
+  "a650a4e8defea638": "Convert to project",
+  "f9f090d0440f46f9": "Archive Studio",
+  "8b893985764051fa": "Restore Studio",
+  "8a288a17cd995e15": "Delete Studio",
+  "1930ae5eeeabf240": "Name",
+  "d98ae4cc47cf02cd": "Create",
+  "014a8ff871c29dba": "Could not create file",
+  "f7626393e141f11c": "Here's where everything in this Studio lives.",
+  "d6878cb5932a275e": "Your context",
+  "1c4b7a4649d76d32": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked project or folder"],
+        "other": [["count"], " linked projects & folders"]
+      }
+    ]
+  ],
+  "fb575a08d5de73ce": "Linked projects & folders",
+  "024cc416044eaa70": "Add instructions",
+  "dc86964a3f3de61e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " memory file"],
+        "other": [["count"], " memory files"]
+      }
+    ]
+  ],
+  "73fa57f8124425cb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file or note"],
+        "other": [["count"], " files & notes"]
+      }
+    ]
+  ],
+  "e4c87f3b97a25b1d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Studio thread"],
+        "other": [["count"], " Studio threads"]
+      }
+    ]
+  ],
+  "1e6d37531634c9b7": "I'll keep track of the work here, split bigger tasks into parallel threads, and flag anything that needs you. Just ask below to get started.",
+  "9a8ea38224b8b82f": "Pick up where you left off",
+  "1889b615ebcd88c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Studio thread needs you"],
+        "other": [["count"], " Studio threads need you"]
+      }
+    ]
+  ],
+  "9e1510fcbfdbfdc9": "View all",
+  "53a586d672abf484": "Approval",
+  "04ee4be5290f219c": "Question",
+  "5f41bca0b0150bf0": "Live",
+  "ecac8f4fd9cf70f0": "Waiting",
+  "f0cdfb287446f53a": "Limited",
+  "15495d08c93f074a": "Failed",
+  "624bbdb2432fabcf": "Ready",
+  "396ed6cdfb50470f": "No Studios yet",
+  "943619ba71d13156": "One main chat runs each Studio, splits bigger work into parallel threads, and keeps context in one place.",
+  "b4222e7ca0c5b70b": ["Archived (", ["count"], ")"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "d4dc69994a9f7007": ["View all ", ["count"], " threads"],
+  "5cff32e0484d73ec": "Restore",
+  "9a7c6560c886c652": "Could not update Studio",
   "a9cfb9dc887fe72e": "Toca la primera y la última línea para seleccionar un rango.",
   "386f23619f62ca3a": "Selecciona menos líneas para no superar el límite de contexto.",
   "36171024ad9cc7f2": "Adjuntar la salida seleccionada",
@@ -3927,6 +4073,7 @@
       }
     ]
   ],
+  "3c28484e0d57e901": "Studio main chat",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -11317,6 +11464,7 @@
   "7b073faf6d51f8a6": "En los mensajes",
   "cf0225a9a4404255": "No se pudo mostrar la barra lateral",
   "861840a810a02123": "Ocultar barra lateral",
+  "8ed8faa5e6cd5e33": "Choose a Studio or thread from the sidebar.",
   "53c4c5ac161a2ca9": "Elige un hilo de la barra lateral o inicia una tarea nueva.",
   "276b8f37e4b18bd0": "Cambiar el tamaño del inspector",
   "94aec532dda0da44": "No se pudo mostrar el inspector",
@@ -11929,7 +12077,7 @@
     " al enviar."
   ],
   "06cd6b2977eca575": "Se aplica al cuadro de mensaje cuando hay un teclado físico conectado.",
-  "594e7e2af13a8e52": "Los teléfonos muestran las cuatro primeras secciones activadas; las barras de las tabletas Android muestran todas las activadas. Las secciones restantes aparecen arriba en Ajustes. Las secciones ocultas solo aparecen aquí. Ajustes siempre queda al final. Se guarda en este dispositivo.",
+  "67ac67a8de147c7a": "Phones show the first three enabled sections; Android tablet rails show all enabled sections. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.",
   "e4ae57e5f7524e2b": "Elige qué enlaces aparecen en la navegación. Ajustes siempre permanece visible. Se guarda en este dispositivo.",
   "36c7621ada1896ee": "Elementos de navegación",
   "d5042c871aa6729a": "Activada",
@@ -12238,6 +12386,112 @@
   "349238065faa8a28": ["No se pudo determinar el tamaño de «", ["name"], "»."],
   "bcf3678c7b69f65d": "Un elemento compartido no era una imagen compatible.",
   "605b0c558dad1c54": ["«", ["name"], "» no es un tipo de imagen compatible."],
+  "b3bfcd5674093fe2": "Connect an environment before creating a Studio.",
+  "eb229dc991044ca7": "This connection cannot create Studios.",
+  "1e2ba63acf0e810d": "Create",
+  "2760c74bd50eea34": "Name",
+  "523a09b02c2e4b61": "Product launch",
+  "e6bd6e5146410056": "Studio instructions",
+  "a9f32b54fee88235": "Goals and rules every thread should follow",
+  "53f34eb3c4d0d32b": "Threads and files stay with the project.",
+  "65e568c7617ad4b5": "No projects found",
+  "7502644ffc09d008": "No projects to move",
+  "71d971241a7ff0eb": "This Studio is archived.",
+  "e6cbfd05b32331a7": "Studio options",
+  "220b69e80cdcb229": "Rename",
+  "f1dd7c522cb72fc7": "Link a project so Studio threads can work in it.",
+  "ddd8ef9bd5e7e862": "No files yet",
+  "88c88eb3c3a5125e": "Create",
+  "9a7160012020a576": "Memory",
+  "090eb48bc9b62b51": "No memory files yet",
+  "d4b3fe97dd0501a8": "Instructions",
+  "97585565390197f6": "Discard",
+  "6423cdc31bbf0455": "Linked projects",
+  "fb4516dffeebe159": "Done",
+  "f5b66c481aa3e4df": "Edit",
+  "ebcb695e94a39fe5": "Threads",
+  "0df9cdc3a54e743e": "Context",
+  "5a4173901f0395c1": "Studio",
+  "7408639971b36098": "Studio unavailable",
+  "8247e4aacda4ad7c": "It was deleted or converted to a project.",
+  "35f04f7860b8a8b4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked project"],
+        "other": [["count"], " linked projects"]
+      }
+    ]
+  ],
+  "0e41d5b23fff4d46": "Instructions",
+  "b452e071e242155c": "Studio threads",
+  "7eb216268245b2ae": "Everything in this Studio lives here.",
+  "4f1a25ca9cd9eef7": "Pick up where you left off",
+  "178e0f62e7514791": "View all",
+  "958c2d144c2d924b": "Question",
+  "8ccc555362fac744": "Approval",
+  "3f5e7b0e3d723994": "Live",
+  "847e63f4c6be5f50": [["count"], " live"],
+  "eea200a1bede92b3": [["count"], " waiting"],
+  "7511608cb0f8560e": "Ready",
+  "e697bbad1db9f49c": [["count"], " ready"],
+  "54c1671f47707f3c": "Needs you",
+  "96a66399cf83ca22": [["count"], " needs you"],
+  "0f2b6eaef80ed06f": [["count"], " limited"],
+  "724a890cb417b40c": "All",
+  "da2e74ef7c22935e": "Needs you",
+  "dd06e7151a03a303": "Active",
+  "447cf13bfefed89e": "Idle",
+  "238960cbd31d120e": "Resolved",
+  "2218413ca73a61fd": ["Options for ", ["title"]],
+  "9f25feb90583ab95": "Reopen",
+  "a659527bc0ecb330": "Archive",
+  "ff378af9ea01911a": "Search Studio threads",
+  "f2100a95c066f921": "New thread in Studio",
+  "2f8707256c390d02": "Threads started in this Studio appear here.",
+  "2d35706e6e933e8b": "Try another filter or search.",
+  "07c0228ccabbb5af": "Open Studio",
+  "38cff4f1fa314e4a": "Restore",
+  "fb451f7b6ea0f82a": ["Restore ", ["title"]],
+  "e3bf880cb9c8c550": "No Studio or thread matches your search.",
+  "bfadc34bcaabf034": "Studios live on your connected machines.",
+  "1aad07e0c5a088e8": "A Studio keeps related threads, files and instructions together.",
+  "186e0f3b24022dfc": "Studios",
+  "b55d5b2906e6dd6d": [
+    "Archived (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "970826205297aaeb": "Could not rename Studio",
+  "19538d52d974201b": "Could not archive Studio",
+  "a303071182c49a71": "Could not restore Studio",
+  "31f004d395af673e": "Could not update linked projects",
+  "0bdc58d22b31fad5": ["Convert \"", ["title"], "\" to a project?"],
+  "b5e66e6d4acc5d76": "It moves out of Studios. All threads and files are kept.",
+  "1a5348c34ec4ab54": "Convert",
+  "302aa95ad5f25fe3": "Could not convert Studio to a project",
+  "21a495a13d532846": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "This removes the Studio and its ",
+          ["count"],
+          " thread from Cue. Files on disk are kept."
+        ],
+        "other": [
+          "This removes the Studio and its ",
+          ["count"],
+          " threads from Cue. Files on disk are kept."
+        ]
+      }
+    ]
+  ],
   "06714781700eb884": "Viendo la salida de la terminal.",
   "a2921f05005996dc": "La terminal nativa no está disponible. Se usa texto como alternativa.",
   "44cf6b259a833938": "Abre la terminal para iniciar un shell.",
@@ -12676,6 +12930,9 @@
   "f174b5d3c91658f9": "El hilo se mueve con su conversación y su código, incluidos los commits que no has enviado y los cambios sin confirmar. Esta copia pasa a ser de solo lectura.",
   "a87c05459518cd4a": "Aún hay un mensaje pendiente de envío en este dispositivo. Envíalo o descártalo primero.",
   "7fa8a4d836b4d075": "Esta máquina no tiene máquinas vinculadas. Vincula una en Ajustes desde la app de escritorio o la web.",
+  "0bbedb7fa09b364b": "Close Studio threads",
+  "96f47f9dce41a8f3": ["Studio threads, ", ["status"]],
+  "d34e3e76652ee294": "Studio context & instructions",
   "195408eb265c7db4": "Cerrar archivos",
   "895fa5806e9d7771": ["Audio · ", ["size"]],
   "b25c8e5689b78802": "Audio",
@@ -13102,6 +13359,8 @@
     " necesita un motivo."
   ],
   "9de4e24c9273b496": "Esta conexión puede leer ejecuciones, pero no responderlas.",
+  "98e631a5a2afac60": "Studios",
+  "871217373afa98b4": "Search studios",
   "f86e230035fbc5eb": "Filtrar issues",
   "34bb3200495d37ad": "Filtrar pull requests",
   "51e4c77f8ed218f0": [
@@ -13133,9 +13392,11 @@
   "ae2a38475f21d31b": "Todas las secciones están ocultas",
   "2bd5ef6aa4afc5f4": "Muestra una sección para volver a añadirla a la navegación.",
   "32dfb3ede9a2a65f": "Editar pestañas de navegación",
+  "7cb714ddbcb245c5": "Studios",
   "abea4309fea8f0d0": "Navegación",
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Hilos",
+  "2e266aeee40c6c61": "Studios",
   "266afba0a5935799": "PR",
   "d25bb6870d32fe56": [
     "Iniciada",
@@ -14825,7 +15086,6 @@
   ],
   "064fb0880732a147": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Cue team. Each launch also sends startup timings. Reports carry a random ID for this install.",
   "f4d6d5ea6126b307": "Turning this off also stops the connection traces the app sends to diagnose Cue Connect.",
-  "e4f7d891e17d163b": "Studios",
   "340f97b2283c3fbf": "Update the environment's Cue server to browse issues.",
   "93669c27085bcbad": "Usa Configurar de otra forma.",
   "98d972592024c01a": "No se pudo abrir el enlace",

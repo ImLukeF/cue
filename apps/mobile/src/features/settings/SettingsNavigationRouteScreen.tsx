@@ -6,6 +6,7 @@ import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  DEFAULT_NAVIGATION_TAB_CAPACITY,
   moveNavigationTab,
   navigationCustomizationAvailable,
   toggleNavigationTabVisibility,
@@ -34,7 +35,8 @@ export function SettingsNavigationRouteScreen() {
   const insets = useSafeAreaInsets();
   const order = useNavigationTabOrder();
   const { layout } = useAdaptiveWorkspaceLayout();
-  const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
+  const capacity =
+    Platform.OS === "android" && layout.usesSplitView ? 5 : DEFAULT_NAVIGATION_TAB_CAPACITY;
   const enabled = useEnabledNavigationTabs();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const hidden = resolveHiddenNavigationTabs(
@@ -52,7 +54,7 @@ export function SettingsNavigationRouteScreen() {
       >
         <Text className="px-2 text-sm text-foreground-muted">
           {customizable
-            ? gt`Phones show the first four enabled sections; Android tablet rails show all enabled sections. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.`
+            ? gt`Phones show the first three enabled sections; Android tablet rails show all enabled sections. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.`
             : gt`Choose which links appear in navigation. Settings always stays visible. Saved on this device.`}
         </Text>
         <SettingsSection title={customizable ? gt`Tab order` : gt`Navigation entries`}>

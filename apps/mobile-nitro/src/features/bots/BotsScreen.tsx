@@ -1,3 +1,4 @@
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
   botRecentlyActive,
   type ConnectedBot,
@@ -34,7 +35,6 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { confirmAlert, showAlert } from "../../ui/uikit.ts";
-import { relativeTime } from "../home/threadRowStatus.ts";
 import { Note, SettingsPage } from "../settings/controls.tsx";
 import { EnvironmentPicker, useSettingsTarget } from "../settings/EnvironmentPicker.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
@@ -196,7 +196,11 @@ function ConnectedRow(props: {
   const now = useNowMinuteMs();
   const canDisconnect = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const [busy, setBusy] = useState(false);
-  const time = relativeTime(DateTime.formatIso(bot.lastUsedAt ?? bot.connectedAt), now, m);
+  const time = formatCompactRelativeTime(
+    DateTime.formatIso(bot.lastUsedAt ?? bot.connectedAt),
+    m,
+    now,
+  );
   const disconnect = async () => {
     const confirmed = await confirmAlert({
       title: mNow(msg`Disconnect ${{ bot: bot.name }}?`),

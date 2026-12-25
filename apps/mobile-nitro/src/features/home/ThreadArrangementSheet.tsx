@@ -18,6 +18,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-order";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { filterNonStudioThreads } from "@t3tools/client-runtime/studio-threads";
 import { msg, part, plural } from "gt-i18n";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
@@ -47,6 +48,7 @@ import {
 } from "../../state/olderSettledShelf.ts";
 import { pendingThreadOrderAtom, threadDropBusyAtom } from "../../state/threadOrder.ts";
 import {
+  environmentProjects,
   steadyNavigationThreadShellsAtom,
   steadyShellsHoldingEnvironmentIdsAtom,
   useLiveThreadRows,
@@ -209,7 +211,12 @@ export function ThreadArrangementSheet() {
   const navigation = useNavigation();
   const insets = useSafeArea("top", "left", "right");
   const bottomInset = useBottomInset();
-  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const allThreads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const projects = useAtomValue(environmentProjects.projectsAtom);
+  const threads = useMemo(
+    () => filterNonStudioThreads(projects, allThreads),
+    [projects, allThreads],
+  );
   // Moves plan from the server's rows, so the sheet lists them as they come.
   useLiveThreadRows();
   const holdingEnvironmentIds = useAtomValue(steadyShellsHoldingEnvironmentIdsAtom);
@@ -264,7 +271,7 @@ export function ThreadArrangementSheet() {
   );
   const olderSettledFailed = useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
   const visibleSettled = listedSettled.slice(0, settledVisibleCount);
-  const settledCount = sections.settled.length + countUnloadedSettled(threads);
+  const settledCount = sections.settled.length + countUnloadedSettled(allThreads);
   const activeAutoSorted = workingShelfEnabled || boringSidebarEnabled;
 
   const planners = useMemo(() => {
@@ -277,7 +284,7 @@ export function ThreadArrangementSheet() {
             : listEnvironments.activeReorderEnvironmentIds;
       return createThreadMovePlanner({
         ordered: sections[section],
-        allThreads: threads,
+        allThreads,
         section,
         reorderableEnvironmentIds: new Set(
           [...reorderable].filter((id) => !holdingEnvironmentIds.has(id)),
@@ -285,7 +292,7 @@ export function ThreadArrangementSheet() {
       });
     };
     return { pinned: planner("pinned"), active: planner("active") };
-  }, [sections, threads, listEnvironments, activeAutoSorted, holdingEnvironmentIds]);
+  }, [sections, allThreads, listEnvironments, activeAutoSorted, holdingEnvironmentIds]);
 
   const rows = useMemo(() => {
     const result: Row[] = [];

@@ -1,6 +1,13 @@
 import { msg, type Msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
+export const NAVIGATION_TAB_ORDER = [
+  "threads",
+  "studios",
+  "pullRequests",
+  "issues",
+  "usage",
+] as const;
+export const DEFAULT_NAVIGATION_TAB_CAPACITY = 3;
 /** Built, but left out of the tab bar while workflows are a soft launch on web. */
 type UnlistedTab = "workflows";
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
@@ -38,11 +45,12 @@ export function effectiveHiddenNavigationTabs(
 export function navigationCustomizationAvailable(
   registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
 ) {
-  return registeredSections > 4;
+  return registeredSections >= 4;
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
   threads: msg({ context: "navigation tab, list of chat threads" })`Threads`,
+  studios: msg({ context: "navigation tab, Cue Studios workspaces" })`Studios`,
   pullRequests: msg({ context: "navigation tab, pull requests" })`Pulls`,
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
   workflows: msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
@@ -92,13 +100,17 @@ export function enabledNavigationTabs(saved?: readonly unknown[], hidden?: reado
 export function visibleNavigationTabs(
   saved?: readonly unknown[],
   hidden?: readonly unknown[],
-  capacity = 4,
+  capacity = DEFAULT_NAVIGATION_TAB_CAPACITY,
 ) {
   return enabledNavigationTabs(saved, hidden).slice(0, capacity);
 }
 
-export function overflowNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
-  return enabledNavigationTabs(saved, hidden).slice(4);
+export function overflowNavigationTabs(
+  saved?: readonly unknown[],
+  hidden?: readonly unknown[],
+  capacity = DEFAULT_NAVIGATION_TAB_CAPACITY,
+) {
+  return enabledNavigationTabs(saved, hidden).slice(capacity);
 }
 
 export function selectedNavigationTab(
@@ -106,7 +118,7 @@ export function selectedNavigationTab(
   selected: NavigationTab,
   settingsOpen: boolean,
   hidden?: readonly unknown[],
-  capacity = 4,
+  capacity = DEFAULT_NAVIGATION_TAB_CAPACITY,
 ): NavigationTab | "settings" {
   return settingsOpen || !visibleNavigationTabs(saved, hidden, capacity).includes(selected)
     ? "settings"

@@ -7,6 +7,7 @@ import {
   type WorktreeRepositoryChoice,
   worktreeRepositoryChoices,
 } from "@t3tools/client-runtime/state/thread-repositories";
+import { isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMemo } from "react";
@@ -50,8 +51,14 @@ function useDefaultProject(
 ) {
   const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
   if (environmentId === null) return null;
+  const projectIds = new Set(projects.map((project) => project.id));
   const latest = threads
-    .filter((thread) => thread.environmentId === environmentId && thread.archivedAt === null)
+    .filter(
+      (thread) =>
+        thread.environmentId === environmentId &&
+        thread.archivedAt === null &&
+        projectIds.has(thread.projectId),
+    )
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
   return projects.find((project) => project.id === latest?.projectId) ?? projects[0] ?? null;
 }
@@ -119,7 +126,8 @@ export function useNewChatContext(draft: NewChatDraft) {
     (project) => project.environmentId === environmentId,
   );
   const projects = environmentAllProjects.filter(
-    (project) => !isScratchProject(project, config?.scratchWorkspaceRoot),
+    (project) =>
+      isNonStudioProject(project) && !isScratchProject(project, config?.scratchWorkspaceRoot),
   );
   const latestProject = useDefaultProject(environmentId, projects);
   const fallbackProject = useLastProject

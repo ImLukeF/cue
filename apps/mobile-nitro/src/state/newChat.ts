@@ -37,6 +37,7 @@ import {
   waitForComposerDraftsLoaded,
 } from "./composerDrafts.ts";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import { readPreferences, savePreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
@@ -212,15 +213,30 @@ export function beginNewChat(): void {
     appAtomRegistry.set(newChatDraftAtom, freshDraft());
     return;
   }
+  const isStudio = (ref: {
+    readonly environmentId: string | null;
+    readonly projectId: string | null;
+  }) =>
+    ref.environmentId !== null &&
+    ref.projectId !== null &&
+    !isNonStudioProject(
+      appAtomRegistry.get(
+        environmentProjects.projectAtom({
+          environmentId: EnvironmentId.make(ref.environmentId),
+          projectId: ProjectId.make(ref.projectId),
+        }),
+      ),
+    );
   const previous = appAtomRegistry.get(newChatDraftAtom);
   const remembered = preferences.lastThreadProject;
+  // Studios start chats from their own tab, and the last project may have become one since.
   const seed =
-    remembered !== null
+    remembered !== null && !isStudio(remembered)
       ? {
           environmentId: EnvironmentId.make(remembered.environmentId),
           projectId: ProjectId.make(remembered.projectId),
         }
-      : previous !== null
+      : previous !== null && !isStudio(previous)
         ? { environmentId: previous.environmentId, projectId: previous.projectId }
         : undefined;
   appAtomRegistry.set(newChatDraftAtom, {

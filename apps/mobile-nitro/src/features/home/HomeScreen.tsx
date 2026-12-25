@@ -60,6 +60,7 @@ import {
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { filterNonStudioThreads, isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
@@ -628,7 +629,7 @@ function ChatsContent() {
     focused,
   );
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);
-  const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const allThreads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
       ? `${draft.environmentId}:${draft.threadId}`
@@ -689,12 +690,12 @@ function ChatsContent() {
       pickableProjectGroups(
         sortHomeProjectScopes({
           scopes: projectScopes,
-          threads,
+          threads: allThreads,
           pendingTasks: [],
           projectSortOrder: "updated_at",
         }),
       ),
-    [projectScopes, threads],
+    [projectScopes, allThreads],
   );
   const projectScope = resolveHomeProjectFilterScope(projectScopes, projects, {
     selectedProjectKey: savedFilters.projectKey,
@@ -702,6 +703,13 @@ function ChatsContent() {
   });
   const projectFilter = projectScope?.key ?? "all";
   const projectRefs = projectScope?.projectRefs ?? null;
+  // Studios have their own tab; here they show only when searched for or picked.
+  const studiosShown =
+    searching || projectScope?.projects.some((project) => !isNonStudioProject(project)) === true;
+  const threads = useMemo(
+    () => (studiosShown ? allThreads : filterNonStudioThreads(projects, allThreads)),
+    [studiosShown, projects, allThreads],
+  );
   const saveFilters = useCallback(
     (patch: Partial<typeof savedFilters>) =>
       void savePreferences({
@@ -809,7 +817,9 @@ function ChatsContent() {
       return { projectFolders: null, folderScopeByKey: new Map<string, HomeProjectScope>() };
     }
     const scopes = buildBoringProjectFolderScopes({
-      projectScopes,
+      projectScopes: studiosShown
+        ? projectScopes
+        : projectScopes.filter((scope) => scope.projects.some(isNonStudioProject)),
       threads,
       filterScope: projectScope,
     });
@@ -824,6 +834,7 @@ function ChatsContent() {
   }, [
     boringSidebarEnabled,
     projectScopes,
+    studiosShown,
     threads,
     projectScope,
     preferences.threadListCollapsedProjectFolders,
@@ -837,8 +848,8 @@ function ChatsContent() {
   );
   const inboxTracked = tracksInboxReturns(preferences);
   const inbox = useMemo(
-    () => observeInbox(inboxTracked ? threads : null, inboxVersion),
-    [threads, inboxTracked, inboxVersion],
+    () => observeInbox(inboxTracked ? allThreads : null, inboxVersion),
+    [allThreads, inboxTracked, inboxVersion],
   );
   const {
     settlementEnvironmentIds,
@@ -853,7 +864,7 @@ function ChatsContent() {
     return new Map(
       sections.flatMap((section) => [
         ...computeThreadMoveAvailability({
-          allThreads: threads,
+          allThreads,
           section,
           reorderableEnvironmentIds:
             section === "pinned" ? pinReorderEnvironmentIds : activeReorderEnvironmentIds,
@@ -869,6 +880,7 @@ function ChatsContent() {
     );
   }, [
     activeReorderDisabled,
+    allThreads,
     threads,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
@@ -905,7 +917,7 @@ function ChatsContent() {
   const unloadedSettledCount = useMemo(
     () =>
       countUnloadedSettled(
-        threads.filter(
+        allThreads.filter(
           (thread) =>
             thread.archivedAt === null &&
             olderSettledScopes.some(
@@ -915,7 +927,7 @@ function ChatsContent() {
             ),
         ),
       ),
-    [countUnloadedSettled, threads, olderSettledScopes],
+    [countUnloadedSettled, allThreads, olderSettledScopes],
   );
   const layout = useMemo(
     () =>
@@ -971,20 +983,29 @@ function ChatsContent() {
     olderSettledShelf,
     layout.listedSettledThreads,
   );
+  const listedPendingTasks = useMemo(
+    () =>
+      studiosShown
+        ? allPendingTasks
+        : allPendingTasks.filter((task) =>
+            isNonStudioProject(projectByKey.get(`${task.environmentId}:${task.projectId}`)),
+          ),
+    [studiosShown, allPendingTasks, projectByKey],
+  );
   const pendingTasks = useMemo(() => {
     const scopedProjectKeys =
       projectRefs === null
         ? null
         : new Set(projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`));
     const foldedQuery = foldSearchText(searchQuery);
-    return allPendingTasks.filter(
+    return listedPendingTasks.filter(
       (task) =>
         (environmentFilter === "all" || task.environmentId === environmentFilter) &&
         (scopedProjectKeys === null ||
           scopedProjectKeys.has(`${task.environmentId}:${task.projectId}`)) &&
         (foldedQuery === "" || foldSearchText(task.title).includes(foldedQuery)),
     );
-  }, [allPendingTasks, environmentFilter, projectRefs, searchQuery]);
+  }, [listedPendingTasks, environmentFilter, projectRefs, searchQuery]);
   const snoozeLabelNow = `${now.slice(0, 16)}:00.000Z`;
   const items = useMemo(
     () =>
@@ -1367,10 +1388,13 @@ function ChatsContent() {
 
   const hasAnyThreads =
     threads.some((thread) => thread.archivedAt === null) ||
-    allPendingTasks.length > 0 ||
+    listedPendingTasks.length > 0 ||
     layout.settledCount > 0 ||
     (boringSidebarEnabled &&
-      (projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
+      (projects.some(
+        (project) =>
+          project.pinnedAt != null && project.archivedAt == null && isNonStudioProject(project),
+      ) ||
         projectScope !== null ||
         (layout.projectFolders?.length ?? 0) > 0));
   const preferredFolderProjectRef = useMemo(() => {

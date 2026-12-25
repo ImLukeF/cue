@@ -24,6 +24,7 @@ import { Note, SettingsPage } from "./controls.tsx";
 
 export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
   threads: "text.bubble",
+  studios: "square.3.layers.3d",
   pullRequests: "arrow.triangle.branch",
   usage: "chart.bar.xaxis",
   issues: "smallcircle.filled.circle",

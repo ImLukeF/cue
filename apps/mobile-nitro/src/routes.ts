@@ -59,6 +59,14 @@ export type AddProjectRoutes = {
 
 /** Screens a tab pushes onto its own stack, so the tab bar stays (in the iPhone Duo's rail). */
 export type DetailRoutes = AddProjectRoutes & {
+  /** Creates a Studio, or moves a coding project into one. */
+  NewStudio: undefined;
+  /** A Studio's threads and its context, over its main chat or the Studios list. */
+  StudioInspector: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+    readonly tab?: "threads" | "context";
+  };
   /** A new-thread draft (`state/newChat.ts`); its first message creates the thread. */
   NewChat: undefined;
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */
@@ -378,6 +386,7 @@ export type SettingsRoutes = {
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
+  OverflowStudios: undefined;
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
   OverflowUsage: undefined;
@@ -393,15 +402,17 @@ export type UsageRoutes = {
   };
 };
 
-/** The Chats, PRs, and Issues tabs' stacks: their root screen, then the details they push. */
+/** The Chats, Studios, PRs, and Issues tabs' stacks: their root screen, then the details they push. */
 export type TabStackRoutes = {
   Chats: undefined;
+  StudioList: undefined;
   PullRequestList: undefined;
   IssueList: undefined;
 } & DetailRoutes;
 
 export type TabRoutes = {
   Chats: undefined;
+  StudiosTab: undefined;
   PullRequests: undefined;
   IssuesTab: undefined;
   UsageTab: undefined;

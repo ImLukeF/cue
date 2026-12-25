@@ -22,6 +22,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentProject,
+  type EnvironmentThreadShell,
   SYNCING_SHOW_DELAY_MS,
 } from "@t3tools/client-runtime/state/shell";
 import {
@@ -55,6 +56,7 @@ import {
   AuthOrchestrationOperateScope,
   isProviderNativeSubagentThread,
   type RunId,
+  type ScopedProjectRef,
   type ScopedThreadRef,
   type ThreadGuestMessage,
 } from "@t3tools/contracts";
@@ -94,6 +96,7 @@ import { useCanMoveThreads } from "../../state/peerLinks.ts";
 import { useServerBrowserEnabled, useThreadServerBrowserTabCount } from "../../state/preview.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   readEnvironmentScope,
@@ -142,6 +145,10 @@ import { prewarmMarkdown } from "../markdown/Markdown.tsx";
 import { PendingReviewComments } from "../review/PendingReviewComments.tsx";
 import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
+import { StudioMainChatWelcome } from "../studios/StudioMainChatWelcome.tsx";
+import { StudioNeedsYouBar } from "../studios/StudioNeedsYouBar.tsx";
+import { studioSummaryText } from "../studios/StudioSignalPill.tsx";
+import { studioSummaryAtom, threadStudioAtom } from "../studios/studioState.ts";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
@@ -532,6 +539,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     if (
       project === null ||
       config === null ||
+      !isNonStudioProject(project) ||
       isScratchProject(project, config.scratchWorkspaceRoot)
     ) {
       return;
@@ -552,6 +560,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     shell.archivedAt === null &&
     threadCanChangeProject(shell);
   const hostPressure = useThreadHostPressureNote(environmentId, threadId);
+  const threadStudio = useAtomValue(threadStudioAtom(threadRef));
+  const studio = inspectorPreview === undefined ? threadStudio : null;
+  const mainChatProjectId = studio?.isMainChat === true ? studio.projectId : null;
+  /** Set only on a Studio's main chat. */
+  const studioRef = useMemo<ScopedProjectRef | null>(
+    () => (mainChatProjectId === null ? null : { environmentId, projectId: mainChatProjectId }),
+    [environmentId, mainChatProjectId],
+  );
+  const studioStatus = studioSummaryText(useAtomValue(studioSummaryAtom(studioRef)), m);
 
   const { cwd } = useThreadWorkspace(threadRef);
   const activeInspectorMode: ThreadInspectorMode = (() => {
@@ -1066,8 +1083,47 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ],
       };
 
+  const openStudioInspector = useCallback(
+    (tab: "threads" | "context") => {
+      if (studioRef !== null) navigation.push("StudioInspector", { ...studioRef, tab });
+    },
+    [navigation, studioRef],
+  );
+  const openStudioThread = useCallback(
+    (target: EnvironmentThreadShell) => {
+      const ref = { environmentId, threadId: target.id, title: target.title };
+      if (canUseInspectorColumn) openInspectorPreview({ type: "thread", ...ref });
+      else navigation.push("Thread", { ...ref, subtitle: "" });
+    },
+    [canUseInspectorColumn, environmentId, navigation, openInspectorPreview],
+  );
+  const openStudioMainChat = () => {
+    if (studio === null) return;
+    const main = { environmentId, threadId: studio.mainThreadId };
+    const state = navigation.getState();
+    if (threadLinkStep(state.routes, state.index, main) === "pop") navigation.goBack();
+    else navigation.push("Thread", { ...main, title: studio.title, subtitle: "" });
+  };
+
   // apps/mobile shows these beside its floating working control; here they are header buttons.
   const headerActions = [
+    ...(studio === null
+      ? []
+      : [
+          studio.isMainChat
+            ? {
+                id: "studio",
+                title:
+                  studioStatus ??
+                  m(msg({ context: "noun, a workspace run by one main chat" })`Studio`),
+                systemImage: "square.3.layers.3d",
+              }
+            : {
+                id: "studio-main",
+                title: m(msg("Studio main chat")),
+                systemImage: "arrow.uturn.backward",
+              },
+        ]),
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
       : [
@@ -1176,14 +1232,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : null;
 
   const title = shell?.title ?? params.title;
+  const place = studioStatus ?? projectTitle;
   // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
     gitMenu.busy ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
       : environmentLabel !== undefined
-        ? `${projectTitle} · ${environmentLabel}`
-        : projectTitle);
+        ? `${place} · ${environmentLabel}`
+        : place);
   const header =
     titleMenu && Platform.OS === "ios" && !posture.startsWith("duo")
       ? iosThreadMenuTitle(
@@ -1248,6 +1305,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
+        {studioRef === null ? null : (
+          <StudioNeedsYouBar
+            threadRef={threadRef}
+            studioRef={studioRef}
+            onOpenThread={openStudioThread}
+            onViewAll={() => openStudioInspector("threads")}
+          />
+        )}
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
         ) : null}
@@ -1294,10 +1359,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       hasSubagents,
       hideAccessory,
       missingWorkspace,
+      openStudioInspector,
+      openStudioThread,
       openThreadReview,
       runControls.queuedCount,
       shell,
       sideChatsShown,
+      studioRef,
       threadRef,
       toggleAgentsInspector,
     ],
@@ -1345,7 +1413,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                 actions: {
                   items: headerActions,
                   onSelect: (id) => {
-                    if (id === "back-to-agents") {
+                    if (id === "studio") {
+                      openStudioInspector("threads");
+                    } else if (id === "studio-main") {
+                      openStudioMainChat();
+                    } else if (id === "back-to-agents") {
                       inspectorPreview?.onBackToAgents?.();
                     } else if (id === "maximize") {
                       inspectorPreview?.onMaximize();
@@ -1385,6 +1457,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           cwd={cwd}
           canQuoteBase={hasComposer && canOperate}
           openAgents={openAgents}
+          studioRef={studioRef}
+          openStudioInspector={openStudioInspector}
+          openStudioThread={openStudioThread}
           contentSidesLeft={contentSides.left}
           contentSidesRight={contentSides.right}
         />
@@ -1481,6 +1556,9 @@ interface ThreadTimelinePaneProps {
   readonly cwd: string | null;
   readonly canQuoteBase: boolean;
   readonly openAgents: () => void;
+  readonly studioRef: ScopedProjectRef | null;
+  readonly openStudioInspector: (tab: "threads" | "context") => void;
+  readonly openStudioThread: (thread: EnvironmentThreadShell) => void;
   readonly contentSidesLeft: number;
   readonly contentSidesRight: number;
 }
@@ -1506,6 +1584,9 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     cwd,
     canQuoteBase,
     openAgents,
+    studioRef,
+    openStudioInspector,
+    openStudioThread,
     contentSidesLeft,
     contentSidesRight,
   } = props;
@@ -2046,9 +2127,17 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   return (
     <TimelineContext.Provider value={actions}>
       {timeline}
-      {showEmptyPlaceholder ? (
+      {!showEmptyPlaceholder ? null : studioRef === null ? (
         <EmptyThreadPlaceholder left={contentSidesLeft} right={contentSidesRight} />
-      ) : null}
+      ) : (
+        <StudioMainChatWelcome
+          studioRef={studioRef}
+          left={contentSidesLeft}
+          right={contentSidesRight}
+          onOpenInspector={openStudioInspector}
+          onOpenThread={openStudioThread}
+        />
+      )}
     </TimelineContext.Provider>
   );
 });

@@ -18,7 +18,7 @@ import { View, type NativeSyntheticEvent } from "react-native";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
-import type { NavigationTab } from "./navigation-tab-order";
+import { DEFAULT_NAVIGATION_TAB_CAPACITY, type NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
   pinnedWorkspaceTabsAtom,
@@ -163,8 +163,8 @@ export function WorkspaceNativeTabs(props: {
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
-  const primaryTabs = order.slice(0, 4);
-  const overflow = order[4];
+  const primaryTabs = order.slice(0, DEFAULT_NAVIGATION_TAB_CAPACITY);
+  const overflow = order[DEFAULT_NAVIGATION_TAB_CAPACITY];
   const selectTab = useSelectWorkspaceTab();
   const [provenance, setProvenance] = useState(0);
   const systemTabBar = useSystemWorkspaceTabBar();
@@ -269,7 +269,9 @@ export function WorkspaceNativeTabs(props: {
                   selectedIcon:
                     !settings && tab === "threads"
                       ? { type: "sfSymbol", name: "text.bubble.fill" }
-                      : undefined,
+                      : !settings && tab === "studios"
+                        ? { type: "sfSymbol", name: "square.stack.3d.up.fill" }
+                        : undefined,
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}
               >

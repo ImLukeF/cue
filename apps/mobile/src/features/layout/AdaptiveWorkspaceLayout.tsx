@@ -602,7 +602,10 @@ function AdaptiveWorkspaceLayoutContent(
       setFileInspectorPreferredVisible(false);
       setInspectorSheetRoute(null);
       if (layout.variant === "medium") setPrimarySidebarVisible(false);
-      workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
+      const nextTab = workspaceTabOf(detail.name);
+      if (!(nextTab === "threads" && workspace?.isTabActive("studios"))) {
+        workspace?.dispatch({ type: "select", tab: nextTab });
+      }
       // A chat the user selects is theirs, also when the app had reopened that same chat.
       if (detail.name === "Thread") markWorkspaceThreadReopened(undefined);
       startOpeningDetail(detail);

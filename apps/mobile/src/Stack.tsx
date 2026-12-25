@@ -107,6 +107,7 @@ import {
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
 import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
 import { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
+import { NewStudioSheet } from "./features/studios/NewStudioSheet";
 import { SettingsBotsRouteScreen } from "./features/bots/SettingsBotsRouteScreen";
 import { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
 import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
@@ -227,6 +228,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
+  NewStudio: msg("New Studio"),
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
@@ -707,6 +709,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: NewTaskRouteScreen,
       linking: { path: "new", alias: ["new/project"] },
       options: pageRoute(),
+    }),
+    NewStudio: createNativeStackScreen({
+      screen: NewStudioSheet,
+      options: sheetRoute({ detent: 0.75, itemStyle: "editor" }),
     }),
     NewTaskEnvironment: createNativeStackScreen({
       linking: "new/draft/environment",

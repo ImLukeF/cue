@@ -18,6 +18,8 @@ import gearFillIcon from "./ui/icons/pierre/gear-fill.svg";
 import gearIcon from "./ui/icons/pierre/gear.svg";
 import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
 import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
+import layersFillIcon from "./ui/icons/pierre/layers-fill.svg";
+import layersIcon from "./ui/icons/pierre/layers.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
@@ -27,6 +29,7 @@ import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
+import { StudiosScreen } from "./features/studios/StudiosScreen.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
@@ -98,6 +101,25 @@ function ChatsTab() {
   );
 }
 
+function StudiosTab() {
+  const m = useMessages();
+  return (
+    <TabStack.Navigator
+      tabName="StudiosTab"
+      initialRouteName="StudioList"
+      screenOptions={routePresentation}
+      placeholder={<SplitEmptyDetail kind="studios" />}
+    >
+      <TabStack.Screen
+        name="StudioList"
+        component={StudiosScreen}
+        options={{ title: m(NAVIGATION_TAB_LABELS.studios) }}
+      />
+      {detailScreens(m)}
+    </TabStack.Navigator>
+  );
+}
+
 function PullRequestsTab() {
   const m = useMessages();
   return (
@@ -156,6 +178,7 @@ function UsageTab() {
 
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
+  studios: "StudiosTab",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
   usage: "UsageTab",
@@ -300,6 +323,25 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: commentFillIcon,
+                    }),
+                  }}
+                />
+              );
+            case "studios":
+              return (
+                <Tabs.Screen
+                  key="StudiosTab"
+                  name="StudiosTab"
+                  component={StudiosTab}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.studios),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "square.3.layers.3d" },
+                      android: layersIcon,
+                    }),
+                    tabBarSelectedIcon: Platform.select({
+                      ios: undefined,
+                      android: layersFillIcon,
                     }),
                   }}
                 />

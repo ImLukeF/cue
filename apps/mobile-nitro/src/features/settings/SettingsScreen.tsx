@@ -132,6 +132,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "archive";
     case "OverflowChats":
       return "overflow-threads";
+    case "OverflowStudios":
+      return "overflow-studios";
     case "OverflowPullRequests":
       return "overflow-pullRequests";
     case "OverflowIssues":
@@ -146,10 +148,15 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
 const OVERFLOW_ROUTE: Readonly<
   Record<
     NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
+    | "OverflowChats"
+    | "OverflowStudios"
+    | "OverflowPullRequests"
+    | "OverflowIssues"
+    | "OverflowUsage"
   >
 > = {
   threads: "OverflowChats",
+  studios: "OverflowStudios",
   pullRequests: "OverflowPullRequests",
   issues: "OverflowIssues",
   usage: "OverflowUsage",

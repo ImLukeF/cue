@@ -12,6 +12,7 @@ import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
+import { StudiosScreen } from "../../studios/StudiosScreen";
 import { selectedIssueKey } from "../../issues/issueParams";
 import { selectedPullRequestKey } from "../../pull-requests/pullRequestSelection";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab";
@@ -56,6 +57,22 @@ export function AndroidWorkspaceSidebar() {
               <WorkspaceThreadSidebar />
             ) : tab === "usage" || tab === "workflows" ? (
               <View className="flex-1 bg-screen" />
+            ) : tab === "studios" ? (
+              <WorkspaceTabsContext value={context}>
+                <StudiosScreen
+                  sidebar
+                  renderFrame={(filters, list) => (
+                    <View className="flex-1 bg-header">
+                      <ListSearchToolbar
+                        tab="studios"
+                        filters={filters}
+                        onRequestVisibility={revealPrimarySidebar}
+                      />
+                      <ScreenContent insetHorizontal>{list}</ScreenContent>
+                    </View>
+                  )}
+                />
+              </WorkspaceTabsContext>
             ) : tab === "issues" ? (
               <WorkspaceTabsContext value={context}>
                 <IssuesScreen

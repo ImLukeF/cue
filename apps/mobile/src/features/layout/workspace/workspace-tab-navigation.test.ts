@@ -74,6 +74,10 @@ describe("opening a workspace tab", () => {
       home,
       issue,
     ]);
+    expect(names(workspaceTabNavigationState(state, "studios", selections, columns))).toEqual([
+      "Home",
+    ]);
+    expect(workspaceTabPage(state, "studios", selections, columns)).toBeUndefined();
     expect(names(workspaceTabNavigationState(state, "settings", {}, columns))).toEqual([
       "Home",
       "Settings",

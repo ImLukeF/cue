@@ -17,6 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
 import { graphemeCutIndex } from "@t3tools/shared/String";
@@ -158,7 +159,11 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       pickableProjectGroups(
         sortHomeProjectScopes({
           scopes: buildHomeProjectScopes(
-            { projects: allProjects, environmentId: null, projectGroupingMode },
+            {
+              projects: allProjects.filter(isNonStudioProject),
+              environmentId: null,
+              projectGroupingMode,
+            },
             m,
           ),
           threads,

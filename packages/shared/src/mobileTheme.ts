@@ -1,11 +1,11 @@
 import type { ProjectIconColor } from "@t3tools/contracts";
 import {
   BUILT_IN_THEMES,
+  CUE_THEME,
   T3_CHAT_THEME,
-  T3_CODE_LIGHT_THEME_COLORS,
-  T3_CODE_DARK_THEME_COLORS,
   getThemeColorsForAppearance,
   MOBILE_DEFAULT_THEME_ID,
+  MOBILE_OLED_THEME_ID,
   MOBILE_THEME_IDS as SHARED_MOBILE_THEME_IDS,
   type MobileThemeId as SharedMobileThemeId,
   type ThemeAppearance,
@@ -49,6 +49,7 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   readonly label: string;
 }> = [
   { id: DEFAULT_MOBILE_THEME_ID, label: "Cue" },
+  { id: MOBILE_OLED_THEME_ID, label: "OLED Black" },
   { id: "material-you", label: "Material You" },
   ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
 ];
@@ -470,38 +471,80 @@ export function createMobileThemeVariables(
   };
 }
 
-const DEFAULT_DARK_OLED_OVERRIDES = {
+const CUE_MOBILE_LIGHT_THEME_COLORS: ThemeColors = nativeColors(CUE_THEME.colors);
+const CUE_MOBILE_DARK_THEME_COLORS: ThemeColors = nativeColors(
+  getThemeColorsForAppearance(CUE_THEME, "dark") ?? CUE_THEME.colors,
+);
+
+const OLED_MOBILE_DARK_THEME_COLORS: ThemeColors = {
+  ...CUE_MOBILE_DARK_THEME_COLORS,
   canvas: "#000000",
   chrome: "#000000",
   toolbar: "#000000",
-  terminalBackground: "#000000",
-  surface: "#111113",
-  surfaceRaised: "#141416",
-  surfaceOverlay: "#141416",
-  border: "#1f1f23",
-  sidebarRowActive: "#1c1c1e",
-  sidebarRowSelected: "#1c1c1e",
-  messageSurface: "#1c1c1e",
+  toolbarForeground: "#f5f5f7",
+  toolbarBorder: "#222228",
+  toolbarControl: "#111114",
+  toolbarControlForeground: "#f5f5f7",
+  toolbarControlHover: "#18181c",
+  surface: "#111114",
+  surfaceRaised: "#18181c",
+  surfaceOverlay: "#18181c",
+  text: "#f5f5f7",
+  textMuted: "#8e8e96",
+  border: "#222228",
+  input: "#2c2c34",
+  focus: "#74b8a1",
+  accent: "#74b8a1",
+  accentForeground: "#0c1411",
+  secondary: "#18181c",
+  secondaryForeground: "#f5f5f7",
+  muted: "#111114",
+  mutedForeground: "#8e8e96",
+  placeholder: "#8e8e96",
+  secondaryLabel: "#a1a1aa",
+  iconMuted: "#8e8e96",
+  update: "#74b8a1",
+  updateForeground: "#86c6b0",
+  updateSurface: "#16231f",
+  accentSurface: "#18181c",
+  accentSurfaceForeground: "#f5f5f7",
+  messageSurface: "#16231f",
   messageForeground: "#f5f5f7",
-  messageAction: "#ffffff",
-  messageActionForeground: "#000000",
-  messageActionHover: "#e5e5ea",
-  accent: "#ffffff",
-  accentForeground: "#000000",
-  focus: "#ffffff",
-} as const;
+  messageAction: "#74b8a1",
+  messageActionForeground: "#0c1411",
+  messageActionHover: "#86c6b0",
+  codeBackground: "#111114",
+  codeForeground: "#f5f5f7",
+  searchMatchForeground: "#f5f5f7",
+  searchMatchActiveForeground: "#0c1411",
+  sidebar: "#000000",
+  sidebarForeground: "#f5f5f7",
+  sidebarMutedForeground: "#8e8e96",
+  sidebarControlSurface: "#111114",
+  sidebarRowHover: "#111114",
+  sidebarRowActive: "#16231f",
+  sidebarRowSelected: "#16231f",
+  sidebarBorder: "#222228",
+  terminalBackground: "#000000",
+  terminalForeground: "#f5f5f7",
+  terminalCursor: "#74b8a1",
+  terminalSelection: "#1f332d",
+  terminalScrollbar: "#222228",
+  terminalScrollbarHover: "#383842",
+};
 
 export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
 ): ThemeColors {
   if (themeId === DEFAULT_MOBILE_THEME_ID) {
-    return appearance === "dark"
-      ? { ...T3_CODE_DARK_THEME_COLORS, ...DEFAULT_DARK_OLED_OVERRIDES }
-      : T3_CODE_LIGHT_THEME_COLORS;
+    return appearance === "dark" ? CUE_MOBILE_DARK_THEME_COLORS : CUE_MOBILE_LIGHT_THEME_COLORS;
+  }
+  if (themeId === MOBILE_OLED_THEME_ID) {
+    return appearance === "dark" ? OLED_MOBILE_DARK_THEME_COLORS : CUE_MOBILE_LIGHT_THEME_COLORS;
   }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
-  return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+  return nativeColors(getThemeColorsForAppearance(theme, appearance) ?? theme.colors);
 }
 
 export function getMobileThemeVariables(
@@ -511,37 +554,22 @@ export function getMobileThemeVariables(
 ): MobileThemeVariables {
   const colors = getMobileThemeColors(themeId, appearance);
   const groupedCard =
-    themeId === DEFAULT_MOBILE_THEME_ID
-      ? appearance === "light"
-        ? colors.toolbarControlHover
-        : colors.sidebarRowActive
+    themeId === DEFAULT_MOBILE_THEME_ID || themeId === MOBILE_OLED_THEME_ID
+      ? colors.surface
       : themeId === "t3-chat"
         ? appearance === "light"
           ? colors.toolbarControl
           : colors.surface
         : colors.muted;
-  const mobileColors =
-    themeId === DEFAULT_MOBILE_THEME_ID
-      ? {
-          ...colors,
-          messageSurface: flattenThemeColor(
-            themeColorWithAlpha(
-              appearance === "dark" ? colors.sidebarRowActive : colors.border,
-              0.3,
-            ),
-            colors.messageSurface,
-          ),
-        }
-      : colors;
   const baseVariables = createMobileThemeVariables(
-    mobileColors,
+    colors,
     appearance,
     groupedCard,
     themeId === "t3-chat" && appearance === "dark"
       ? [colors.messageActionForeground, colors.messageAction]
-      : themeId !== DEFAULT_MOBILE_THEME_ID && themeId !== "t3-chat"
-        ? [colors.messageAction, colors.messageActionForeground]
-        : undefined,
+      : themeId === "t3-chat"
+        ? undefined
+        : [colors.messageAction, colors.messageActionForeground],
   );
 
   return overrides ? ({ ...baseVariables, ...overrides } as MobileThemeVariables) : baseVariables;
@@ -551,10 +579,8 @@ export function getMobileThemePreviewColors(
   themeId: MobileThemeId,
   appearance: MobileThemeAppearance,
 ): ThemePreviewColors {
-  if (themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you")
-    return STANDARD_THEME_PREVIEW_COLORS[appearance];
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
-  const colors = getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+  if (themeId === "material-you") return STANDARD_THEME_PREVIEW_COLORS[appearance];
+  const colors = getMobileThemeColors(themeId, appearance);
   return {
     canvas: themeColorToNativeColor(colors.canvas),
     accent: themeColorToNativeColor(colors.accent),

@@ -1,3 +1,4 @@
+import { filterNonStudioThreads, isNonStudioProject } from "@t3tools/client-runtime/studio-threads";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { threadGroupHeadingPermissions } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
@@ -398,18 +399,23 @@ export function HomeScreen(props: HomeScreenProps) {
     onScrollBeginDrag: handleScrollBeginDrag,
   });
 
-  const { projects, selectedEnvironmentId, projectGroupingMode } = props;
+  const { projects, threads, selectedEnvironmentId, projectGroupingMode } = props;
+  const nonStudioProjects = useMemo(() => projects.filter(isNonStudioProject), [projects]);
+  const nonStudioThreads = useMemo(
+    () => filterNonStudioThreads(projects, threads),
+    [projects, threads],
+  );
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
         {
-          projects,
+          projects: nonStudioProjects,
           environmentId: selectedEnvironmentId,
           projectGroupingMode,
         },
         m,
       ),
-    [projects, selectedEnvironmentId, projectGroupingMode, m],
+    [nonStudioProjects, selectedEnvironmentId, projectGroupingMode, m],
   );
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -417,7 +423,7 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   const projectByKey = (() => {
     const map = new Map<string, EnvironmentProject>();
-    for (const project of props.projects) {
+    for (const project of nonStudioProjects) {
       map.set(scopedProjectKey(project.environmentId, project.id), project);
     }
     return map;
@@ -451,8 +457,8 @@ export function HomeScreen(props: HomeScreenProps) {
     projectTitleByKey: searchProjectTitleByKey,
     environmentLabelById: searchEnvironmentLabelById,
   } = useThreadListSearchMatches({
-    threads: props.threads,
-    projects: props.projects,
+    threads: nonStudioThreads,
+    projects: nonStudioProjects,
     environmentLabelsById,
     environmentIds: searchEnvironmentIds,
     projectRefs: scopedProjectGroup?.projectRefs ?? null,
@@ -495,7 +501,7 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
   const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
-  const listedThreadGroups = readListedThreadGroups(props.threads);
+  const listedThreadGroups = readListedThreadGroups(nonStudioThreads);
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -505,12 +511,12 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListProjectFolders({
     enabled: boringSidebarEnabled,
     projectScopes,
-    threads: props.threads,
+    threads: nonStudioThreads,
     filterScope: scopedProjectGroup,
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
-  const now = useThreadListNow(props.threads);
+  const now = useThreadListNow(nonStudioThreads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
     providersByEnvironmentId,
@@ -536,7 +542,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: props.threads,
+    threads: nonStudioThreads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
@@ -609,11 +615,13 @@ export function HomeScreen(props: HomeScreenProps) {
   });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasAnyThreads =
-    props.threads.some((thread) => thread.archivedAt === null) ||
+    nonStudioThreads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
     (boringSidebarEnabled &&
-      (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
+      (nonStudioProjects.some(
+        (project) => project.pinnedAt != null && project.archivedAt == null,
+      ) ||
         scopedProjectGroup !== null ||
         (threadListLayout.projectFolders?.length ?? 0) > 0));
   const listPaddingBottom = Math.max(
@@ -930,7 +938,7 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   const emptyState = deriveHomeEmptyState(
     discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
-    props.projects.length,
+    nonStudioProjects.length,
     m,
   );
   const bottomNotice = (
@@ -1014,13 +1022,13 @@ export function HomeScreen(props: HomeScreenProps) {
     () =>
       summarizeCatchUpCounts(
         deriveCatchUpQueue({
-          threads: props.threads,
-          projects: props.projects,
+          threads: nonStudioThreads,
+          projects: nonStudioProjects,
           selectedEnvironmentId: props.selectedEnvironmentId,
           selectedProjectKey: props.selectedProjectKey,
         }),
       ),
-    [props.projects, props.selectedEnvironmentId, props.selectedProjectKey, props.threads],
+    [nonStudioProjects, nonStudioThreads, props.selectedEnvironmentId, props.selectedProjectKey],
   );
 
   const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
@@ -1035,7 +1043,7 @@ export function HomeScreen(props: HomeScreenProps) {
           projects={pickableProjectGroups(
             sortHomeProjectScopes({
               scopes: projectScopes,
-              threads: props.threads,
+              threads: nonStudioThreads,
               pendingTasks: [],
               projectSortOrder: "updated_at",
             }),

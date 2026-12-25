@@ -112,6 +112,7 @@ export type SettingsLinkScreen =
         | "Project"
         | "LicenseDetail"
         | "OverflowChats"
+        | "OverflowStudios"
         | "OverflowPullRequests"
         | "OverflowIssues"
         | "OverflowUsage"

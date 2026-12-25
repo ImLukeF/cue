@@ -3,7 +3,9 @@ import { useGT } from "gt-react-native";
 import { useEffect } from "react";
 import { BackHandler, Keyboard } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
+import { AppText } from "../../../components/ui/AppText";
 import { appBarMenuItemsFromActions } from "../../../components/ui/menuActionItems";
+import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import type { SharedSlotTab } from "./navigation-tab-order";
@@ -13,14 +15,15 @@ import type { PullRequestFilterMenu } from "../../pull-requests/PullRequestListF
 import { openSettings } from "../../settings/settings-navigation";
 import { useOpenPullRequestReference } from "../../pull-requests/useOpenPullRequestReference";
 
-/** Pull request and issue search share the thread list's Android header. */
+/** Pull request, issue and Studio search share the thread list's Android header. */
 export function ListSearchToolbar(props: {
-  readonly tab: SharedSlotTab;
+  readonly tab: SharedSlotTab | "studios";
   readonly filters?: PullRequestFilterMenu | null;
   readonly onRequestVisibility?: () => void;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const { scale } = useAndroidControlSizing();
   const { filters, tab: section } = props;
   const workspace = useWorkspaceTabControls()!;
   const { dispatch, getScrollOffset, recordScrollOffset, isTabActive } = workspace;
@@ -66,7 +69,21 @@ export function ListSearchToolbar(props: {
         <WorkspaceConnectionTitle
           grow
           onPress={() => openSettings(navigation, "SettingsEnvironments")}
-          brand={<SharedSlotTitle tab={section} />}
+          brand={
+            section === "studios" ? (
+              <AppText
+                allowFontScaling={false}
+                maxFontSizeMultiplier={1.4}
+                numberOfLines={1}
+                className="font-t3-bold text-foreground"
+                style={{ fontSize: 20 * scale, letterSpacing: -0.4 * scale }}
+              >
+                {gt({ context: "screen title, list of Cue Studios" })`Studios`}
+              </AppText>
+            ) : (
+              <SharedSlotTitle tab={section} />
+            )
+          }
         />
       }
       search={{
@@ -76,7 +93,12 @@ export function ListSearchToolbar(props: {
           if (section === "pullRequests" && openPullRequestReference(tab.query))
             dispatch({ type: "query", tab: section, query: "" });
         },
-        placeholder: section === "issues" ? gt`Search issues` : gt`Search pull requests`,
+        placeholder:
+          section === "studios"
+            ? gt`Search studios`
+            : section === "issues"
+              ? gt`Search issues`
+              : gt`Search pull requests`,
         active: searching,
         onOpen: openSearch,
         onClose: closeSearch,
