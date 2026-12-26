@@ -508,8 +508,9 @@ export function pullRequestSurfaceId(target: {
   number: number;
 }): PullRequestSurface["id"] {
   const scope =
-    target.environmentId === undefined ? "" : `${encodeURIComponent(target.environmentId)}:`;
-  const host = target.host === undefined ? "" : `${encodeURIComponent(target.host.toLowerCase())}:`;
+    typeof target.environmentId === "string" ? `${encodeURIComponent(target.environmentId)}:` : "";
+  const host =
+    typeof target.host === "string" ? `${encodeURIComponent(target.host.toLowerCase())}:` : "";
   return `pull-request:${scope}${encodeURIComponent(target.projectId)}:${host}${encodeURIComponent(target.repository)}:${target.number}`;
 }
 
@@ -527,8 +528,9 @@ export interface IssueSurfaceTarget {
 
 function issueSurfaceId(target: Omit<IssueSurfaceTarget, "url">): IssueSurface["id"] {
   const environment =
-    target.environmentId === undefined ? "" : `${encodeURIComponent(target.environmentId)}:`;
-  const host = target.host === undefined ? "" : `${encodeURIComponent(target.host.toLowerCase())}:`;
+    typeof target.environmentId === "string" ? `${encodeURIComponent(target.environmentId)}:` : "";
+  const host =
+    typeof target.host === "string" ? `${encodeURIComponent(target.host.toLowerCase())}:` : "";
   return `issue:${environment}${encodeURIComponent(target.projectId)}:${target.tracker}:${host}${encodeURIComponent(target.scope.toLowerCase())}:${encodeURIComponent(target.key)}`;
 }
 
@@ -536,7 +538,7 @@ function issueSurface(target: IssueSurfaceTarget): IssueSurface {
   return {
     id: issueSurfaceId(target),
     kind: "issue",
-    ...(target.environmentId === undefined ? {} : { environmentId: target.environmentId }),
+    ...(typeof target.environmentId === "string" ? { environmentId: target.environmentId } : {}),
     projectId: target.projectId,
     tracker: target.tracker,
     ...(typeof target.host === "string" ? { host: target.host.toLowerCase() } : {}),
@@ -1019,11 +1021,25 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     ) {
                       return [];
                     }
-                    const { environmentId, ...rest } = normalized;
+                    const detailTab =
+                      normalized.detailTab === "summary" ||
+                      normalized.detailTab === "guide" ||
+                      normalized.detailTab === "timeline" ||
+                      normalized.detailTab === "code" ||
+                      normalized.detailTab === "artifacts"
+                        ? normalized.detailTab
+                        : undefined;
                     const migrated = pullRequestSurface(
                       withPullRequestUrlHost({
-                        ...rest,
-                        ...(typeof environmentId === "string" ? { environmentId } : {}),
+                        ...(typeof normalized.environmentId === "string"
+                          ? { environmentId: normalized.environmentId }
+                          : {}),
+                        projectId: normalized.projectId,
+                        ...(typeof normalized.host === "string" ? { host: normalized.host } : {}),
+                        repository: normalized.repository,
+                        number: normalized.number,
+                        ...(typeof normalized.url === "string" ? { url: normalized.url } : {}),
+                        ...(detailTab === undefined ? {} : { detailTab }),
                       }),
                     );
                     if (migrated.id !== normalized.id)
@@ -1046,11 +1062,17 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     ) {
                       return [];
                     }
-                    const { environmentId, ...rest } = normalized;
                     return [
                       issueSurface({
-                        ...rest,
-                        ...(typeof environmentId === "string" ? { environmentId } : {}),
+                        ...(typeof normalized.environmentId === "string"
+                          ? { environmentId: normalized.environmentId }
+                          : {}),
+                        projectId: normalized.projectId,
+                        tracker: normalized.tracker,
+                        ...(typeof normalized.host === "string" ? { host: normalized.host } : {}),
+                        scope: normalized.scope,
+                        key: normalized.key,
+                        ...(typeof normalized.url === "string" ? { url: normalized.url } : {}),
                       }),
                     ];
                   }

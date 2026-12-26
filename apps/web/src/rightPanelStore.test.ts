@@ -1563,7 +1563,31 @@ describe("pinned tabs", () => {
       state: {
         byThreadKey: {
           [keyA]: { isOpen: true, activeSurfaceId: null, surfaces: null },
-          [keyB]: { isOpen: true, activeSurfaceId: "file:bad", surfaces: [null, { kind: "file" }] },
+          [keyB]: {
+            isOpen: true,
+            activeSurfaceId: "file:bad",
+            surfaces: [
+              null,
+              { kind: "file" },
+              {
+                id: "pull-request:p:org/repo:7",
+                kind: "pull-request",
+                projectId: "p",
+                host: null,
+                repository: "org/repo",
+                number: 7,
+              },
+              {
+                id: "issue:p:github:org/repo:9",
+                kind: "issue",
+                projectId: "p",
+                tracker: "github",
+                host: null,
+                scope: "org/repo",
+                key: "9",
+              },
+            ],
+          },
         },
         threadPanelVisibilityByThreadKey: { [keyA]: null },
         terminalObservationsByThreadKey: { [keyA]: null },
@@ -1582,6 +1606,10 @@ describe("pinned tabs", () => {
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces.map(
         (surface) => surface.id,
       ),
-    ).toEqual(["file:src/nested-b.ts"]);
+    ).toEqual([
+      "pull-request:p:org%2Frepo:7",
+      "issue:p:github:org%2Frepo:9",
+      "file:src/nested-b.ts",
+    ]);
   });
 });
