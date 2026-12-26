@@ -15,7 +15,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 // burst of them would occupy the whole reader pool, so they share one reader.
 const scanLock = Semaphore.makeUnsafe(1);
 const onOneReader = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  scanLock.withPermits(1)(NodeSqliteClient.readOnly(effect));
+  // A cancelled read frees its reader before the scan stops, so the next query would wait on it.
+  scanLock.withPermits(1)(effect.pipe(NodeSqliteClient.readOnly, Effect.uninterruptible));
 
 /**
  * SQLite's lower() only folds ASCII, so the query is matched in the forms
