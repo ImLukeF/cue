@@ -88,8 +88,9 @@ install_cue_app_bundle() {
       rm -rf "$old_stage"
       return 0
     fi
-    if [[ -e "$old_stage/Cue.app" ]]; then
-      mv "$old_stage/Cue.app" "$dest_app" || true
+    if [[ -e "$old_stage/Cue.app" ]] && ! mv "$old_stage/Cue.app" "$dest_app"; then
+      echo "Could not put the previous Cue back. It is safe at $old_stage/Cue.app" >&2
+      return 1
     fi
     rm -rf "$old_stage"
     return 1
