@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import {
   CommandId,
   IsoDateTime,
+  MessageId,
   type ProjectId,
   type ThreadId,
   TrimmedNonEmptyString,
@@ -18,6 +19,7 @@ import {
   type ProjectReleasePrefsInput,
   type ProjectReleasePrefsResult,
   type ReleaseJob,
+  type ReleaseJobKind,
   type ReleaseOutcome,
   type ReleaseRestartResult,
   type ReleaseStartInput,
@@ -1648,6 +1650,25 @@ export async function resolveUndeployedCommits(input: {
   return { lastDeployedSha: null, undeployedCommits: 0 };
 }
 
+/** Wakes per failure streak before a thread only gets a note. */
+const MAX_FAILURE_WAKES = 3;
+const FAILURE_STREAK_RESET_MS = 60 * 60_000;
+
+/** What the thread's agent reads when its release failed. */
+function releaseFailureMessage(input: {
+  readonly kind: ReleaseJobKind;
+  readonly summary: string;
+  readonly detail: string;
+  readonly lastTry: boolean;
+}): string {
+  const next = input.lastTry
+    ? `This is failure ${MAX_FAILURE_WAKES} in a row. Do not ${input.kind} again. Tell the user in plain words what is wrong and what you need from them.`
+    : input.kind === "deploy"
+      ? "Find the cause, fix it in this thread's checkout, commit, then call thread_deploy again. If nothing needs changing, call thread_deploy again. Never bypass a failing check, force push or discard other work to get it through."
+      : "Find the cause, fix it in this thread's checkout, commit, then merge again. Never bypass a failing check, force push or discard other work to get it through.";
+  return `${input.summary}.\n${input.detail}\n\n${next}`;
+}
+
 /** Runs independent background Merge (PR + CI + merge to main) and Deploy jobs in temp worktrees. */
 export class ReleaseService extends Context.Service<
   ReleaseService,
@@ -1781,6 +1802,58 @@ export const ReleaseServiceLive = Layer.effect(
           },
         })
         .pipe(Effect.ignore);
+    });
+
+    // Failures in a row per thread, so a deploy its agent cannot fix stops waking it.
+    const failureStreaks = new Map<string, { readonly count: number; readonly at: number }>();
+
+    /** Reports a failed release and wakes the thread's agent to fix it and release again. */
+    const reportFailure = Effect.fn("ReleaseService.reportFailure")(function* (
+      jobId: string,
+      threadId: ThreadId,
+      kind: ReleaseJobKind,
+      summary: string,
+      detail: string,
+    ) {
+      const now = Date.now();
+      const previous = failureStreaks.get(threadId);
+      const count =
+        previous && now - previous.at < FAILURE_STREAK_RESET_MS ? previous.count + 1 : 1;
+      failureStreaks.set(threadId, { count, at: now });
+      const note = notifyThread(jobId, threadId, "failed", summary, detail);
+      if (count > MAX_FAILURE_WAKES) return yield* note;
+      yield* threads
+        .dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make(`release:${jobId}:wake`),
+          threadId,
+          messageId: MessageId.make(`message:release:${jobId}:failed`),
+          text: releaseFailureMessage({
+            kind,
+            summary,
+            detail,
+            lastTry: count === MAX_FAILURE_WAKES,
+          }),
+          attachments: [],
+          notification: {
+            source: { kind: "task_agent_run", tasks: [] },
+            outcome: "failed",
+            summary: TrimmedNonEmptyString.make(summary),
+            detail,
+          },
+          dispatchMode: { type: "queue_after_active" },
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not wake a thread to fix its release", {
+              threadId,
+              jobId,
+              cause,
+            }).pipe(Effect.andThen(note)),
+          ),
+        );
     });
 
     // A thread whose agent or subagents are running must not have its checkout moved under it.
@@ -1996,6 +2069,7 @@ export const ReleaseServiceLive = Layer.effect(
             const summary = outcome.alreadyMerged
               ? `Already merged to ${baseBranch}`
               : `Merged to ${baseBranch}`;
+            failureStreaks.delete(threadId);
             yield* notifyThread(
               jobId,
               threadId,
@@ -2028,7 +2102,7 @@ export const ReleaseServiceLive = Layer.effect(
                 : squashed instanceof Error
                   ? squashed.message
                   : String(squashed);
-            yield* notifyThread(jobId, threadId, "failed", "Merge failed", reason);
+            yield* reportFailure(jobId, threadId, "merge", "Merge failed", reason);
             yield* updateJob(jobId, {
               status: "failed",
               step: TrimmedNonEmptyString.make("Merge failed"),
@@ -2714,6 +2788,7 @@ export const ReleaseServiceLive = Layer.effect(
 
         const canRestart = appInstalled && !autoRestarted;
         const finishedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+        failureStreaks.delete(threadId);
         yield* notifyThread(jobId, threadId, "completed", summary, detail);
         yield* updateJob(
           jobId,
@@ -2742,10 +2817,10 @@ export const ReleaseServiceLive = Layer.effect(
                   ? squashed.message
                   : String(squashed);
             const partial = outcome.build === "succeeded";
-            yield* notifyThread(
+            yield* reportFailure(
               jobId,
               threadId,
-              "failed",
+              "deploy",
               partial ? "Deploy only partly finished" : "Deploy failed",
               partial && isAppInstall ? reason + "\n" + describeAppRevisions(outcome) : reason,
             );

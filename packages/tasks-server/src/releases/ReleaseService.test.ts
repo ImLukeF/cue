@@ -1122,6 +1122,85 @@ it.effect(
   },
 );
 
+it.effect("a failed deploy wakes its thread to fix it, and stops after three in a row", () => {
+  const tmp = createTempGitRepo("cue-release-wake-");
+  const { restore: restoreCueHome } = withTempCueHome("cue-home-wake-");
+  const threadId = ThreadId.make("thread-deploy-wake");
+  const projectId = ProjectId.make("project-deploy-wake");
+  const dispatched: Array<{ readonly type: string; readonly text?: string }> = [];
+
+  const testLayer = ReleaseServiceLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: () =>
+            Effect.succeed({
+              id: threadId,
+              projectId,
+              title: "Wake test",
+              branch: "main",
+            } as never),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command as never);
+              return {} as never;
+            }),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: () =>
+            Effect.succeedSome({
+              projectId,
+              title: TrimmedNonEmptyString.make("Wake Test"),
+              workspaceRoot: TrimmedNonEmptyString.make(tmp),
+              scripts: [],
+            } as never),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const releases = yield* ReleaseService;
+    const deploy = Effect.fn(function* (command: string) {
+      const started = yield* releases.start({ kind: "deploy", threadId, command });
+      yield* releases.stream.pipe(
+        Stream.filter((jobs) =>
+          jobs.some((job) => job.id === started.id && job.status !== "running"),
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+    });
+    const fail = "echo 'compile failed' >&2; exit 1";
+    for (let index = 0; index < 4; index += 1) yield* deploy(fail);
+    expect(dispatched.map((command) => command.type)).toEqual([
+      "message.dispatch",
+      "message.dispatch",
+      "message.dispatch",
+      "thread.notification.record",
+    ]);
+    expect(dispatched[0]?.text).toContain("compile failed");
+    expect(dispatched[0]?.text).toContain("call thread_deploy again");
+    expect(dispatched[2]?.text).toContain("Do not deploy again");
+
+    // A deploy that works starts the count again.
+    yield* deploy("true");
+    yield* deploy(fail);
+    expect(dispatched.slice(4).map((command) => command.type)).toEqual([
+      "thread.notification.record",
+      "message.dispatch",
+    ]);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        restoreCueHome();
+        NodeFS.rmSync(tmp, { recursive: true, force: true });
+      }),
+    ),
+    Effect.provide(testLayer),
+  );
+});
+
 it.effect("does not push to origin/main when the deploy build fails", () => {
   const tmp = createTempGitRepo("cue-release-failbuild-");
   const origin = NodeFS.mkdtempSync(

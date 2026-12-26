@@ -10,7 +10,7 @@ import {
 export const ReleaseToolkit = Toolkit.make(
   Tool.make("thread_deploy", {
     description:
-      "Deploy this thread's work, exactly like the Deploy button: merges the thread's latest commit to the project's main branch, then runs the project's deploy command in a temporary copy. Call it only when the user asks you to deploy in this turn. Commit your work first. It runs in the background; the result is posted to this thread when it finishes.",
+      "Deploy this thread's work, exactly like the Deploy button: merges the thread's latest commit to the project's main branch, then runs the project's deploy command in a temporary copy. Call it when the user asks you to deploy, or when their instructions say finished work ships without asking. Commit your work first. It runs in the background, so end your turn; the result is posted to this thread, and a failure wakes you to fix it.",
     success: McpSchema.CallToolResult,
     failure: OrchestratorMcpFailure,
   })
