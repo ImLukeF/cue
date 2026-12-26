@@ -10,12 +10,9 @@ import {
   studioThreadBucket,
   type StudioThreadBucket,
 } from "@t3tools/client-runtime/studio-threads";
-import {
-  AuthFilesystemWriteScope,
-  AuthOrchestrationOperateScope,
-  isStudioProject,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthFilesystemWriteScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural } from "gt-i18n";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
@@ -42,10 +39,9 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirm, dismissKeyboard, prompt } from "../../ui/uikit.ts";
-import { FilterChips } from "../forge/ForgeUI.tsx";
 import { archiveThread, settleThread, unsettleThread } from "../home/threadListActions.ts";
 import { Note, ToggleRow } from "../settings/controls.tsx";
-import { StudioThreadRow } from "./StudioSignalPill.tsx";
+import { StudioFilterChips, StudioThreadRow } from "./StudioSignalPill.tsx";
 import {
   reportStudioResult,
   STUDIO_FILES_DIR,
@@ -205,7 +201,7 @@ function ThreadsPage(props: PageProps) {
         </View>
       )}
       {children.length === 0 ? null : (
-        <FilterChips<ThreadFilter>
+        <StudioFilterChips<ThreadFilter>
           key="filter"
           options={[
             { value: "all", label: m(msg({ context: "filter, every thread" })`All`) },

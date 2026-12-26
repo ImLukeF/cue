@@ -7,7 +7,7 @@ import {
   shellSnapshotSequence,
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/shell";
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";

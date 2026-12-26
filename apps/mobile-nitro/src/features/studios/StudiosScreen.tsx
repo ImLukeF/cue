@@ -2,12 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { deriveHomeEmptyState } from "@t3tools/client-runtime/state/workspace";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  isStudioProject,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import { msg, part, plural } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";

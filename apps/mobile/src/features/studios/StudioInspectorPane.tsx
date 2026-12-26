@@ -1,10 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import {
-  isStudioProject,
-  type EnvironmentId,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import { useGT } from "gt-react-native";
 import { use, useState } from "react";
 import { View } from "react-native";

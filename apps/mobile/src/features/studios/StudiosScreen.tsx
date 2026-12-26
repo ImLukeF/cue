@@ -5,12 +5,9 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { resolveStudioSummaryKinds } from "@t3tools/client-runtime/studio-threads";
-import {
-  AuthOrchestrationOperateScope,
-  isStudioProject,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import { part, plural, T, useGT, Var } from "gt-react-native";
 import { use, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, View } from "react-native";

@@ -23,15 +23,10 @@ import {
   sortStudioThreads,
   type StudioSummaryKinds,
 } from "@t3tools/client-runtime/studio-threads";
-import {
-  isStudioProject,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";

@@ -1,4 +1,3 @@
-import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
   botRecentlyActive,
   type ConnectedBot,
@@ -6,15 +5,17 @@ import {
   connectedBots,
   MCP_APPS,
 } from "@t3tools/client-runtime/bot-apps";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { AuthAccessReadScope, AuthAccessWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 import { useNavigation } from "nitro-ui-navigation";
@@ -36,7 +37,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { confirmAlert, showAlert } from "../../ui/uikit.ts";
 import { Note, SettingsPage } from "../settings/controls.tsx";
-import { EnvironmentPicker, useSettingsTarget } from "../settings/EnvironmentPicker.tsx";
+import { SettingsFilterBar, useSettingsScopeFilter } from "../settings/EnvironmentPicker.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { BOT_LOGOS } from "./botLogos.ts";
 
@@ -47,9 +48,11 @@ const LOGO_STYLE = { cornerRadius: 10 } as const;
 /** apps/mobile's Bots page: the outside bots connected to Cue over MCP, and connecting another. */
 export function BotsScreen() {
   const m = useMessages();
-  const { targets, target } = useSettingsTarget();
+  const { availableTargets, selectedTargets } = useSettingsScopeFilter();
+  const target = selectedTargets[0] ?? availableTargets[0] ?? null;
   return (
     <SettingsPage>
+      <SettingsFilterBar title={m(msg("Bots"))} />
       <Note>
         {m(
           msg(
@@ -57,7 +60,6 @@ export function BotsScreen() {
           ),
         )}
       </Note>
-      <EnvironmentPicker targets={targets} selected={target} />
       {target === null ? (
         <Note>{m(msg("Connect to an environment first."))}</Note>
       ) : (
@@ -196,7 +198,7 @@ function ConnectedRow(props: {
   const now = useNowMinuteMs();
   const canDisconnect = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const [busy, setBusy] = useState(false);
-  const time = formatCompactRelativeTime(
+  const time = formatRelativeTimeLabel(
     DateTime.formatIso(bot.lastUsedAt ?? bot.connectedAt),
     m,
     now,

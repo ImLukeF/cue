@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type StudioCreateResult,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { StudioCreateResult } from "@t3tools/contracts/project";
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
@@ -26,9 +23,9 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard } from "../../ui/uikit.ts";
-import { FilterChips } from "../forge/ForgeUI.tsx";
 import { newChatTargetsAtom } from "../newChat/newChatContext.ts";
 import { Note } from "../settings/controls.tsx";
+import { StudioFilterChips } from "./StudioSignalPill.tsx";
 import { reportStudioResult, studioEligibleProjectsAtom } from "./studioState.ts";
 
 const MAX_NAME_LENGTH = 200;
@@ -53,7 +50,7 @@ export function NewStudioScreen() {
       ?.environmentId ?? null;
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const modelSelection = defaultNewThreadModel(config, null);
+  const modelSelection = defaultNewThreadModel(config, null, null);
   const projects = eligible.filter((project) => project.environmentId === environmentId);
   const ready = environmentId !== null && canOperate && modelSelection !== null && pending === null;
   const trimmedName = name.trim();
@@ -136,7 +133,7 @@ export function NewStudioScreen() {
         onSelect={setMode}
       />
       {targets.length < 2 || environmentId === null ? null : (
-        <FilterChips
+        <StudioFilterChips<EnvironmentId>
           key="environment"
           options={targets.map((target) => ({
             value: target.environmentId,

@@ -182,3 +182,39 @@ export function StudioThreadRow(props: {
     </View>
   );
 }
+
+/** Single-select horizontal chip row for Studio environment and thread filters. */
+export function StudioFilterChips<T extends string>(props: {
+  readonly options: ReadonlyArray<{ readonly value: T; readonly label: string }>;
+  readonly selected: T;
+  readonly onSelect: (value: T) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      {props.options.map((option) => {
+        const active = option.value === props.selected;
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => props.onSelect(option.value)}
+            layout={{ paddingHorizontal: 12, paddingVertical: 6 }}
+            style={{
+              background: active ? theme.primary : theme.groupedCard,
+              cornerRadius: 999,
+            }}
+          >
+            <Text
+              fontSize={13}
+              fontWeight={active ? "semibold" : "medium"}
+              color={active ? theme.primaryForeground : theme.foreground}
+              numberOfLines={1}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

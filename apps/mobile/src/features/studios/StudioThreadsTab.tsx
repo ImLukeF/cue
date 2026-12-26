@@ -7,7 +7,8 @@ import {
   studioThreadBucket,
   type StudioThreadBucket,
 } from "@t3tools/client-runtime/studio-threads";
-import { AuthOrchestrationOperateScope, type ThreadId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ReactElement } from "react";
 import { Platform, View, type TextInputInstance } from "react-native";

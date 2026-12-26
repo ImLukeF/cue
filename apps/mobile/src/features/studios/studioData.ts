@@ -6,13 +6,10 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import { isStudioChildThread, sortStudioThreads } from "@t3tools/client-runtime/studio-threads";
-import {
-  isStudioProject,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 import {
   buildModelOptions,
