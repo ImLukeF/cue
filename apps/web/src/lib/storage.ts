@@ -197,8 +197,8 @@ function isKeyedItem(value: unknown): value is KeyedItem {
   );
 }
 
-function isTabRecord(value: TabMergedField | undefined): value is Record<string, unknown> {
-  return value !== undefined && !Array.isArray(value);
+function isTabRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readKeyedItems(value: unknown): ReadonlyArray<KeyedItem> | undefined {
@@ -222,8 +222,8 @@ export function createTabMergedStorage(
   let lastWrite: { text: string; value: StorageValue<RecordFields> } | null = null;
   const forgotten = new Set<string>();
 
-  const readStored = (text: unknown) => {
-    if (text === lastWrite?.text) return lastWrite?.value;
+  const readStored = (text: unknown): StorageValue<RecordFields> | null => {
+    if (lastWrite !== null && text === lastWrite.text) return lastWrite.value;
     try {
       return parse(text);
     } catch {
@@ -238,7 +238,7 @@ export function createTabMergedStorage(
       try {
         text = storage().getItem(name);
       } catch {}
-      return (baseline = parse(text));
+      return (baseline = readStored(text));
     },
     setItem: (name, value) => {
       if (forgotten.size === 0 && baseline && Equal.equals(baseline, value)) return;
@@ -247,29 +247,27 @@ export function createTabMergedStorage(
         const stored = readStored(storage().getItem(name));
         const state: RecordFields = { ...value.state };
         const storedState =
-          stored &&
-          stored.version === value.version &&
-          typeof stored.state === "object" &&
-          stored.state !== null
+          stored && stored.version === value.version && isTabRecord(stored.state)
             ? stored.state
             : null;
-        const baselineState =
-          baseline && typeof baseline.state === "object" && baseline.state !== null
-            ? baseline.state
-            : null;
-        if (storedState) {
-          for (const [field, local] of Object.entries(value.state)) {
+        const baselineState = baseline && isTabRecord(baseline.state) ? baseline.state : null;
+        for (const [field, local] of Object.entries(value.state)) {
+          if (Array.isArray(local)) {
+            const localItems = local.filter(isKeyedItem);
+            state[field] = storedState
+              ? mergeTabArray(
+                  readKeyedItems(storedState[field]),
+                  localItems,
+                  readKeyedItems(baselineState?.[field]) ?? [],
+                  (item) => item.id,
+                )
+              : dedupeByKey(localItems, (item) => item.id);
+            continue;
+          }
+          if (!isTabRecord(local)) continue;
+          if (storedState) {
             const storedField = storedState[field];
             const baselineField = baselineState?.[field];
-            if (!isTabRecord(local)) {
-              state[field] = mergeTabArray(
-                readKeyedItems(storedField),
-                local.filter(isKeyedItem),
-                readKeyedItems(baselineField) ?? [],
-                (item) => item.id,
-              );
-              continue;
-            }
             const mergedRecord = mergeTabRecord(
               isTabRecord(storedField) ? storedField : undefined,
               local,
@@ -277,6 +275,10 @@ export function createTabMergedStorage(
             );
             for (const key of forgotten) delete mergedRecord[key];
             state[field] = mergedRecord;
+          } else if (forgotten.size > 0) {
+            const cleaned = { ...local };
+            for (const key of forgotten) delete cleaned[key];
+            state[field] = cleaned;
           }
         }
         const merged = { ...value, state };
