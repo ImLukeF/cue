@@ -8,11 +8,10 @@ import {
   AuthSettingsWriteScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { RelayManagedEndpoint } from "@t3tools/contracts/relay";
-import { parseUrl } from "@t3tools/shared/url";
 import { type M, mSource, msg } from "gt-i18n";
 
 import type { RelayEnvironmentDiscoveryState } from "./relay/discovery.ts";
+import { t3ConnectMcpUrl } from "./t3ConnectState.ts";
 
 export type McpAppId =
   | "openclaw"
@@ -259,29 +258,6 @@ export const mcpApprovalStep = (app: McpApp | null, resolve: M = mSource): strin
     : resolve(
         msg`When ${{ app: app.name }} opens the sign-in page, choose what it may do and approve with your Cue Connect account.`,
       );
-
-// The URL ends up in commands people paste into a shell, so only plain DNS names pass.
-const TUNNEL_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
-
-/**
- * An environment's MCP URL on its T3 Connect tunnel, or null. This machine reports its own
- * tunnel hostname; a saved machine's comes from T3 Connect, and only a tunnel counts there,
- * since a publish-only link registers its local address as `manual`.
- */
-export function t3ConnectMcpUrl(input: {
-  readonly thisMachine: boolean;
-  readonly tunnelHostname: string | undefined;
-  readonly relayEndpoint: RelayManagedEndpoint | undefined;
-}): string | null {
-  const url = input.thisMachine
-    ? parseUrl(`https://${input.tunnelHostname ?? ""}`)
-    : input.relayEndpoint?.providerKind === "cloudflare_tunnel"
-      ? parseUrl(input.relayEndpoint.httpBaseUrl)
-      : null;
-  return url?.protocol === "https:" && TUNNEL_HOSTNAME.test(url.hostname)
-    ? `${url.origin}/mcp`
-    : null;
-}
 
 /** Whether a phone can hand out a machine's MCP URL, from the account's machine list alone. */
 export type RemoteMcpGate =

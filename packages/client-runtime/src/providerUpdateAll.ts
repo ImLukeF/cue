@@ -68,13 +68,13 @@ export function isProviderUpdateCandidate(
   );
 }
 
-function collectProviderUpdateCandidates(
+export function collectProviderUpdateCandidates(
   providers: ReadonlyArray<ServerProvider>,
 ): ProviderUpdateCandidate[] {
   return dedupeProvidersByDriver(providers.filter(isProviderUpdateCandidate));
 }
 
-function hasOneClickUpdateProviderCandidate(
+export function hasOneClickUpdateProviderCandidate(
   candidate: ProviderUpdateCandidate,
   providers: ReadonlyArray<ServerProvider>,
 ): boolean {

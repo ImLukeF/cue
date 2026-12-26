@@ -134,20 +134,87 @@ export function mergeTabRecord<V>(
   return merged;
 }
 
-type TabMergedField = Record<string, unknown> | ReadonlyArray<unknown>;
-type RecordFields = Record<string, TabMergedField>;
-
-function isTabRecord(value: TabMergedField | undefined): value is Record<string, unknown> {
-  return value !== undefined && !Array.isArray(value);
+function dedupeByKey<T>(items: ReadonlyArray<T>, keyOf: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
-/** Local storage for a store of keyed records (and top-level lists) that keeps other tabs' edits. */
-export function createTabMergedStorage(): PersistStorage<RecordFields> & {
+/** Applies only the keyed items `local` added, edited, or removed since `baseline` over `stored`. */
+export function mergeTabArray<T>(
+  stored: ReadonlyArray<T> | undefined,
+  local: ReadonlyArray<T>,
+  baseline: ReadonlyArray<T>,
+  keyOf: (item: T) => string,
+): T[] {
+  if (Equal.equals(local, baseline)) return dedupeByKey(stored ?? local, keyOf);
+  if (stored === undefined || Equal.equals(stored, baseline)) return dedupeByKey(local, keyOf);
+
+  const baselineByKey = new Map(baseline.map((item) => [keyOf(item), item]));
+  const localByKey = new Map(local.map((item) => [keyOf(item), item]));
+  const merged: T[] = [];
+  const seen = new Set<string>();
+
+  for (const item of stored) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    const baseItem = baselineByKey.get(key);
+    const localItem = localByKey.get(key);
+    if (localItem === undefined) {
+      if (baseItem !== undefined) continue;
+      merged.push(item);
+      seen.add(key);
+      continue;
+    }
+    merged.push(baseItem !== undefined && !Equal.equals(localItem, baseItem) ? localItem : item);
+    seen.add(key);
+  }
+  for (const item of local) {
+    const key = keyOf(item);
+    if (seen.has(key) || baselineByKey.has(key)) continue;
+    merged.push(item);
+    seen.add(key);
+  }
+  return merged;
+}
+
+type KeyedItem = { readonly id: string };
+type TabMergedField = Record<string, unknown> | ReadonlyArray<KeyedItem>;
+type RecordFields = Record<string, TabMergedField>;
+
+function isKeyedItem(value: unknown): value is KeyedItem {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof (value as { readonly id: unknown }).id === "string"
+  );
+}
+
+function isTabRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readKeyedItems(value: unknown): ReadonlyArray<KeyedItem> | undefined {
+  return Array.isArray(value) ? value.filter(isKeyedItem) : undefined;
+}
+
+/** Local storage for a store of keyed records (and id-keyed lists) that keeps other tabs' edits. */
+export function createTabMergedStorage(
+  baseStorage?: Partial<StateStorage> | null,
+): PersistStorage<RecordFields> & {
   /** Also drops an entry that only another tab saved, with the next write. */
   forget: (key: string) => void;
 } {
-  const memory = createMemoryStorage();
-  const storage = () => (typeof window === "undefined" ? memory : window.localStorage);
+  const fallback = baseStorage ? resolveStorage(baseStorage) : createMemoryStorage();
+  const storage = () =>
+    baseStorage ? fallback : typeof window === "undefined" ? fallback : window.localStorage;
   const parse = (text: unknown) =>
     typeof text === "string" ? (JSON.parse(text) as StorageValue<RecordFields> | null) : null;
   /** This tab's own state as of its last read or write; entries it still matches were not edited here. */
@@ -155,8 +222,8 @@ export function createTabMergedStorage(): PersistStorage<RecordFields> & {
   let lastWrite: { text: string; value: StorageValue<RecordFields> } | null = null;
   const forgotten = new Set<string>();
 
-  const readStored = (text: unknown) => {
-    if (text === lastWrite?.text) return lastWrite?.value;
+  const readStored = (text: unknown): StorageValue<RecordFields> | null => {
+    if (lastWrite !== null && text === lastWrite.text) return lastWrite.value;
     try {
       return parse(text);
     } catch {
@@ -171,7 +238,7 @@ export function createTabMergedStorage(): PersistStorage<RecordFields> & {
       try {
         text = storage().getItem(name);
       } catch {}
-      return (baseline = parse(text));
+      return (baseline = readStored(text));
     },
     setItem: (name, value) => {
       if (forgotten.size === 0 && baseline && Equal.equals(baseline, value)) return;
@@ -179,18 +246,28 @@ export function createTabMergedStorage(): PersistStorage<RecordFields> & {
         // A failed read or write leaves the baseline alone, so the next change saves this one too.
         const stored = readStored(storage().getItem(name));
         const state: RecordFields = { ...value.state };
-        if (stored && stored.version === value.version) {
-          for (const [field, local] of Object.entries(value.state)) {
-            if (!isTabRecord(local)) {
-              const storedField = stored.state[field];
-              state[field] =
-                Equal.equals(local, baseline?.state[field]) && Array.isArray(storedField)
-                  ? storedField
-                  : local;
-              continue;
-            }
-            const storedField = stored.state[field];
-            const baselineField = baseline?.state[field];
+        const storedState =
+          stored && stored.version === value.version && isTabRecord(stored.state)
+            ? stored.state
+            : null;
+        const baselineState = baseline && isTabRecord(baseline.state) ? baseline.state : null;
+        for (const [field, local] of Object.entries(value.state)) {
+          if (Array.isArray(local)) {
+            const localItems = local.filter(isKeyedItem);
+            state[field] = storedState
+              ? mergeTabArray(
+                  readKeyedItems(storedState[field]),
+                  localItems,
+                  readKeyedItems(baselineState?.[field]) ?? [],
+                  (item) => item.id,
+                )
+              : dedupeByKey(localItems, (item) => item.id);
+            continue;
+          }
+          if (!isTabRecord(local)) continue;
+          if (storedState) {
+            const storedField = storedState[field];
+            const baselineField = baselineState?.[field];
             const mergedRecord = mergeTabRecord(
               isTabRecord(storedField) ? storedField : undefined,
               local,
@@ -198,6 +275,10 @@ export function createTabMergedStorage(): PersistStorage<RecordFields> & {
             );
             for (const key of forgotten) delete mergedRecord[key];
             state[field] = mergedRecord;
+          } else if (forgotten.size > 0) {
+            const cleaned = { ...local };
+            for (const key of forgotten) delete cleaned[key];
+            state[field] = cleaned;
           }
         }
         const merged = { ...value, state };

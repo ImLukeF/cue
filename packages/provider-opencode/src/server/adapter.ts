@@ -3418,7 +3418,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           switch (part.type) {
             case "text":
             case "reasoning":
-              yield* settleRetry(state, turn);
               yield* emitTextPart(state, turn, part);
               return;
             case "tool":
