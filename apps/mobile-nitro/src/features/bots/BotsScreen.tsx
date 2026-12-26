@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   botRecentlyActive,
   type ConnectedBot,
@@ -26,18 +27,20 @@ import { type ReactNode, useState } from "react";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { authEnvironment } from "../../state/auth.ts";
+import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { confirmAlert, showAlert } from "../../ui/uikit.ts";
 import { Note, SettingsPage } from "../settings/controls.tsx";
-import { SettingsFilterBar, useSettingsScopeFilter } from "../settings/EnvironmentPicker.tsx";
+import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { BOT_LOGOS } from "./botLogos.ts";
 
@@ -48,11 +51,34 @@ const LOGO_STYLE = { cornerRadius: 10 } as const;
 /** apps/mobile's Bots page: the outside bots connected to Cue over MCP, and connecting another. */
 export function BotsScreen() {
   const m = useMessages();
-  const { availableTargets, selectedTargets } = useSettingsScopeFilter();
-  const target = selectedTargets[0] ?? availableTargets[0] ?? null;
+  const targets = useAtomValue(settingsTargetsAtom);
+  const symbolOf = useEnvironmentSymbol();
+  const [chosen, setChosen] = useState<EnvironmentId | null>(null);
+  const target = targets.find((entry) => entry.environmentId === chosen) ?? targets[0] ?? null;
+  const envGroup = m(msg({ context: "filter menu heading" })`Environment`);
   return (
     <SettingsPage>
-      <SettingsFilterBar title={m(msg("Bots"))} />
+      <NavigationBar
+        itemStyle="standard"
+        title={{
+          text: m(msg("Bots")),
+          ...(target !== null && targets.length > 1 ? { subtitle: target.label } : {}),
+        }}
+        {...(targets.length > 1
+          ? {
+              filters: {
+                items: targets.map((entry) => ({
+                  id: entry.environmentId,
+                  title: entry.label,
+                  systemImage: symbolOf(entry.environmentId),
+                  group: envGroup,
+                  on: entry.environmentId === target?.environmentId,
+                })),
+                onSelect: (id) => setChosen(id as EnvironmentId),
+              },
+            }
+          : {})}
+      />
       <Note>
         {m(
           msg(

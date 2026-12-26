@@ -134,20 +134,65 @@ export function mergeTabRecord<V>(
   return merged;
 }
 
-type TabMergedField = Record<string, unknown> | ReadonlyArray<unknown>;
+/** Applies only the keyed items `local` added, edited, or removed since `baseline` over `stored`. */
+export function mergeTabArray<T>(
+  stored: ReadonlyArray<T> | undefined,
+  local: ReadonlyArray<T>,
+  baseline: ReadonlyArray<T>,
+  keyOf: (item: T) => string,
+): T[] {
+  if (Equal.equals(local, baseline)) return stored ? [...stored] : [...local];
+  if (stored === undefined || Equal.equals(stored, baseline)) return [...local];
+
+  const baselineByKey = new Map(baseline.map((item) => [keyOf(item), item]));
+  const localByKey = new Map(local.map((item) => [keyOf(item), item]));
+  const merged: T[] = [];
+  const seen = new Set<string>();
+
+  for (const item of stored) {
+    const key = keyOf(item);
+    const baseItem = baselineByKey.get(key);
+    const localItem = localByKey.get(key);
+    if (localItem === undefined) {
+      if (baseItem !== undefined) continue;
+      merged.push(item);
+      seen.add(key);
+      continue;
+    }
+    merged.push(baseItem !== undefined && !Equal.equals(localItem, baseItem) ? localItem : item);
+    seen.add(key);
+  }
+  for (const item of local) {
+    const key = keyOf(item);
+    if (seen.has(key) || baselineByKey.has(key)) continue;
+    merged.push(item);
+    seen.add(key);
+  }
+  return merged;
+}
+
+type KeyedItem = { readonly id: string };
+type TabMergedField = Record<string, unknown> | ReadonlyArray<KeyedItem>;
 type RecordFields = Record<string, TabMergedField>;
 
 function isTabRecord(value: TabMergedField | undefined): value is Record<string, unknown> {
   return value !== undefined && !Array.isArray(value);
 }
 
-/** Local storage for a store of keyed records (and top-level lists) that keeps other tabs' edits. */
-export function createTabMergedStorage(): PersistStorage<RecordFields> & {
+function isTabArray(value: TabMergedField | undefined): value is ReadonlyArray<KeyedItem> {
+  return Array.isArray(value);
+}
+
+/** Local storage for a store of keyed records (and id-keyed lists) that keeps other tabs' edits. */
+export function createTabMergedStorage(
+  baseStorage?: Partial<StateStorage> | null,
+): PersistStorage<RecordFields> & {
   /** Also drops an entry that only another tab saved, with the next write. */
   forget: (key: string) => void;
 } {
-  const memory = createMemoryStorage();
-  const storage = () => (typeof window === "undefined" ? memory : window.localStorage);
+  const fallback = baseStorage ? resolveStorage(baseStorage) : createMemoryStorage();
+  const storage = () =>
+    baseStorage ? fallback : typeof window === "undefined" ? fallback : window.localStorage;
   const parse = (text: unknown) =>
     typeof text === "string" ? (JSON.parse(text) as StorageValue<RecordFields> | null) : null;
   /** This tab's own state as of its last read or write; entries it still matches were not edited here. */
@@ -181,16 +226,17 @@ export function createTabMergedStorage(): PersistStorage<RecordFields> & {
         const state: RecordFields = { ...value.state };
         if (stored && stored.version === value.version) {
           for (const [field, local] of Object.entries(value.state)) {
-            if (!isTabRecord(local)) {
-              const storedField = stored.state[field];
-              state[field] =
-                Equal.equals(local, baseline?.state[field]) && Array.isArray(storedField)
-                  ? storedField
-                  : local;
-              continue;
-            }
             const storedField = stored.state[field];
             const baselineField = baseline?.state[field];
+            if (!isTabRecord(local)) {
+              state[field] = mergeTabArray(
+                isTabArray(storedField) ? storedField : undefined,
+                local,
+                isTabArray(baselineField) ? baselineField : [],
+                (item) => item.id,
+              );
+              continue;
+            }
             const mergedRecord = mergeTabRecord(
               isTabRecord(storedField) ? storedField : undefined,
               local,

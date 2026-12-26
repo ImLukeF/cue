@@ -3,7 +3,7 @@ import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
-import { createMemoryStorage } from "./lib/storage";
+import { createMemoryStorage, createTabMergedStorage } from "./lib/storage";
 import {
   hostRightPanel,
   isPreviewFileSurface,
@@ -1468,5 +1468,37 @@ describe("pinned tabs", () => {
     expect(useRightPanelStore.getState().pinnedSurfaces.map((surface) => surface.id)).toEqual([
       "feature:tasks.automations",
     ]);
+  });
+
+  it("merges pinned tab additions and removals across independent browser tabs", async () => {
+    const shared = createMemoryStorage();
+    const tabA = createTabMergedStorage(shared);
+    const tabB = createTabMergedStorage(shared);
+    const key = "right-panel";
+    const pin = (id: string) => ({ id, kind: "feature", featureSurfaceId: id });
+
+    expect(await tabA.getItem(key)).toBeNull();
+    expect(await tabB.getItem(key)).toBeNull();
+
+    tabA.setItem(key, { version: 1, state: { pinnedSurfaces: [pin("a")], byThreadKey: {} } });
+    // An untouched tab writing another field must not drop pins saved while storage was empty.
+    tabB.setItem(key, { version: 1, state: { pinnedSurfaces: [], byThreadKey: { t1: {} } } });
+    expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("a")]);
+
+    // Concurrent additions from initially empty storage combine without clobbering.
+    tabB.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("b")], byThreadKey: { t1: {} } },
+    });
+    expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("a"), pin("b")]);
+
+    // Sync both tabs on [a, b]; Tab A removes a while Tab B adds c.
+    expect((await tabB.getItem(key))?.state.pinnedSurfaces).toEqual([pin("a"), pin("b")]);
+    tabA.setItem(key, { version: 1, state: { pinnedSurfaces: [pin("b")], byThreadKey: {} } });
+    tabB.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("a"), pin("b"), pin("c")], byThreadKey: { t1: {} } },
+    });
+    expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("b"), pin("c")]);
   });
 });
