@@ -763,6 +763,7 @@ function ThreadRouteHeader(
     readonly originLabel: string | null;
   },
 ) {
+  const gt = useGT();
   const m = useMessages();
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
@@ -776,10 +777,13 @@ function ThreadRouteHeader(
     ...headerProps
   } = props;
   const studio = useThreadHeaderStudio(routeStudio);
-  const projectTitle = project
-    ? (scratchProjectDefaultLabel(project, m) ??
-      resolveProjectDisplayTitle(project, projects, projectGroupingSettings))
-    : null;
+  const projectTitle =
+    routeStudio?.kind === "main"
+      ? gt`Studio`
+      : project
+        ? (scratchProjectDefaultLabel(project, m) ??
+          resolveProjectDisplayTitle(project, projects, projectGroupingSettings))
+        : null;
   const subtitle =
     statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
   return (

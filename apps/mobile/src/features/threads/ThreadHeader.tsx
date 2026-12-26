@@ -248,12 +248,31 @@ export function ThreadHeader(props: {
     });
   }
   menuItems.push(...(props.activityMenu?.items ?? []));
-  const threadMenu: AppBarMenu | null = gitMenu
-    ? { ...gitMenu, items: [...menuItems, ...gitMenu.items] }
-    : menuItems.length > 0
-      ? { title: gt`More actions`, icon: "ellipsis", items: menuItems }
-      : null;
-  const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
+  const isStudioMain = studio?.kind === "main";
+  if (isStudioMain && terminalMenu) {
+    menuItems.push({
+      id: "studio-terminal",
+      title: terminalMenu.title,
+      icon: "terminal",
+      items: terminalMenu.items,
+    });
+  }
+  const threadMenu: AppBarMenu | null = isStudioMain
+    ? menuItems.length > 0 || (gitMenu?.items.length ?? 0) > 0
+      ? {
+          title: gt`More actions`,
+          icon: "ellipsis",
+          items: [...menuItems, ...(gitMenu?.items ?? [])],
+        }
+      : null
+    : gitMenu
+      ? { ...gitMenu, items: [...menuItems, ...gitMenu.items] }
+      : menuItems.length > 0
+        ? { title: gt`More actions`, icon: "ellipsis", items: menuItems }
+        : null;
+  const menus = [threadMenu, isStudioMain ? null : terminalMenu].filter(
+    (menu): menu is AppBarMenu => menu != null,
+  );
 
   const bar = (
     <AppBar
