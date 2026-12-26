@@ -2084,17 +2084,28 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       }),
       migrate: migratePersistedRightPanelState,
       merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<RightPanelStoreState>;
+        const isRecord = (value: unknown): value is Record<string, unknown> =>
+          typeof value === "object" && value !== null && !Array.isArray(value);
+        const saved = isRecord(persisted) ? persisted : {};
         return {
           ...current,
-          ...saved,
+          byThreadKey: isRecord(saved.byThreadKey)
+            ? (saved.byThreadKey as Record<string, ThreadRightPanelState>)
+            : {},
+          threadPanelVisibilityByThreadKey: isRecord(saved.threadPanelVisibilityByThreadKey)
+            ? (saved.threadPanelVisibilityByThreadKey as Record<string, ThreadPanelVisibility>)
+            : {},
+          terminalObservationsByThreadKey: isRecord(saved.terminalObservationsByThreadKey)
+            ? (saved.terminalObservationsByThreadKey as Record<string, PanelTerminalObservation>)
+            : {},
           pinnedSurfaces: decodePinnedSurfaces(saved.pinnedSurfaces),
         };
       },
       onRehydrateStorage: () => (state) => {
         for (const thread of Object.values(state?.byThreadKey ?? {})) {
+          if (!Array.isArray(thread?.surfaces)) continue;
           for (const surface of thread.surfaces) {
-            if (surface.kind === "file") {
+            if (surface?.kind === "file") {
               lastFileRevealRequestId = Math.max(lastFileRevealRequestId, surface.revealRequestId);
             }
           }

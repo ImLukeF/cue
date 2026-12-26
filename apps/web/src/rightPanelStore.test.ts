@@ -1533,4 +1533,26 @@ describe("pinned tabs", () => {
     });
     expect((await recoveredA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("d")]);
   });
+
+  it("falls back to empty records when hydrating malformed current-version persisted state", async () => {
+    const { storage, name, version } = useRightPanelStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      version: version!,
+      state: {
+        byThreadKey: null,
+        threadPanelVisibilityByThreadKey: null,
+        terminalObservationsByThreadKey: null,
+        pinnedSurfaces: [null],
+      } as never,
+    });
+
+    await useRightPanelStore.persist.rehydrate();
+    useRightPanelStore.getState().openFile(refA, "src/recovered.ts");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/recovered.ts"]);
+    expect(useRightPanelStore.getState().pinnedSurfaces).toEqual([]);
+  });
 });
