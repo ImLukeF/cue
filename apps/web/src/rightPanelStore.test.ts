@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -1554,5 +1554,34 @@ describe("pinned tabs", () => {
       ),
     ).toEqual(["file:src/recovered.ts"]);
     expect(useRightPanelStore.getState().pinnedSurfaces).toEqual([]);
+
+    // Nested malformed entries (null surfaces, null visibility/observations) must also hydrate safely.
+    const keyA = scopedThreadKey(refA);
+    const keyB = scopedThreadKey(refB);
+    await storage!.setItem(name!, {
+      version: version!,
+      state: {
+        byThreadKey: {
+          [keyA]: { isOpen: true, activeSurfaceId: null, surfaces: null },
+          [keyB]: { isOpen: true, activeSurfaceId: "file:bad", surfaces: [null, { kind: "file" }] },
+        },
+        threadPanelVisibilityByThreadKey: { [keyA]: null },
+        terminalObservationsByThreadKey: { [keyA]: null },
+        pinnedSurfaces: [null],
+      } as never,
+    });
+    await useRightPanelStore.persist.rehydrate();
+    useRightPanelStore.getState().openFile(refA, "src/nested-a.ts");
+    useRightPanelStore.getState().openFile(refB, "src/nested-b.ts");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/nested-a.ts"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/nested-b.ts"]);
   });
 });

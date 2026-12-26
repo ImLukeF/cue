@@ -915,251 +915,272 @@ function normalizeRevealLine(line: number | undefined): number | null {
   return Math.max(1, Math.trunc(line));
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeTerminalObservations(value: unknown): Record<string, PanelTerminalObservation> {
+  if (!isPlainRecord(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([threadKey, entry]) => {
+      if (
+        !isPlainRecord(entry) ||
+        typeof entry.snapshotId !== "string" ||
+        !Array.isArray(entry.ids)
+      ) {
+        return [];
+      }
+      const ids = entry.ids.filter((id): id is string => typeof id === "string");
+      return [[threadKey, { ids, snapshotId: entry.snapshotId }]];
+    }),
+  );
+}
+
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
 } {
-  if (!persistedState || typeof persistedState !== "object") {
+  if (!isPlainRecord(persistedState)) {
     return { byThreadKey: {}, threadPanelVisibilityByThreadKey: {} };
   }
-  const byThreadKey =
-    "byThreadKey" in persistedState &&
-    persistedState.byThreadKey &&
-    typeof persistedState.byThreadKey === "object"
-      ? Object.fromEntries(
-          Object.entries(persistedState.byThreadKey as Record<string, ThreadRightPanelState>)
-            .filter(([threadKey]) => !isPullRequestsPanelKey(threadKey))
-            .map(([threadKey, threadState]) => {
-              const validThreadState =
-                threadState && typeof threadState === "object" ? threadState : null;
-              const renamedSurfaceIds = new Map<unknown, string>();
-              const savedIdOf = new Map<RightPanelSurface, unknown>();
-              const migratedSurfaces = Array.isArray(validThreadState?.surfaces)
-                ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
-                    if (!surface || typeof surface !== "object") return [];
-                    const kind = (surface as { kind?: string }).kind;
-                    if (kind === "thread" || kind === "side-chat") {
-                      const decoded = decodeThreadSurface(surface);
-                      return decoded === null ? [] : [decoded];
-                    }
-                    // Also drops kinds this build does not know, such as one a newer build saved.
-                    if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
-                    if (surface.kind === "linked-thread") {
-                      const decoded = decodeLinkedThreadSurface(surface);
-                      return decoded === null ? [] : [decoded];
-                    }
+  const byThreadKey = isPlainRecord(persistedState.byThreadKey)
+    ? Object.fromEntries(
+        Object.entries(persistedState.byThreadKey as Record<string, ThreadRightPanelState>)
+          .filter(([threadKey]) => !isPullRequestsPanelKey(threadKey))
+          .map(([threadKey, threadState]) => {
+            const validThreadState = isPlainRecord(threadState)
+              ? (threadState as Partial<ThreadRightPanelState>)
+              : null;
+            const renamedSurfaceIds = new Map<unknown, string>();
+            const savedIdOf = new Map<RightPanelSurface, unknown>();
+            const migratedSurfaces = Array.isArray(validThreadState?.surfaces)
+              ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
+                  if (!isPlainRecord(surface)) return [];
+                  const candidate = surface as unknown as RightPanelSurface;
+                  const kind = (surface as { kind?: string }).kind;
+                  if (kind === "thread" || kind === "side-chat") {
+                    const decoded = decodeThreadSurface(surface);
+                    return decoded === null ? [] : [decoded];
+                  }
+                  // Also drops kinds this build does not know, such as one a newer build saved.
+                  if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
+                  if (candidate.kind === "linked-thread") {
+                    const decoded = decodeLinkedThreadSurface(surface);
+                    return decoded === null ? [] : [decoded];
+                  }
+                  let normalized = candidate;
+                  if (
+                    (normalized.kind === "file" || normalized.kind === "files") &&
+                    "folderTrail" in normalized &&
+                    typeof normalized.folderTrail !== "string"
+                  ) {
+                    const { folderTrail: _invalid, ...rest } = normalized;
+                    normalized = rest;
+                  }
+                  if (normalized.kind === "file") {
                     if (
-                      (surface.kind === "file" || surface.kind === "files") &&
-                      "folderTrail" in surface &&
-                      typeof surface.folderTrail !== "string"
-                    ) {
-                      const { folderTrail: _invalid, ...rest } = surface;
-                      surface = rest;
-                    }
-                    if (surface.kind === "file") {
-                      const revealLine =
-                        typeof surface.revealLine === "number" &&
-                        Number.isFinite(surface.revealLine)
-                          ? Math.max(1, Math.trunc(surface.revealLine))
-                          : null;
-                      const revealRequestId =
-                        typeof surface.revealRequestId === "number" &&
-                        Number.isSafeInteger(surface.revealRequestId) &&
-                        surface.revealRequestId >= 0
-                          ? surface.revealRequestId
-                          : 0;
-                      const { tabMode, ...rest } = surface;
-                      return [
-                        {
-                          ...rest,
-                          revealLine,
-                          revealRequestId,
-                          ...(tabMode === "preview" &&
-                          rest.attachment === undefined &&
-                          typeof rest.id === "string" &&
-                          rest.id.startsWith("file:")
-                            ? { tabMode: "preview" as const }
-                            : {}),
-                        },
-                      ];
-                    }
-                    if (surface.kind === "pull-request") {
-                      if (
-                        typeof surface.projectId !== "string" ||
-                        typeof surface.repository !== "string" ||
-                        typeof surface.number !== "number" ||
-                        !Number.isSafeInteger(surface.number) ||
-                        surface.number < 1
-                      ) {
-                        return [];
-                      }
-                      const { environmentId, ...rest } = surface;
-                      const migrated = pullRequestSurface(
-                        withPullRequestUrlHost({
-                          ...rest,
-                          ...(typeof environmentId === "string" ? { environmentId } : {}),
-                        }),
-                      );
-                      if (migrated.id !== surface.id)
-                        renamedSurfaceIds.set(surface.id, migrated.id);
-                      savedIdOf.set(migrated, surface.id);
-                      return [migrated];
-                    }
-                    if (surface.kind === "feature") {
-                      return typeof surface.featureSurfaceId === "string" &&
-                        surface.id === `feature:${surface.featureSurfaceId}`
-                        ? [surface]
-                        : [];
-                    }
-                    if (surface.kind === "issue") {
-                      if (
-                        typeof surface.projectId !== "string" ||
-                        typeof surface.tracker !== "string" ||
-                        typeof surface.scope !== "string" ||
-                        typeof surface.key !== "string"
-                      ) {
-                        return [];
-                      }
-                      const { environmentId, ...rest } = surface;
-                      return [
-                        issueSurface({
-                          ...rest,
-                          ...(typeof environmentId === "string" ? { environmentId } : {}),
-                        }),
-                      ];
-                    }
-                    if (surface.kind !== "terminal") return [surface];
-                    if (
-                      !("resourceId" in surface) ||
-                      typeof surface.resourceId !== "string" ||
-                      surface.id !== `terminal:${surface.resourceId}`
+                      typeof normalized.id !== "string" ||
+                      typeof normalized.relativePath !== "string"
                     ) {
                       return [];
                     }
-                    const terminalIds =
-                      "terminalIds" in surface && Array.isArray(surface.terminalIds)
-                        ? [
-                            ...new Set(
-                              surface.terminalIds.filter(
-                                (terminalId): terminalId is string =>
-                                  typeof terminalId === "string",
-                              ),
-                            ),
-                          ]
-                        : [surface.resourceId];
-                    const activeTerminalId =
-                      "activeTerminalId" in surface &&
-                      typeof surface.activeTerminalId === "string" &&
-                      terminalIds.includes(surface.activeTerminalId)
-                        ? surface.activeTerminalId
-                        : (terminalIds[0] ?? surface.resourceId);
+                    const revealLine =
+                      typeof normalized.revealLine === "number" &&
+                      Number.isFinite(normalized.revealLine)
+                        ? Math.max(1, Math.trunc(normalized.revealLine))
+                        : null;
+                    const revealRequestId =
+                      typeof normalized.revealRequestId === "number" &&
+                      Number.isSafeInteger(normalized.revealRequestId) &&
+                      normalized.revealRequestId >= 0
+                        ? normalized.revealRequestId
+                        : 0;
+                    const { tabMode, ...rest } = normalized;
                     return [
                       {
-                        ...surface,
-                        terminalIds: terminalIds.length > 0 ? terminalIds : [surface.resourceId],
-                        activeTerminalId,
+                        ...rest,
+                        revealLine,
+                        revealRequestId,
+                        ...(tabMode === "preview" &&
+                        rest.attachment === undefined &&
+                        rest.id.startsWith("file:")
+                          ? { tabMode: "preview" as const }
+                          : {}),
                       },
                     ];
-                  })
-                : [];
-              const savedActiveSurfaceId = validThreadState?.activeSurfaceId;
-              // A host-less tab and a hosted one for the same pull request now share an id; one
-              // stays, the saved active one when it is among them.
-              const surfacesById = new Map<string, RightPanelSurface>();
-              for (const surface of migratedSurfaces) {
-                if (
-                  !surfacesById.has(surface.id) ||
-                  savedIdOf.get(surface) === savedActiveSurfaceId
-                )
-                  surfacesById.set(surface.id, surface);
-              }
-              const dedupedSurfaces = [...surfacesById.values()];
-              const preferredPreviewId =
-                dedupedSurfaces.find(
-                  (surface) => surface.id === savedActiveSurfaceId && isPreviewFileSurface(surface),
-                )?.id ?? dedupedSurfaces.find(isPreviewFileSurface)?.id;
-              const surfaces = dedupedSurfaces.map((surface) => {
-                if (!isPreviewFileSurface(surface) || surface.id === preferredPreviewId) {
-                  return surface;
-                }
-                const { tabMode: _tabMode, ...kept } = surface;
-                return kept;
-              });
-              const rawActiveSurfaceId =
-                typeof savedActiveSurfaceId === "string" &&
-                savedActiveSurfaceId.startsWith("side-chat:")
-                  ? `thread:${savedActiveSurfaceId.slice("side-chat:".length)}`
-                  : (renamedSurfaceIds.get(savedActiveSurfaceId) ?? savedActiveSurfaceId);
-              const persistedActiveSurfaceId = surfaces.some(
-                (surface) => surface.id === rawActiveSurfaceId,
-              )
-                ? (rawActiveSurfaceId ?? null)
-                : rawActiveSurfaceId === "pull-request"
-                  ? (surfaces.find((surface) => surface.kind === "pull-request")?.id ?? null)
-                  : null;
-              const isOpen =
-                surfaces.length > 0 &&
-                (typeof validThreadState?.isOpen === "boolean"
-                  ? validThreadState.isOpen
-                  : persistedActiveSurfaceId !== null);
-              const activeSurfaceId =
-                persistedActiveSurfaceId ??
-                (isOpen || rawActiveSurfaceId === "agents" ? (surfaces[0]?.id ?? null) : null);
-              return [
-                threadKey,
-                {
-                  isOpen,
-                  surfaces,
-                  activeSurfaceId,
-                  ...(typeof validThreadState?.proactiveDiffTurnId === "string"
-                    ? { proactiveDiffTurnId: RunId.make(validThreadState.proactiveDiffTurnId) }
-                    : {}),
-                  ...(typeof validThreadState?.proactiveSubagentsKey === "string"
-                    ? { proactiveSubagentsKey: validThreadState.proactiveSubagentsKey }
-                    : {}),
-                  ...(typeof validThreadState?.proactivePullRequestsKey === "string"
-                    ? { proactivePullRequestsKey: validThreadState.proactivePullRequestsKey }
-                    : {}),
-                  ...(Array.isArray(validThreadState?.dismissedDeviceSurfaceIds)
-                    ? {
-                        dismissedDeviceSurfaceIds:
-                          validThreadState.dismissedDeviceSurfaceIds.filter(
-                            (id): id is string => typeof id === "string",
+                  }
+                  if (normalized.kind === "pull-request") {
+                    if (
+                      typeof normalized.projectId !== "string" ||
+                      typeof normalized.repository !== "string" ||
+                      typeof normalized.number !== "number" ||
+                      !Number.isSafeInteger(normalized.number) ||
+                      normalized.number < 1
+                    ) {
+                      return [];
+                    }
+                    const { environmentId, ...rest } = normalized;
+                    const migrated = pullRequestSurface(
+                      withPullRequestUrlHost({
+                        ...rest,
+                        ...(typeof environmentId === "string" ? { environmentId } : {}),
+                      }),
+                    );
+                    if (migrated.id !== normalized.id)
+                      renamedSurfaceIds.set(normalized.id, migrated.id);
+                    savedIdOf.set(migrated, normalized.id);
+                    return [migrated];
+                  }
+                  if (normalized.kind === "feature") {
+                    return typeof normalized.featureSurfaceId === "string" &&
+                      normalized.id === `feature:${normalized.featureSurfaceId}`
+                      ? [normalized]
+                      : [];
+                  }
+                  if (normalized.kind === "issue") {
+                    if (
+                      typeof normalized.projectId !== "string" ||
+                      typeof normalized.tracker !== "string" ||
+                      typeof normalized.scope !== "string" ||
+                      typeof normalized.key !== "string"
+                    ) {
+                      return [];
+                    }
+                    const { environmentId, ...rest } = normalized;
+                    return [
+                      issueSurface({
+                        ...rest,
+                        ...(typeof environmentId === "string" ? { environmentId } : {}),
+                      }),
+                    ];
+                  }
+                  if (normalized.kind !== "terminal") {
+                    return typeof normalized.id === "string" ? [normalized] : [];
+                  }
+                  if (
+                    !("resourceId" in normalized) ||
+                    typeof normalized.resourceId !== "string" ||
+                    normalized.id !== `terminal:${normalized.resourceId}`
+                  ) {
+                    return [];
+                  }
+                  const terminalIds =
+                    "terminalIds" in normalized && Array.isArray(normalized.terminalIds)
+                      ? [
+                          ...new Set(
+                            normalized.terminalIds.filter(
+                              (terminalId): terminalId is string => typeof terminalId === "string",
+                            ),
                           ),
-                      }
-                    : {}),
-                  ...(validThreadState?.maximized === true ? { maximized: true as const } : {}),
-                  ...(validThreadState?.defaultSeeded === true
-                    ? { defaultSeeded: true as const }
-                    : {}),
-                  ...(Array.isArray(validThreadState?.seededFeatureIds)
-                    ? {
-                        seededFeatureIds: validThreadState.seededFeatureIds.filter(
-                          (id): id is string => typeof id === "string",
-                        ),
-                      }
-                    : {}),
-                },
-              ];
-            }),
-        )
-      : {};
-  const threadPanelVisibilityByThreadKey =
-    "threadPanelVisibilityByThreadKey" in persistedState &&
-    persistedState.threadPanelVisibilityByThreadKey &&
-    typeof persistedState.threadPanelVisibilityByThreadKey === "object"
-      ? Object.fromEntries(
-          Object.entries(
-            persistedState.threadPanelVisibilityByThreadKey as Record<string, unknown>,
-          ).flatMap(([threadKey, value]) => {
-            if (!value || typeof value !== "object" || !("inlineOpen" in value)) return [];
-            return typeof value.inlineOpen === "boolean" &&
-              value.inlineOpen !== defaultThreadPanelVisibility().inlineOpen
+                        ]
+                      : [normalized.resourceId];
+                  const activeTerminalId =
+                    "activeTerminalId" in normalized &&
+                    typeof normalized.activeTerminalId === "string" &&
+                    terminalIds.includes(normalized.activeTerminalId)
+                      ? normalized.activeTerminalId
+                      : (terminalIds[0] ?? normalized.resourceId);
+                  return [
+                    {
+                      ...normalized,
+                      terminalIds: terminalIds.length > 0 ? terminalIds : [normalized.resourceId],
+                      activeTerminalId,
+                    },
+                  ];
+                })
+              : [];
+            const savedActiveSurfaceId = validThreadState?.activeSurfaceId;
+            // A host-less tab and a hosted one for the same pull request now share an id; one
+            // stays, the saved active one when it is among them.
+            const surfacesById = new Map<string, RightPanelSurface>();
+            for (const surface of migratedSurfaces) {
+              if (!surfacesById.has(surface.id) || savedIdOf.get(surface) === savedActiveSurfaceId)
+                surfacesById.set(surface.id, surface);
+            }
+            const dedupedSurfaces = [...surfacesById.values()];
+            const preferredPreviewId =
+              dedupedSurfaces.find(
+                (surface) => surface.id === savedActiveSurfaceId && isPreviewFileSurface(surface),
+              )?.id ?? dedupedSurfaces.find(isPreviewFileSurface)?.id;
+            const surfaces = dedupedSurfaces.map((surface) => {
+              if (!isPreviewFileSurface(surface) || surface.id === preferredPreviewId) {
+                return surface;
+              }
+              const { tabMode: _tabMode, ...kept } = surface;
+              return kept;
+            });
+            const rawActiveSurfaceId =
+              typeof savedActiveSurfaceId === "string" &&
+              savedActiveSurfaceId.startsWith("side-chat:")
+                ? `thread:${savedActiveSurfaceId.slice("side-chat:".length)}`
+                : (renamedSurfaceIds.get(savedActiveSurfaceId) ?? savedActiveSurfaceId);
+            const persistedActiveSurfaceId = surfaces.some(
+              (surface) => surface.id === rawActiveSurfaceId,
+            )
+              ? (rawActiveSurfaceId ?? null)
+              : rawActiveSurfaceId === "pull-request"
+                ? (surfaces.find((surface) => surface.kind === "pull-request")?.id ?? null)
+                : null;
+            const isOpen =
+              surfaces.length > 0 &&
+              (typeof validThreadState?.isOpen === "boolean"
+                ? validThreadState.isOpen
+                : persistedActiveSurfaceId !== null);
+            const activeSurfaceId =
+              persistedActiveSurfaceId ??
+              (isOpen || rawActiveSurfaceId === "agents" ? (surfaces[0]?.id ?? null) : null);
+            return [
+              threadKey,
+              {
+                isOpen,
+                surfaces,
+                activeSurfaceId,
+                ...(typeof validThreadState?.proactiveDiffTurnId === "string"
+                  ? { proactiveDiffTurnId: RunId.make(validThreadState.proactiveDiffTurnId) }
+                  : {}),
+                ...(typeof validThreadState?.proactiveSubagentsKey === "string"
+                  ? { proactiveSubagentsKey: validThreadState.proactiveSubagentsKey }
+                  : {}),
+                ...(typeof validThreadState?.proactivePullRequestsKey === "string"
+                  ? { proactivePullRequestsKey: validThreadState.proactivePullRequestsKey }
+                  : {}),
+                ...(Array.isArray(validThreadState?.dismissedDeviceSurfaceIds)
+                  ? {
+                      dismissedDeviceSurfaceIds: validThreadState.dismissedDeviceSurfaceIds.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
+                  : {}),
+                ...(validThreadState?.maximized === true ? { maximized: true as const } : {}),
+                ...(validThreadState?.defaultSeeded === true
+                  ? { defaultSeeded: true as const }
+                  : {}),
+                ...(Array.isArray(validThreadState?.seededFeatureIds)
+                  ? {
+                      seededFeatureIds: validThreadState.seededFeatureIds.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
+                  : {}),
+              },
+            ];
+          }),
+      )
+    : {};
+  const threadPanelVisibilityByThreadKey = isPlainRecord(
+    persistedState.threadPanelVisibilityByThreadKey,
+  )
+    ? Object.fromEntries(
+        Object.entries(persistedState.threadPanelVisibilityByThreadKey).flatMap(
+          ([threadKey, value]) => {
+            if (!isPlainRecord(value) || typeof value.inlineOpen !== "boolean") return [];
+            return value.inlineOpen !== defaultThreadPanelVisibility().inlineOpen
               ? [[threadKey, { inlineOpen: value.inlineOpen, popoverOpen: false }]]
               : [];
-          }),
-        )
-      : {};
+          },
+        ),
+      )
+    : {};
   return { byThreadKey, threadPanelVisibilityByThreadKey };
 }
 
@@ -2084,20 +2105,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       }),
       migrate: migratePersistedRightPanelState,
       merge: (persisted, current) => {
-        const isRecord = (value: unknown): value is Record<string, unknown> =>
-          typeof value === "object" && value !== null && !Array.isArray(value);
-        const saved = isRecord(persisted) ? persisted : {};
+        const sanitized = migratePersistedRightPanelState(persisted);
+        const saved = isPlainRecord(persisted) ? persisted : {};
         return {
           ...current,
-          byThreadKey: isRecord(saved.byThreadKey)
-            ? (saved.byThreadKey as Record<string, ThreadRightPanelState>)
-            : {},
-          threadPanelVisibilityByThreadKey: isRecord(saved.threadPanelVisibilityByThreadKey)
-            ? (saved.threadPanelVisibilityByThreadKey as Record<string, ThreadPanelVisibility>)
-            : {},
-          terminalObservationsByThreadKey: isRecord(saved.terminalObservationsByThreadKey)
-            ? (saved.terminalObservationsByThreadKey as Record<string, PanelTerminalObservation>)
-            : {},
+          ...sanitized,
+          terminalObservationsByThreadKey: decodeTerminalObservations(
+            saved.terminalObservationsByThreadKey,
+          ),
           pinnedSurfaces: decodePinnedSurfaces(saved.pinnedSurfaces),
         };
       },
