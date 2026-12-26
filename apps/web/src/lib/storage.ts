@@ -134,6 +134,18 @@ export function mergeTabRecord<V>(
   return merged;
 }
 
+function dedupeByKey<T>(items: ReadonlyArray<T>, keyOf: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 /** Applies only the keyed items `local` added, edited, or removed since `baseline` over `stored`. */
 export function mergeTabArray<T>(
   stored: ReadonlyArray<T> | undefined,
@@ -141,8 +153,8 @@ export function mergeTabArray<T>(
   baseline: ReadonlyArray<T>,
   keyOf: (item: T) => string,
 ): T[] {
-  if (Equal.equals(local, baseline)) return stored ? [...stored] : [...local];
-  if (stored === undefined || Equal.equals(stored, baseline)) return [...local];
+  if (Equal.equals(local, baseline)) return dedupeByKey(stored ?? local, keyOf);
+  if (stored === undefined || Equal.equals(stored, baseline)) return dedupeByKey(local, keyOf);
 
   const baselineByKey = new Map(baseline.map((item) => [keyOf(item), item]));
   const localByKey = new Map(local.map((item) => [keyOf(item), item]));
@@ -151,6 +163,7 @@ export function mergeTabArray<T>(
 
   for (const item of stored) {
     const key = keyOf(item);
+    if (seen.has(key)) continue;
     const baseItem = baselineByKey.get(key);
     const localItem = localByKey.get(key);
     if (localItem === undefined) {
@@ -175,12 +188,21 @@ type KeyedItem = { readonly id: string };
 type TabMergedField = Record<string, unknown> | ReadonlyArray<KeyedItem>;
 type RecordFields = Record<string, TabMergedField>;
 
+function isKeyedItem(value: unknown): value is KeyedItem {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof (value as { readonly id: unknown }).id === "string"
+  );
+}
+
 function isTabRecord(value: TabMergedField | undefined): value is Record<string, unknown> {
   return value !== undefined && !Array.isArray(value);
 }
 
-function isTabArray(value: TabMergedField | undefined): value is ReadonlyArray<KeyedItem> {
-  return Array.isArray(value);
+function readKeyedItems(value: unknown): ReadonlyArray<KeyedItem> | undefined {
+  return Array.isArray(value) ? value.filter(isKeyedItem) : undefined;
 }
 
 /** Local storage for a store of keyed records (and id-keyed lists) that keeps other tabs' edits. */
@@ -224,15 +246,26 @@ export function createTabMergedStorage(
         // A failed read or write leaves the baseline alone, so the next change saves this one too.
         const stored = readStored(storage().getItem(name));
         const state: RecordFields = { ...value.state };
-        if (stored && stored.version === value.version) {
+        const storedState =
+          stored &&
+          stored.version === value.version &&
+          typeof stored.state === "object" &&
+          stored.state !== null
+            ? stored.state
+            : null;
+        const baselineState =
+          baseline && typeof baseline.state === "object" && baseline.state !== null
+            ? baseline.state
+            : null;
+        if (storedState) {
           for (const [field, local] of Object.entries(value.state)) {
-            const storedField = stored.state[field];
-            const baselineField = baseline?.state[field];
+            const storedField = storedState[field];
+            const baselineField = baselineState?.[field];
             if (!isTabRecord(local)) {
               state[field] = mergeTabArray(
-                isTabArray(storedField) ? storedField : undefined,
-                local,
-                isTabArray(baselineField) ? baselineField : [],
+                readKeyedItems(storedField),
+                local.filter(isKeyedItem),
+                readKeyedItems(baselineField) ?? [],
                 (item) => item.id,
               );
               continue;

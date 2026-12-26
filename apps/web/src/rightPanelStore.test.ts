@@ -1500,5 +1500,29 @@ describe("pinned tabs", () => {
       state: { pinnedSurfaces: [pin("a"), pin("b"), pin("c")], byThreadKey: { t1: {} } },
     });
     expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("b"), pin("c")]);
+
+    // Malformed or duplicate persisted entries must not throw or drop subsequent writes.
+    shared.setItem(
+      key,
+      JSON.stringify({
+        version: 1,
+        state: { pinnedSurfaces: [null, pin("x"), pin("x")], byThreadKey: {} },
+      }),
+    );
+    const recoveredA = createTabMergedStorage(shared);
+    const recoveredB = createTabMergedStorage(shared);
+    await recoveredA.getItem(key);
+    await recoveredB.getItem(key);
+    recoveredA.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("x"), pin("a")], byThreadKey: {} },
+    });
+    recoveredB.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("x"), pin("b")], byThreadKey: { t2: { isOpen: true } } },
+    });
+    const afterRecovery = await recoveredA.getItem(key);
+    expect(afterRecovery?.state.pinnedSurfaces).toEqual([pin("x"), pin("a"), pin("b")]);
+    expect(afterRecovery?.state.byThreadKey).toEqual({ t2: { isOpen: true } });
   });
 });
