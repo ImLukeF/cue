@@ -859,7 +859,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         assert.isAbove(answeredAt, -1);
         assert.isBelow(settledAt, answeredAt);
         assert.deepEqual(retries[0]?.retry, { attempt: 2, maxAttempts: null, retryDelayMs: 4_000 });
-        assert.equal(retries[0]?.failure.message, "Provider is overloaded.");
+        assert.equal(retries[0]?.failure.message, "Provider is overloaded");
       }),
   );
 

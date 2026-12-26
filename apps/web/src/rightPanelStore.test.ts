@@ -1,9 +1,9 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
-import { createMemoryStorage } from "./lib/storage";
+import { createMemoryStorage, createTabMergedStorage } from "./lib/storage";
 import {
   hostRightPanel,
   isPreviewFileSurface,
@@ -1467,6 +1467,149 @@ describe("pinned tabs", () => {
     useRightPanelStore.getState().closeSurface(refB, `thread:${chat}`);
     expect(useRightPanelStore.getState().pinnedSurfaces.map((surface) => surface.id)).toEqual([
       "feature:tasks.automations",
+    ]);
+  });
+
+  it("merges pinned tab additions and removals across independent browser tabs", async () => {
+    const shared = createMemoryStorage();
+    const tabA = createTabMergedStorage(shared);
+    const tabB = createTabMergedStorage(shared);
+    const key = "right-panel";
+    const pin = (id: string) => ({ id, kind: "feature", featureSurfaceId: id });
+
+    expect(await tabA.getItem(key)).toBeNull();
+    expect(await tabB.getItem(key)).toBeNull();
+
+    tabA.setItem(key, { version: 1, state: { pinnedSurfaces: [pin("a")], byThreadKey: {} } });
+    // An untouched tab writing another field must not drop pins saved while storage was empty.
+    tabB.setItem(key, { version: 1, state: { pinnedSurfaces: [], byThreadKey: { t1: {} } } });
+    expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("a")]);
+
+    // Concurrent additions from initially empty storage combine without clobbering.
+    tabB.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("b")], byThreadKey: { t1: {} } },
+    });
+    expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("a"), pin("b")]);
+
+    // Sync both tabs on [a, b]; Tab A removes a while Tab B adds c.
+    expect((await tabB.getItem(key))?.state.pinnedSurfaces).toEqual([pin("a"), pin("b")]);
+    tabA.setItem(key, { version: 1, state: { pinnedSurfaces: [pin("b")], byThreadKey: {} } });
+    tabB.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("a"), pin("b"), pin("c")], byThreadKey: { t1: {} } },
+    });
+    expect((await tabA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("b"), pin("c")]);
+
+    // Malformed or duplicate persisted entries (including null records) must not throw or drop writes.
+    shared.setItem(
+      key,
+      JSON.stringify({
+        version: 1,
+        state: { pinnedSurfaces: [null, pin("x"), pin("x")], byThreadKey: null },
+      }),
+    );
+    const recoveredA = createTabMergedStorage(shared);
+    const recoveredB = createTabMergedStorage(shared);
+    await recoveredA.getItem(key);
+    await recoveredB.getItem(key);
+    recoveredA.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("x"), pin("a")], byThreadKey: {} },
+    });
+    recoveredB.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("x"), pin("b")], byThreadKey: { t2: { isOpen: true } } },
+    });
+    const afterRecovery = await recoveredA.getItem(key);
+    expect(afterRecovery?.state.pinnedSurfaces).toEqual([pin("x"), pin("a"), pin("b")]);
+    expect(afterRecovery?.state.byThreadKey).toEqual({ t2: { isOpen: true } });
+
+    // Deduplication still applies if the stored key disappears before a write.
+    shared.removeItem(key);
+    recoveredA.setItem(key, {
+      version: 1,
+      state: { pinnedSurfaces: [pin("d"), pin("d")], byThreadKey: {} },
+    });
+    expect((await recoveredA.getItem(key))?.state.pinnedSurfaces).toEqual([pin("d")]);
+  });
+
+  it("falls back to empty records when hydrating malformed current-version persisted state", async () => {
+    const { storage, name, version } = useRightPanelStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      version: version!,
+      state: {
+        byThreadKey: null,
+        threadPanelVisibilityByThreadKey: null,
+        terminalObservationsByThreadKey: null,
+        pinnedSurfaces: [null],
+      } as never,
+    });
+
+    await useRightPanelStore.persist.rehydrate();
+    useRightPanelStore.getState().openFile(refA, "src/recovered.ts");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/recovered.ts"]);
+    expect(useRightPanelStore.getState().pinnedSurfaces).toEqual([]);
+
+    // Nested malformed entries (null surfaces, null visibility/observations) must also hydrate safely.
+    const keyA = scopedThreadKey(refA);
+    const keyB = scopedThreadKey(refB);
+    await storage!.setItem(name!, {
+      version: version!,
+      state: {
+        byThreadKey: {
+          [keyA]: { isOpen: true, activeSurfaceId: null, surfaces: null },
+          [keyB]: {
+            isOpen: true,
+            activeSurfaceId: "file:bad",
+            surfaces: [
+              null,
+              { kind: "file" },
+              {
+                id: "pull-request:p:org/repo:7",
+                kind: "pull-request",
+                projectId: "p",
+                host: null,
+                repository: "org/repo",
+                number: 7,
+              },
+              {
+                id: "issue:p:github:org/repo:9",
+                kind: "issue",
+                projectId: "p",
+                tracker: "github",
+                host: null,
+                scope: "org/repo",
+                key: "9",
+              },
+            ],
+          },
+        },
+        threadPanelVisibilityByThreadKey: { [keyA]: null },
+        terminalObservationsByThreadKey: { [keyA]: null },
+        pinnedSurfaces: [null],
+      } as never,
+    });
+    await useRightPanelStore.persist.rehydrate();
+    useRightPanelStore.getState().openFile(refA, "src/nested-a.ts");
+    useRightPanelStore.getState().openFile(refB, "src/nested-b.ts");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["file:src/nested-a.ts"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual([
+      "pull-request:p:org%2Frepo:7",
+      "issue:p:github:org%2Frepo:9",
+      "file:src/nested-b.ts",
     ]);
   });
 });
