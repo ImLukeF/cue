@@ -43,6 +43,7 @@ function fixtureClient() {
     mcpArgs: [writeFixtureServer(directory)],
     requireActionApproval: true,
     allowCoordinateFallback: false,
+    allowTakeOver: false,
     allowedApps: [],
   } satisfies ComputerUseSettings;
   const client = new McpComputerUseClient();

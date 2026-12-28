@@ -6274,6 +6274,8 @@
   "6a49813d2ae570a1": "Откройте настройку провайдера, чтобы войти через Google.",
   "6a4e46457b82f5fa": "Loaded by Codex across every project on this machine.",
   "6a5295290ec5000e": "Allowed applications",
+  "2f13ae0d1990c60f": "Управление экраном",
+  "7e5e08c768de46f1": "Разрешить управление экраном",
   "6a6517cbda0536d4": "Цветовая схема, которую предпочитают страницы. «Как в системе» следует настройке ОС.",
   "6a66deb361123960": "Публикация комментария",
   "6a6e92b79568d715": "доступность a11y экранный диктор nvda jaws voiceover orca экранный диктор заголовок окна заголовок вкладки alt tab панель задач статус треда порядок в работе подтверждение",
@@ -10312,6 +10314,7 @@
   "acb2dde56f6e0bf1": "Скрыть",
   "acb2ee10fc405732": "Close the managed browser process or permanently clear cookies and other data from the isolated profile.",
   "acca79c8818140d1": "Save applications",
+  "6b50d51c7ac6c7c5": "Scuba использует вашу настоящую мышь и клавиатуру.",
   "acceecbca182eb36": "Поиск копий",
   "accf62d0df299c53": "Восстановите этот промпт в окружении, которое получило его файлы.",
   "acd0b76e854c9b6a": [

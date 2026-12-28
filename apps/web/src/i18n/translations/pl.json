@@ -6299,6 +6299,8 @@
   "6a49813d2ae570a1": "Otwórz konfigurację dostawcy, aby zalogować się przez Google.",
   "6a4e46457b82f5fa": "Loaded by Codex across every project on this machine.",
   "6a5295290ec5000e": "Allowed applications",
+  "2f13ae0d1990c60f": "Przejmowanie ekranu",
+  "7e5e08c768de46f1": "Zezwalaj na przejmowanie ekranu",
   "6a6517cbda0536d4": "Schemat kolorów, jaki strony mają preferować, gdy przyjdzie do tego. System podąża za ustawieniem systemu operacyjnego.",
   "6a66deb361123960": "Publikowanie komentarza",
   "6a6e92b79568d715": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator tytuł okna tytuł karty alt tab pasek zadań status wątku kolejność praca zatwierdzenie",
@@ -10343,6 +10345,7 @@
   "acb2dde56f6e0bf1": "Ukryj",
   "acb2ee10fc405732": "Close the managed browser process or permanently clear cookies and other data from the isolated profile.",
   "acca79c8818140d1": "Save applications",
+  "6b50d51c7ac6c7c5": "Scuba używa Twojej prawdziwej myszy i klawiatury.",
   "acceecbca182eb36": "Szukaj checkoutów",
   "accf62d0df299c53": "Przywróć ten prompt w środowisku, które otrzymało jego pliki.",
   "acd0b76e854c9b6a": [

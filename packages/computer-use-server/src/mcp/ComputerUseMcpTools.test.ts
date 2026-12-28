@@ -8,7 +8,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -22,8 +24,10 @@ import { enumsGeminiRejects } from "../../../../apps/server/src/mcp/geminiToolSc
 import { ComputerUseService, createComputerUseService } from "../computerUse/ComputerUseService.ts";
 import {
   COMPUTER_JS_TOOL,
+  COMPUTER_TAKE_OVER_TOOL,
   COMPUTER_USE_TOOL_NAMES,
 } from "../computerUse/ComputerUseToolDefinitions.ts";
+import type { ScubaJobRunner } from "../computerUse/ScubaClient.ts";
 import { computerUseSettingsPath } from "../settings/ComputerUseSettingsFile.ts";
 import { ComputerUseMcpToolsLive } from "./ComputerUseMcpTools.ts";
 
@@ -67,7 +71,9 @@ function textOf(result: McpSchema.CallToolResult): string {
   return result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
-function makeFixture() {
+function makeFixture(
+  runScubaJob: ScubaJobRunner = () => Promise.reject(new Error("no Scuba in this test")),
+) {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "computer-use-mcp-"));
   const settingsPath = NodePath.join(directory, "settings.json");
   const callsPath = NodePath.join(directory, "calls.log");
@@ -87,7 +93,7 @@ function makeFixture() {
   };
   const computerUse = createComputerUseService(
     { stateDir: directory, settingsPath } as ServerConfig["Service"],
-    { childProcessSpawner: {} as never },
+    { childProcessSpawner: {} as never, runScubaJob },
   );
   const threads = Layer.mock(ThreadManagementService)({
     getThreadShell: (id) =>
@@ -153,7 +159,7 @@ it.live("every provider session gets the computer-use tools under its thread's m
     const listed = new Map(server.tools.map(({ tool }) => [tool.name, tool]));
     assert.deepStrictEqual(
       [...listed.keys()].toSorted(),
-      [...COMPUTER_USE_TOOL_NAMES, COMPUTER_JS_TOOL.name].toSorted(),
+      [...COMPUTER_USE_TOOL_NAMES, COMPUTER_JS_TOOL.name, COMPUTER_TAKE_OVER_TOOL.name].toSorted(),
     );
     assert.strictEqual(listed.get("computer_click")?.annotations?.readOnlyHint, false);
     assert.strictEqual(listed.get("computer_list_apps")?.annotations?.readOnlyHint, true);
@@ -210,6 +216,68 @@ it.live("every provider session gets the computer-use tools under its thread's m
     assert.deepStrictEqual(fixture.backendCalls(), ["get_app_state", "click"]);
   }).pipe(Effect.provide(fixture.layer), Effect.ensuring(fixture.cleanup));
 });
+
+it.live("a take-over job runs only where acting is allowed, and carries the app rules", () => {
+  const jobs: Array<Parameters<ScubaJobRunner>[0]> = [];
+  const fixture = makeFixture(async (job) => {
+    jobs.push(job);
+    return { ok: true, text: "Exported.", stopped: false };
+  });
+  const takeOver = callAs(threadId)("computer_take_over", { task: "Export the chart" });
+  return Effect.gen(function* () {
+    fixture.writeSettings({ allowedApps: ["Numbers"] });
+    assert.match(textOf(yield* takeOver), /unavailable in Plan mode/u);
+    fixture.thread.interactionMode = "default";
+    fixture.thread.runtimeMode = "approval-required";
+    assert.match(textOf(yield* takeOver), /Supervised/u);
+    fixture.thread.runtimeMode = "full-access";
+    for (const [settings, reason] of [
+      [{ enabled: false }, /disabled in Settings/u],
+      [{ mode: "observe" }, /control mode is disabled/u],
+      [{ requireActionApproval: true }, /Action approvals/u],
+      [{ allowTakeOver: false }, /turned off in Settings/u],
+    ] as const) {
+      fixture.writeSettings(settings);
+      const refused = yield* takeOver;
+      assert.isTrue(refused.isError);
+      assert.match(textOf(refused), reason);
+    }
+    assert.lengthOf(jobs, 0);
+
+    fixture.writeSettings({ allowedApps: ["Numbers"] });
+    const done = yield* takeOver;
+    assert.isFalse(done.isError);
+    assert.strictEqual(textOf(done), "Exported.");
+    const rules = jobs[0]!.rules;
+    assert.deepStrictEqual(rules.allowedApps, ["Numbers"]);
+    assert.include(rules.blockedApps, "keychain access");
+    assert.isTrue(
+      rules.blockedPatterns.some((source) => new RegExp(source, "iu").test("1Password")),
+    );
+  }).pipe(Effect.provide(fixture.layer), Effect.ensuring(fixture.cleanup));
+});
+
+it.live("stopping the call stops the take-over job", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<AbortSignal>();
+    const fixture = makeFixture(({ signal }) => {
+      Deferred.doneUnsafe(started, Effect.succeed(signal));
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("Cancelled.")), { once: true });
+      });
+    });
+    fixture.writeSettings({});
+    fixture.thread.interactionMode = "default";
+    yield* Effect.gen(function* () {
+      const call = yield* Effect.forkChild(
+        callAs(threadId)("computer_take_over", { task: "Export the chart" }),
+      );
+      const signal = yield* Deferred.await(started);
+      yield* Fiber.interrupt(call);
+      assert.isTrue(signal.aborted);
+    }).pipe(Effect.provide(fixture.layer), Effect.ensuring(fixture.cleanup));
+  }),
+);
 
 it.live("a session whose thread cannot be resolved is refused every tool", () => {
   const fixture = makeFixture();

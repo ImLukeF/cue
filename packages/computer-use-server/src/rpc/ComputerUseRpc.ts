@@ -72,6 +72,7 @@ async function snapshotFor(services: RuntimeServices): Promise<ComputerUseStateS
       settings: computerUse.settings,
       tools: computerUse.tools,
       missingRequiredTools: computerUse.missingRequiredTools,
+      scubaInstalled: computerUse.scubaInstalled,
       ...(computerUse.lastError ? { lastError: computerUse.lastError } : {}),
       ...(computerUse.doctor
         ? {
@@ -167,7 +168,12 @@ export const COMPUTER_USE_RPC_CONTRIBUTION = defineNamespacedRpcContribution({
           runtimeAction((services) => services.computerUse.refreshTools()),
         [COMPUTER_USE_RPC_METHODS.updateComputerUseSettings]: ({ settings }) =>
           runtimeAction(async (services) => {
-            const normalizedSettings = normalizeComputerUseSettings(settings);
+            const normalizedSettings = {
+              ...normalizeComputerUseSettings(settings),
+              allowTakeOver:
+                settings.allowTakeOver ??
+                (await services.computerUse.snapshot()).settings.allowTakeOver,
+            };
             await updateSettingsSection(services.settingsPath, "computerUse", normalizedSettings);
             if (!normalizedSettings.enabled) await services.computerUse.stop();
           }),

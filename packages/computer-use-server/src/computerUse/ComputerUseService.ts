@@ -18,9 +18,16 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ServerConfig } from "../../../../apps/server/src/config.ts";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import { disabledComputerUse, readSettingsSections } from "../settings/ComputerUseSettingsFile.ts";
-import { evaluateComputerUsePolicy, type ComputerUseInteractionMode } from "./ComputerUsePolicy.ts";
-import { normalizeComputerUseBackendArgs } from "./ComputerUseBackendArgs.ts";
 import {
+  type ComputerUseInteractionMode,
+  evaluateComputerUsePolicy,
+  takeOverDenial,
+} from "./ComputerUsePolicy.ts";
+import { normalizeComputerUseBackendArgs } from "./ComputerUseBackendArgs.ts";
+import { isScubaInstalled, runScubaJob, type ScubaJobRunner } from "./ScubaClient.ts";
+import { sensitiveAppRules } from "./SensitiveApps.ts";
+import {
+  COMPUTER_TAKE_OVER_TOOL,
   COMPUTER_USE_TOOLS,
   COMPUTER_USE_TOOL_PREFIX,
   getComputerUseToolDefinition,
@@ -46,6 +53,7 @@ type ComputerUseContent =
 interface ComputerUseServiceDependencies {
   readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly stopAppAgent?: (executablePath: string) => Promise<unknown>;
+  readonly runScubaJob?: ScubaJobRunner;
 }
 
 export interface ComputerUseToolResult {
@@ -69,6 +77,12 @@ export interface ComputerUseServiceShape {
     readonly toolName: string;
     readonly args: Record<string, unknown>;
     readonly interactionMode?: ComputerUseInteractionMode;
+  }) => Promise<ComputerUseToolResult>;
+  /** Hands a whole job to Scuba. Aborting the signal stops it. */
+  readonly takeOver: (input: {
+    readonly task: string;
+    readonly interactionMode: ComputerUseInteractionMode;
+    readonly signal: AbortSignal;
   }) => Promise<ComputerUseToolResult>;
   readonly shouldRequireApproval: (input: {
     readonly toolName: string;
@@ -288,6 +302,7 @@ export function createComputerUseService(
   let lastBackendToolNames = new Set<string>();
 
   const readSettings = () => readComputerUseSettings(serverConfig.settingsPath);
+  const runScuba = dependencies.runScubaJob ?? runScubaJob;
   const stopAppAgent =
     dependencies.stopAppAgent ??
     ((executablePath: string) => stopComputerUseAppAgent({ executablePath }));
@@ -307,6 +322,7 @@ export function createComputerUseService(
       args: [...settings.mcpArgs],
       tools: toolSnapshots(lastBackendToolNames),
       missingRequiredTools: missingRequiredTools(lastBackendToolNames),
+      scubaInstalled: isScubaInstalled(),
       ...(lastError ? { lastError } : {}),
       ...(lastDoctor ? { doctor: lastDoctor } : {}),
       settings,
@@ -383,6 +399,32 @@ export function createComputerUseService(
         stderr: result.stderr,
       };
       return lastDoctor;
+    },
+    takeOver: async ({ task, interactionMode, signal }) => {
+      const settings = await readSettings();
+      const refuse = (reason: string) =>
+        blockedResult({ toolName: COMPUTER_TAKE_OVER_TOOL.name, reason, args: { task } });
+      const denial = takeOverDenial({ settings, interactionMode });
+      if (denial !== undefined) return refuse(denial);
+      try {
+        const result = await runScuba({
+          task,
+          rules: { ...sensitiveAppRules(), allowedApps: settings.allowedApps },
+          signal,
+        });
+        if (result.stopped) {
+          return refuse(
+            "The user stopped Scuba by using their Mac. The job may be half done. Do not start it again unless they ask.",
+          );
+        }
+        return {
+          content: [textContent(result.text)],
+          details: { kind: "computerUse", action: COMPUTER_TAKE_OVER_TOOL.name, args: { task } },
+          isError: !result.ok,
+        };
+      } catch (error) {
+        return refuse(formatError(error));
+      }
     },
     shouldRequireApproval: async (input) => {
       const settings = await readSettings();

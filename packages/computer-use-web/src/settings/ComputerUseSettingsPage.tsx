@@ -366,6 +366,21 @@ function ComputerUseSettingsPage() {
           </div>
         </SettingsRow>
 
+        {computerUse?.scubaInstalled ? (
+          <SettingsRow
+            title={gt`Take over the screen`}
+            description={<T>Scuba uses your real mouse and keyboard.</T>}
+            control={
+              <Switch
+                checked={settings?.allowTakeOver ?? false}
+                disabled={unavailable || busy || !settings}
+                aria-label={gt`Allow taking over the screen`}
+                onCheckedChange={(checked) => updateSettings({ allowTakeOver: Boolean(checked) })}
+              />
+            }
+          />
+        ) : null}
+
         <SettingsRow
           title={gt`Coordinate fallback`}
           description={

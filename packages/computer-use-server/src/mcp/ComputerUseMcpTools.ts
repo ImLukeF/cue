@@ -22,6 +22,7 @@ import {
 import { createComputerUseRepl } from "../computerUse/ComputerUseRepl.ts";
 import {
   COMPUTER_JS_TOOL,
+  COMPUTER_TAKE_OVER_TOOL,
   COMPUTER_USE_TOOLS,
   type ComputerUseToolDefinition,
 } from "../computerUse/ComputerUseToolDefinitions.ts";
@@ -120,7 +121,9 @@ const resolveSession = Effect.gen(function* () {
   } satisfies ComputerUseSession;
 });
 
-const computerUseTool = (tool: ComputerUseToolDefinition) =>
+const computerUseTool = (
+  tool: Pick<ComputerUseToolDefinition, "name" | "label" | "description" | "mode" | "inputSchema">,
+) =>
   Tool.dynamic(tool.name, {
     description: tool.description,
     parameters: tool.inputSchema as JsonSchema.JsonSchema,
@@ -135,19 +138,11 @@ const computerUseTool = (tool: ComputerUseToolDefinition) =>
     .addDependency(McpInvocationContext)
     .addDependency(ThreadManagementService);
 
-const computerJsTool = Tool.dynamic(COMPUTER_JS_TOOL.name, {
-  description: COMPUTER_JS_TOOL.description,
-  parameters: COMPUTER_JS_TOOL.inputSchema as JsonSchema.JsonSchema,
-  success: McpSchema.CallToolResult,
-  failure: OrchestratorMcpFailure,
-})
-  .annotate(Tool.Title, COMPUTER_JS_TOOL.label)
-  .annotate(Tool.Readonly, false)
-  .annotate(McpSchema.EnabledWhen, hiddenFromOutsideClients)
-  .addDependency(McpInvocationContext)
-  .addDependency(ThreadManagementService);
-
-const ComputerUseToolkit = Toolkit.make(...COMPUTER_USE_TOOLS.map(computerUseTool), computerJsTool);
+const ComputerUseToolkit = Toolkit.make(
+  ...COMPUTER_USE_TOOLS.map(computerUseTool),
+  computerUseTool({ ...COMPUTER_JS_TOOL, mode: "action" }),
+  computerUseTool({ ...COMPUTER_TAKE_OVER_TOOL, mode: "action" }),
+);
 
 const toCallToolResult = (result: ComputerUseToolResult) =>
   new McpSchema.CallToolResult({
@@ -207,6 +202,24 @@ const ComputerUseToolkitHandlersLive = McpToolAccess.toLayer(
         details: {},
       } satisfies ComputerUseToolResult;
     });
+    const takeOver = Effect.fn("ComputerUseMcpTools.takeOver")(function* (payload: unknown) {
+      const session = yield* resolveSession;
+      const interactionMode = session.interactionMode;
+      const denial = computerUseSessionDenial(session);
+      if (denial !== undefined || interactionMode === undefined) {
+        return denied(denial ?? "Computer use is unavailable.");
+      }
+      const task = (payload as { readonly task?: unknown } | null)?.task;
+      if (typeof task !== "string" || task.trim().length === 0) {
+        return denied("Pass the whole job in task.");
+      }
+      const { settings } = yield* Effect.promise(() => computerUse.snapshot());
+      if (settings.requireActionApproval) return denied(APPROVAL_REQUIRED_REASON);
+      // Interrupting the call, as stopping the turn does, aborts the signal and so the job.
+      return yield* Effect.promise((signal) =>
+        computerUse.takeOver({ task, interactionMode, signal }),
+      );
+    });
     const handlers = COMPUTER_USE_TOOLS.map((tool) => {
       const declare =
         tool.mode === "observe" ? McpToolAccess.readsAsCaller : McpToolAccess.actsAsCaller;
@@ -229,6 +242,12 @@ const ComputerUseToolkitHandlersLive = McpToolAccess.toLayer(
         COMPUTER_JS_TOOL.name,
         McpToolAccess.actsAsCaller((payload: unknown) =>
           runScript(payload).pipe(Effect.map(toCallToolResult)),
+        ),
+      ],
+      [
+        COMPUTER_TAKE_OVER_TOOL.name,
+        McpToolAccess.actsAsCaller((payload: unknown) =>
+          takeOver(payload).pipe(Effect.map(toCallToolResult)),
         ),
       ],
     ]) as unknown as McpToolAccess.Handlers<typeof ComputerUseToolkit.tools>;

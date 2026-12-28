@@ -295,6 +295,25 @@ export const COMPUTER_JS_TOOL = {
   } as Record<string, unknown>,
 } as const;
 
+/** Hands a whole job to Scuba, which works the real pointer and keyboard. */
+export const COMPUTER_TAKE_OVER_TOOL = {
+  name: "computer_take_over",
+  label: "Take over the screen",
+  description:
+    "Have Scuba do one whole job on this Mac with the real pointer and keyboard, then report what happened. It is faster and more reliable than the other computer_* tools at multi-step work in apps, and the only one that can drag or draw. It also takes the user's screen: apps come to the front, the user cannot work meanwhile, and touching the mouse or keyboard stops it. Use it when the user asks for something done in their apps or on their screen, or when the other computer_* tools cannot do it. Use computer_js for quick reads and for work that should stay in the background. Only one job runs at a time. Scuba sees the screen but not this conversation, so give it the full job in one request.",
+  inputSchema: objectSchema(
+    {
+      task: {
+        type: "string",
+        minLength: 1,
+        description:
+          "The whole job in plain words: the app, every exact name, value and file path, and what the finished result looks like.",
+      },
+    },
+    ["task"],
+  ),
+} as const;
+
 export function summarizeComputerUseArgs(toolName: string, args: Record<string, unknown>): string {
   const app = trimmedString(args.app);
   const windowId = trimmedString(args.windowId);

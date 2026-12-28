@@ -45,6 +45,8 @@ export const ComputerUseSettingsInput = Schema.Struct({
   mcpArgs: Schema.Array(Schema.String),
   requireActionApproval: Schema.Boolean,
   allowCoordinateFallback: Schema.Boolean,
+  /** Older clients leave it out, which keeps the saved choice. */
+  allowTakeOver: Schema.optional(Schema.Boolean),
   allowedApps: Schema.Array(Schema.String),
 });
 export type ComputerUseSettingsInput = typeof ComputerUseSettingsInput.Type;
@@ -59,6 +61,8 @@ export const ComputerUseRuntimeSnapshot = Schema.Struct({
   settings: ComputerUseSettingsInput,
   tools: Schema.Array(ComputerUseRuntimeToolSnapshot),
   missingRequiredTools: Schema.Array(Schema.String),
+  /** Whether Scuba, which does take-over jobs, is installed; older servers leave it out. */
+  scubaInstalled: Schema.optional(Schema.Boolean),
   lastError: Schema.optional(Schema.String),
   doctorStatus: Schema.optional(Schema.Literals(["ok", "warning", "error"])),
   doctorMessage: Schema.optional(Schema.String),

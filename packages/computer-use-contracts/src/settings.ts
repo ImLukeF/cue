@@ -32,6 +32,8 @@ export const ComputerUseSettings = Schema.Struct({
   ),
   requireActionApproval: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   allowCoordinateFallback: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Lets agents hand whole jobs to Scuba, which uses the real pointer and keyboard. */
+  allowTakeOver: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   allowedApps: Schema.Array(TrimmedString).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ComputerUseSettings = typeof ComputerUseSettings.Type;
@@ -61,6 +63,8 @@ export const ComputerUseSnapshot = Schema.Struct({
   missingRequiredTools: Schema.Array(Schema.String),
   lastError: Schema.optional(Schema.String),
   doctor: Schema.optional(ComputerUseDoctorResult),
+  /** Whether Scuba, which does take-over jobs, is on this computer. */
+  scubaInstalled: Schema.Boolean,
   settings: ComputerUseSettings,
 });
 export type ComputerUseSnapshot = typeof ComputerUseSnapshot.Type;

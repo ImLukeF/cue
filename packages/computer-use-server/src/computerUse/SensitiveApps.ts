@@ -133,6 +133,12 @@ export function systemCredentialAppNames(): ReadonlySet<string> {
   return sensitiveNames;
 }
 
+/** The same names and patterns, for Scuba to enforce as it works. */
+export const sensitiveAppRules = () => ({
+  blockedApps: [...systemCredentialAppNames()],
+  blockedPatterns: SENSITIVE_APP_PATTERNS.map((pattern) => pattern.source),
+});
+
 /** Whether `app` targets a credential or payment surface. */
 export function isSensitiveApp(app: unknown): boolean {
   if (typeof app !== "string") return false;
