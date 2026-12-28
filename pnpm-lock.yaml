@@ -1251,8 +1251,8 @@ importers:
         specifier: 1.31.1
         version: 1.31.1
       open-computer-use:
-        specifier: 0.3.5
-        version: 0.3.5
+        specifier: 1.1.7
+        version: 1.1.7
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -2021,8 +2021,8 @@ importers:
         specifier: 4.2.2
         version: 4.2.2(patch_hash=e1da98d4a21fddb18e560660e7d9cfb450961e1d793f208221c610750111f453)
       open-computer-use:
-        specifier: 0.3.5
-        version: 0.3.5
+        specifier: 1.1.7
+        version: 1.1.7
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -13932,8 +13932,9 @@ packages:
     resolution: {integrity: sha512-ijnSghbDHVWaQ2nDPmVccPlCHI8kH1Mx1aJ4a/qzRP16bBcVs4E3EqZQKZCkhWnbqN1tuQWxagimFtDpbPYYQw==}
     os: [win32, darwin, linux]
 
-  open-computer-use@0.3.5:
-    resolution: {integrity: sha512-KKRY42by3yR+XPJiu6tk9wCn6lp0Y/dh1i8ap2SpW45hNSTej/hTPy1uquOLn/E4wF9hvPgProxmrsNj2FdpjQ==}
+  open-computer-use@1.1.7:
+    resolution: {integrity: sha512-xDCqvaDGL1xuQDf1AbkHmmd6lqo91eNs1XUe30CuXNMm5t4jb2Ety8AQRsy4VH8PoMo3iisEofVJKH+xF4BZ9Q==}
+    engines: {node: '>=18'}
     hasBin: true
 
   open@11.0.4:
@@ -27835,7 +27836,7 @@ snapshots:
       global-agent: 4.1.8
       onnxruntime-common: 1.31.1
 
-  open-computer-use@0.3.5: {}
+  open-computer-use@1.1.7: {}
 
   open@11.0.4:
     dependencies:

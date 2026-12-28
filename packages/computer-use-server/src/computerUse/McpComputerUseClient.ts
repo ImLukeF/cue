@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Node boundary code with no Effect platform service for it; timers outside an Effect runtime
 import type { ComputerUseSettings } from "@t3tools/computer-use-contracts/settings";
 import * as NodeChildProcess from "node:child_process";
-import * as NodeReadline from "node:readline";
 import { assertCoordinateClickSupported } from "./ComputerUseBackendArgs.ts";
 
 const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -61,9 +60,14 @@ class StdioMcpSession {
     this.child = NodeChildProcess.spawn(settings.binaryPath, [...settings.mcpArgs], {
       stdio: ["pipe", "pipe", "ignore"],
     });
-    NodeReadline.createInterface({ input: this.child.stdout! }).on("line", (line) =>
-      this.receive(line),
-    );
+    // Not readline: it also splits on U+2028 and U+2029, which app text may contain.
+    let partial = "";
+    this.child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+      const lines = chunk.split("\n");
+      lines[0] = partial + lines[0]!;
+      partial = lines.pop()!;
+      for (const line of lines) this.receive(line);
+    });
     this.child.stdin!.on("error", () => this.close(new Error("Computer-use sidecar closed.")));
     this.child.on("error", (error) => this.close(error));
     this.child.on("exit", (code, signal) =>

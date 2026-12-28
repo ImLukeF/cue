@@ -20,6 +20,7 @@ function writeFixtureServer(directory: string): string {
 import { StdioServerTransport } from ${JSON.stringify(stdioModule)};
 const server = new McpServer({ name: "fixture", version: "0.0.0" });
 server.tool("pid", async () => ({ content: [{ type: "text", text: String(process.pid) }] }));
+server.tool("separators", async () => ({ content: [{ type: "text", text: "a\\u2028b\\u2029c\\u0085é" }] }));
 server.tool("crash", async () => { process.exit(1); });
 await server.connect(new StdioServerTransport());
 `,
@@ -32,7 +33,7 @@ function textOf(result: { readonly content?: ReadonlyArray<unknown> }): string {
   return first?.text ?? "";
 }
 
-test("a crashed sidecar is started again on the next call, without retrying the failed one", async () => {
+function fixtureClient() {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "computer-use-client-"));
   onTestFinished(() => NodeFS.rmSync(directory, { recursive: true, force: true }));
   const settings = {
@@ -46,7 +47,17 @@ test("a crashed sidecar is started again on the next call, without retrying the 
   } satisfies ComputerUseSettings;
   const client = new McpComputerUseClient();
   onTestFinished(() => client.stop());
+  return { client, settings };
+}
 
+test("app text with Unicode line separators arrives whole", async () => {
+  const { client, settings } = fixtureClient();
+  const result = await client.callTool({ settings, backendName: "separators", args: {} });
+  NodeAssert.equal(textOf(result), "a\u2028b\u2029c\u0085é");
+});
+
+test("a crashed sidecar is started again on the next call, without retrying the failed one", async () => {
+  const { client, settings } = fixtureClient();
   const firstPid = textOf(await client.callTool({ settings, backendName: "pid", args: {} }));
   await NodeAssert.rejects(client.callTool({ settings, backendName: "crash", args: {} }));
   const secondPid = textOf(await client.callTool({ settings, backendName: "pid", args: {} }));
