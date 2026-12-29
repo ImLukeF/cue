@@ -51,6 +51,8 @@ interface Harness {
   readonly statuses?: ReadonlyArray<number>;
   /** The first send waits for this before the endpoint answers it. */
   readonly holdFirstSend?: Effect.Effect<void>;
+  /** The configured ingest host; null leaves it unset. */
+  readonly host?: string | null;
 }
 
 /** Runs `program` against the service and returns every batch it posted. */
@@ -58,7 +60,14 @@ const sentBy = <E>(
   program: (
     analytics: AnalyticsService.AnalyticsService["Service"],
   ) => Effect.Effect<void, E, never>,
-  { env = {}, policy, settings = {}, statuses = [204], holdFirstSend }: Harness = {},
+  {
+    env = {},
+    policy,
+    settings = {},
+    statuses = [204],
+    holdFirstSend,
+    host = "http://localhost",
+  }: Harness = {},
 ) =>
   Effect.gen(function* () {
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
@@ -79,7 +88,7 @@ const sentBy = <E>(
               ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-" }),
               ConfigProvider.layer(
                 ConfigProvider.fromUnknown({
-                  T3CODE_TELEMETRY_HOST: "http://localhost",
+                  ...(host === null ? {} : { T3CODE_TELEMETRY_HOST: host }),
                   // A name its user chose; only the family may leave the machine.
                   WSL_DISTRO_NAME: "Acme-Client-Secret-Ubuntu",
                 }),
@@ -119,6 +128,20 @@ const TURN = {
 };
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService", (it) => {
+  it.effect("sends nothing without a configured host, so no usage data reaches upstream", () =>
+    Effect.gen(function* () {
+      const batches = yield* sentBy(
+        (analytics) =>
+          Effect.gen(function* () {
+            assert.isFalse(yield* analytics.record("provider.turn.completed", TURN));
+            yield* analytics.flush;
+          }),
+        { host: null, settings: { telemetryTier: "full" } },
+      );
+      assert.deepEqual(batches, []);
+    }),
+  );
+
   it.effect("Minimal keeps only the listed fields and sends them in batches of one tier", () =>
     Effect.gen(function* () {
       const batches = yield* sentBy((analytics) =>

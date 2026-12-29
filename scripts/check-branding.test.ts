@@ -6,7 +6,7 @@ import * as NodeURL from "node:url";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { findBrandingProblems } from "./check-branding.ts";
-import { rebrandText } from "./lib/branding.ts";
+import { isCopyFile, rebrandText } from "./lib/branding.ts";
 
 const repoRoot = NodePath.dirname(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)));
 const temporaryDirectories: string[] = [];
@@ -124,6 +124,22 @@ describe("apply-branding rules", () => {
     ).toBe(
       'const text = "Start Cue, then sign in with your Cue account for Cue\'s browser. Link T3 Chat with T3CODE_HOME."; const home = resolveWorktreeT3Home(); const env = "T3_UNINSTALL_RUNTIME";',
     );
+  });
+
+  it("rewrites both mobile apps' copy, native code and translations, but not T3 Chat or licences", () => {
+    for (const path of [
+      "apps/mobile/src/features/connection/WelcomeRouteScreen.tsx",
+      "apps/mobile/src/i18n/translations/de.json",
+      "apps/mobile-nitro/ios/ReactNitroWidgets/HomeWidget.swift",
+      "apps/mobile-nitro/android/app/src/main/res/values/strings.xml",
+    ]) {
+      expect(isCopyFile(path)).toBe(true);
+      expect(rebrandText('"Welcome to T3 Code", "Open T3 to refresh", "Link T3 Chat"', path)).toBe(
+        '"Welcome to Cue", "Open Cue to refresh", "Link T3 Chat"',
+      );
+    }
+    const notice = 'mitNotice("Copyright (c) Software Mansion and T3 Code contributors")';
+    expect(rebrandText(notice, "apps/mobile-nitro/src/features/settings/licenses.ts")).toBe(notice);
   });
 
   it("rewrites the HTML render tool copy", () => {

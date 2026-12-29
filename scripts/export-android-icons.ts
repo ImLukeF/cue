@@ -14,7 +14,10 @@ import sharp from "sharp";
 type IconVariant = "dev" | "nightly" | "prod";
 
 const ADAPTIVE_CANVAS = 432;
-const TEXT = { x: 15.53, y: 37, width: 94.5, height: 57 };
+const WORDMARK_SOURCE = "apps/mobile/assets/widget/CueMark.svg";
+const WORDMARK_BOX = { x: 0, y: 535, width: 3282, height: 1118 };
+// The dev blueprint's guide lines are drawn around this box.
+const BLUEPRINT_BOX = { x: 15.53, y: 37, width: 94.5, height: 57 };
 const WORDMARK_FRACTION = 0.48;
 const COMPOSER_CANVAS_PT = 1024;
 const SVG_DENSITY = 300;
@@ -25,10 +28,10 @@ export class AndroidIconRenderError extends Schema.TaggedError<AndroidIconRender
   { layer: Schema.String, cause: Schema.Defect() },
 ) {}
 
-const wordmarkTransform = (size: number) => {
-  const scale = (size * WORDMARK_FRACTION) / TEXT.width;
-  const tx = (size - TEXT.width * scale) / 2 - TEXT.x * scale;
-  const ty = (size - TEXT.height * scale) / 2 - TEXT.y * scale;
+const wordmarkTransform = (size: number, box: typeof WORDMARK_BOX) => {
+  const scale = (size * WORDMARK_FRACTION) / box.width;
+  const tx = (size - box.width * scale) / 2 - box.x * scale;
+  const ty = (size - box.height * scale) / 2 - box.y * scale;
   return `translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${scale.toFixed(4)})`;
 };
 
@@ -76,11 +79,18 @@ const renderForeground = Effect.fn("androidIcons.renderForeground")(function* (
   repositoryRoot: string,
   size: number,
 ) {
-  const text = yield* readLayerSource(repositoryRoot, "prod", "text.svg");
-  const paths = text.match(/<path[^>]*\/>/g) ?? [];
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs.readFileString(path.join(repositoryRoot, WORDMARK_SOURCE));
+  const paths = (text.match(/<path[^>]*\/>/g) ?? []).map((glyph) =>
+    glyph.replace('fill="black"', 'fill="white"'),
+  );
   return yield* rasterize(
     "foreground",
-    canvasSvg(size, `<g transform="${wordmarkTransform(size)}">${paths.join("")}</g>`),
+    canvasSvg(
+      size,
+      `<g transform="${wordmarkTransform(size, WORDMARK_BOX)}">${paths.join("")}</g>`,
+    ),
     size,
   );
 });
@@ -94,7 +104,10 @@ const renderDevelopmentBackground = Effect.fn("androidIcons.renderDevelopmentBac
     const background = yield* rasterize("dev-background", fullBleed(paper), size);
     const overlay = yield* rasterize(
       "dev-annotations",
-      canvasSvg(size, `${defs}<g transform="${wordmarkTransform(size)}">${body}</g>`),
+      canvasSvg(
+        size,
+        `${defs}<g transform="${wordmarkTransform(size, BLUEPRINT_BOX)}">${body}</g>`,
+      ),
       size,
     );
     return yield* composite("dev-background", background, [{ input: overlay }]);

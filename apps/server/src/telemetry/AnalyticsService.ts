@@ -174,9 +174,8 @@ const TelemetryEnvConfig = Config.all({
     Config.orElse(() => Config.String("T3CODE_TELEMETRY_HOST")),
     Config.withDefault("https://us.i.posthog.com"),
   ),
-  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
-  ),
+  // No default: upstream's ingest belongs to T3 Tools, and Cue has none of its own.
+  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(Config.withDefault("")),
   telemetryEnabledConfig: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.option),
   flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
@@ -549,7 +548,10 @@ export const make = Effect.gen(function* () {
     return yield* SubscriptionRef.get(statusRef);
   });
   const syncStatus = applyStatus();
-  const sendingTier = Effect.map(syncStatus, sendingTelemetryTier);
+  const hasIngestHost = telemetryConfig.ingestHost.trim().length > 0;
+  const sendingTier = Effect.map(syncStatus, (status) =>
+    hasIngestHost ? sendingTelemetryTier(status) : "off",
+  );
 
   const posthogEnabled = Effect.suspend(() => {
     if (!hasPostHogKey || !policyAllows || userOptedOut) return Effect.succeed(false);

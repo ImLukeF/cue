@@ -84,6 +84,22 @@ const config: ShowcaseConfig = {
   settleDelayMs: 2_500,
   devices: [
     {
+      id: "iphone-6.3",
+      platform: "ios",
+      simulator: "iPhone 18 Pro",
+      appearance: "dark",
+      theme: DEFAULT_SHOWCASE_THEME,
+      scenes: ["thread", "terminal", "review", "threads", "environments", "agent-activity"],
+      storeAsset: {
+        store: "apple",
+        directory: "apple/iphone-6.3",
+        width: 1206,
+        height: 2622,
+        minimumUploadCount: 1,
+        maximumUploadCount: 10,
+      },
+    },
+    {
       id: "iphone-6.9",
       platform: "ios",
       simulator: "T3 Showcase iPhone 17 Pro Max",

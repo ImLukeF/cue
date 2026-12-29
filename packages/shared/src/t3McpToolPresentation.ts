@@ -488,12 +488,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   provider_sign_in: tool(["Start", "Starting", "Started", "a sign-in"], "provider-sign-in"),
-  t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
+  t3_feedback: tool(["Write", "Writing", "Wrote", "Cue feedback"], "feedback"),
   t3_report_problem: tool(["Report", "Reporting", "Reported", "a problem"], "feedback"),
   cue_panel_list: tool(["List", "Listing", "Listed", "Cue panels"], "widget-list"),
   cue_panel_write: tool(["Write", "Writing", "Wrote", "a Cue panel"], "widget-set"),
   cue_panel_delete: tool(["Delete", "Deleting", "Deleted", "a Cue panel"], "widget-delete"),
-  tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
+  tool_search: tool(["Search", "Searching", "Searched", "Cue tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;
 
 /** Every T3 MCP tool with row and summary copy; the server type-checks its toolkits against it. */

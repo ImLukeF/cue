@@ -90,6 +90,9 @@ export const COPY_RULES: ReadonlyArray<CopyRule> = [
 
 const COPY_ROOTS = [
   "docs/user/",
+  "apps/mobile/src/",
+  "apps/mobile/app.config.ts",
+  "apps/mobile/plugins/",
   "apps/web/src/",
   "apps/web/index.html",
   "apps/desktop/src/",
@@ -99,12 +102,36 @@ const COPY_ROOTS = [
   // Push notification and Live Activity text from the Connect relay. The rest
   // of infra/relay runs as upstream ships it.
   "infra/relay/src/agentActivity/",
+  "apps/mobile-nitro/src/",
 ] as const;
 
 const COPY_EXTENSIONS = /\.(ts|tsx|mjs|cjs|js|html|md)$/;
 
-/** The web app's UI translations (gt-react catalogs), in every language. */
-const TRANSLATION_FILE = /^apps\/web\/src\/i18n\/translations\/[\w-]+\.json$/;
+/** The web and mobile UI translations (GT catalogs), in every language. */
+const TRANSLATION_FILE = /^apps\/(?:web|mobile)\/src\/i18n\/translations\/[\w-]+\.json$/;
+
+/** Native code and resources of both mobile apps: widgets, Siri intents, permission prompts. */
+const MOBILE_NATIVE_FILE =
+  /^apps\/(?:mobile\/modules|mobile\/plugins|mobile-nitro)\/.*\.(?:swift|kt|xml|plist|mm)$/;
+
+const isMobileFile = (path: string): boolean => path.startsWith("apps/mobile");
+
+/** What the clients call the app's own tools and the people behind it; feedback reaches Cue's PostHog. */
+const CLIENT_PHRASE_RULE: CopyRule = {
+  pattern: /\bT3 (team|tool|tools|feedback)\b/g,
+  replacement: "Cue $1",
+};
+
+const isClientFile = (path: string): boolean =>
+  /^(?:apps\/web|apps\/mobile|apps\/mobile-nitro|packages\/client-runtime|packages\/shared)\/src\//.test(
+    path,
+  );
+
+/** T3 standing alone for the app in mobile copy ("Open T3 to refresh"); T3 Chat is another product. */
+const MOBILE_PRODUCT_RULE: CopyRule = {
+  pattern: /(?<![\w./@$-])T3(?=[\s,;:!?"<]|'s\b|\.(?!\w))(?! (?:Chat|Tools|fork|Nitro)\b)/g,
+  replacement: "Cue",
+};
 
 /**
  * User docs, on top of the copy rules: the home directory, the hosted app, the
@@ -144,7 +171,7 @@ const COPY_EXCLUDED = [
 ] as const;
 
 export function isCopyFile(path: string): boolean {
-  if (TRANSLATION_FILE.test(path)) return true;
+  if (TRANSLATION_FILE.test(path) || MOBILE_NATIVE_FILE.test(path)) return true;
   return (
     COPY_ROOTS.some((root) => path === root || path.startsWith(root)) &&
     COPY_EXTENSIONS.test(path) &&
@@ -215,6 +242,11 @@ const KEEP_LINES: ReadonlyArray<{ readonly path: RegExp; readonly line: RegExp }
     path: /^packages\/shared\/src\/speech\.test\.ts$/,
     line: /^\s*\{ term: "T3 Code", aliases: \[\] \},$/,
   },
+  // Upstream's copyright notice, which its licence requires us to keep.
+  {
+    path: /^apps\/mobile-nitro\/src\/features\/settings\/licenses\.ts$/,
+    line: /T3 Code contributors/,
+  },
   // Intentional factual attribution and mobile-compatibility notices in Cue's onboarding and Connect settings.
   {
     path: /^apps\/web\/src\/i18n\/translations\/[\w-]+\.json$/,
@@ -234,6 +266,8 @@ export function rebrandLine(line: string, path = ""): string {
   return [
     ...COPY_RULES,
     ...(isCliFile(path) ? [CLI_PROSE_RULE, CLI_PRODUCT_RULE, CLI_ENV_ALIAS_RULE] : []),
+    ...(isClientFile(path) ? [CLIENT_PHRASE_RULE] : []),
+    ...(isMobileFile(path) ? [MOBILE_PRODUCT_RULE] : []),
   ].reduce((text, rule) => text.replace(rule.pattern, rule.replacement), line);
 }
 
@@ -507,6 +541,26 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
   { path: "apps/desktop/resources/dmg/dmg-background-nightly.svg", forbids: ["T3 Code"] },
   { path: ".gitignore", requires: [".cue"] },
   { path: ".env.example", forbids: ["relay.t3.codes", "T3CODE_CLERK_PUBLISHABLE_KEY=pk_"] },
+  // The mobile apps' store listing: ratings and update offers must reach ours.
+  {
+    path: "packages/client-runtime/src/appStore.ts",
+    requires: ["/app/id6841194614", "details?id=app.cuecode.mobile"],
+    forbids: ["6787819824", "com.t3tools"],
+  },
+  {
+    path: "apps/mobile/eas.json",
+    requires: ['"ascAppId": "6841194614"'],
+    forbids: ["6787819824"],
+  },
+  {
+    path: "apps/mobile/app.config.ts",
+    requires: ['appName: "Cue"', 'iosBundleIdentifier: "app.cuecode.mobile"', 'scheme: "cue"'],
+    forbids: ["com.t3tools"],
+  },
+  {
+    path: "scripts/export-android-icons.ts",
+    requires: ["apps/mobile/assets/widget/CueMark.svg"],
+  },
   {
     path: "apps/mobile-nitro/src/cloud/config.ts",
     requires: ['"https://connect.heyparley.app"'],

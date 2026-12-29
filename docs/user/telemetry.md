@@ -1,5 +1,7 @@
 # Product usage data and diagnostics
 
+Cue's released builds send one anonymous ping a day: a hashed install ID, the Cue version, release channel, server mode, operating system and CPU architecture. **Off** stops it. The usage events below are sent only when you set `T3CODE_TELEMETRY_HOST` to your own collector.
+
 Choose **Off**, **Minimal** (the default), or **Full** for telemetry. Usage events do not include prompts, responses or file contents. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
 
 Change the level in **Settings → General → Privacy & telemetry** in the web and desktop apps. Settings lists a computer only when its level differs from this device. The mobile app has no level: the computer a phone is connected to sends the usage events, at that computer's level.
@@ -93,15 +95,13 @@ These go to a different place than usage events.
 
 ## Where data goes and how long we keep it
 
-- **Current builds** send usage events to `ingest.t3.codes/v2/events`. The ingest service keeps only the fields it allows for each event and level. It does not store your IP address, location, network, or user agent with these events. Our network provider and the ingest service see your IP address to deliver requests and limit abuse.
-- **Older builds** use an earlier endpoint. For those events, the ingest service also stores IP address, city, region, country, timezone, network owner, and user agent. IP address, city, and user agent are set to expire after about 30 days, but this can take longer. The other fields stay with the event.
-- **Usage events** are set to expire five years after we receive them. Removal runs in the background, so it can take longer. Archive copies are cleaned in a separate pass after the same five years. The links between an install and its devices or account have no fixed expiry, because we need them to find your events when you ask for a copy or a deletion.
-- **PostHog.** Very old builds sent events directly to PostHog, and earlier events may still be there. The ingest service can also forward events to PostHog.
+- **The daily ping** goes to `stats.cue.heyparley.app`.
+- **Usage events** go to `T3CODE_TELEMETRY_HOST`, when you set it. Otherwise they are not sent.
 - **Axiom** connection traces and mobile crash reports are set to expire after about 30 days.
 
 ## Your data
 
-Email [privacy@t3.tools](mailto:privacy@t3.tools) to ask for a copy of your data or to delete it. Include:
+Email [support@heyparley.app](mailto:support@heyparley.app) to ask for a copy of your data or to delete it. Include:
 
 - the contents of the `anonymous-id` file from each computer that runs Cue,
 - your Cue Connect account email, if you signed in.

@@ -1,7 +1,7 @@
-# T3 Code Mobile
+# Cue Mobile
 
 > [!NOTE]
-> To install the released app from the App Store or Google Play, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
+> To install the released app from the App Store, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
 
 ## Quickstart
 
@@ -10,9 +10,9 @@
 
 This app has three variants:
 
-- `development`: Expo dev client, installable side-by-side as `T3 Code Dev`
-- `preview`: persistent internal preview build, installable side-by-side as `T3 Code Preview`
-- `production`: store/release build as `T3 Code`
+- `development`: Expo dev client, installable side-by-side as `Cue Dev`
+- `preview`: persistent internal preview build, installable side-by-side as `Cue Preview`
+- `production`: store/release build as `Cue`
 
 Run commands from `apps/mobile`.
 

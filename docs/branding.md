@@ -39,7 +39,7 @@ literals against it and against the electron-builder config.
 | Package name            | `cue` (NSIS name, updater cache)                                                             | `scripts/build-desktop-artifact.ts`                                                                                                                                                               |
 | Update feed             | GitHub releases of `ImLukeF/cue`, stable tags `core-vX.Y.Z`, channels `latest` and `nightly` | `.github/workflows/release.yml`, `scripts/build-desktop-artifact.ts` (`GITHUB_REPOSITORY`), `scripts/resolve-previous-release-tag.ts`                                                             |
 | Signing                 | V1's Apple and Azure Trusted Signing secrets; passkey profile optional                       | `.github/workflows/release.yml`, `scripts/build-desktop-artifact.ts`                                                                                                                              |
-| Telemetry               | V1's Cue PostHog project key                                                                 | `apps/server/src/telemetry/AnalyticsService.ts` (the check pins its hash)                                                                                                                         |
+| Telemetry               | the daily install ping only; no default usage-event host                                     | `apps/server/src/telemetry/AnalyticsService.ts`, `InstallPing.ts`                                                                                                                                 |
 | Hosted app URL          | `https://heyparley.app`                                                                      | `packages/shared/src/connectAuth.ts`                                                                                                                                                              |
 | Prompt links            | `cue://new`, `https://cue.heyparley.app/new`                                                 | `packages/shared/src/promptLinks.ts`, `apps/web/src/components/promptLinks/`                                                                                                                      |
 | Worktree branch prefix  | `cue/`                                                                                       | `packages/shared/src/git.ts`, `packages/contracts/src/settings.ts`                                                                                                                                |
@@ -50,8 +50,8 @@ literals against it and against the electron-builder config.
 
 - **Copy:** `scripts/apply-branding.ts` rewrites "T3 Code" to "Cue", "T3 Connect" to
   "Cue Connect", a few "T3 thread/server/home" phrases, and the bare "T3" in the HTML
-  render tools' descriptions and errors, in the web app, desktop shell, server, shared packages and
-  the relay's push text. Rules, scope and the protocol lines it keeps are in
+  render tools' descriptions and errors, in the web app, desktop shell, server, shared packages,
+  the relay's push text, and both mobile apps with their native modules, widgets and translations. Rules, scope and the protocol lines it keeps are in
   `scripts/lib/branding.ts`. Comments are left as upstream wrote them.
 - **User docs:** the same pass rewrites `docs/user`, plus `~/.t3` to `~/.cue`, app.t3.codes
   to cue.heyparley.app and the `t3` command to `cue`. Upstream's install scripts, package managers
@@ -87,7 +87,8 @@ literals against it and against the electron-builder config.
 - **Artwork from V1:** `assets/prod/cue-*` and `assets/dev/cue-blueprint-*` (nightly
   uses the blueprint too), wired in `scripts/lib/brand-assets.ts`, `DesktopAssets.ts` and the dev
   launcher; `apps/web/public` favicons; the app icon replaces the T3 wordmark in `T3Wordmark.tsx`;
-  the DMG backgrounds in `apps/desktop/resources/dmg`. Upstream's files stay in the tree untouched.
+  the DMG backgrounds in `apps/desktop/resources/dmg`. Upstream's desktop files stay in the tree
+  untouched. The mobile icons, splash and widget marks are replaced in place, so take ours in a sync.
 
 ## Environment variables
 

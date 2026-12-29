@@ -39,7 +39,7 @@ Your agents run wherever the Cue server runs (desktop, server, or VPS). Run `cue
 
 ## How do I use Cue on my phone?
 
-Install the [iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Android](https://play.google.com/store/apps/details?id=com.t3tools.t3code) app and connect it to your computer with Cue Connect or a pairing link. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
+Install the [iOS app](https://apps.apple.com/app/id6841194614) and connect it to your computer with Cue Connect or a pairing link. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
 
 ## Why does Cue Connect keep disconnecting?
 
