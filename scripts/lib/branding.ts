@@ -530,7 +530,19 @@ export const BRANDING_REGISTRY: ReadonlyArray<BrandingRegistryEntry> = [
     requires: ['href="/apple-touch-icon.png"'],
   },
   { path: "apps/web/src/components/sidebar/SidebarChrome.tsx", requires: ["{APP_BASE_NAME}"] },
-  { path: "apps/web/src/components/onboarding/WelcomePage.tsx", requires: ["{APP_BASE_NAME}"] },
+  {
+    path: "apps/web/src/components/onboarding/WelcomePage.tsx",
+    requires: ["{APP_BASE_NAME}", 'storePageUrl("ios")'],
+  },
+  {
+    path: "apps/web/src/components/settings/MobileAppSettingsRow.tsx",
+    requires: ['storePageUrl("ios")'],
+    forbids: ["6787819824", "com.t3tools"],
+  },
+  {
+    path: "apps/desktop/src/window/DesktopFrontendPages.ts",
+    forbids: ["t3.codes", "T3 Tools"],
+  },
   {
     path: "apps/web/src/components/desktopUpdate.logic.ts",
     requires: ["CUE_UPDATE_REPOSITORY", '"core-v"'],

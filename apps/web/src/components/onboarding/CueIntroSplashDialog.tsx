@@ -214,8 +214,8 @@ export function CueIntroSplashDialog({
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     <T>
-                      Keeps all data in <code className="font-mono">~/.cue</code> so Cue runs
-                      alongside T3 Code and works with the official T3 Code mobile app.
+                      Keeps all data in <code className="font-mono">~/.cue</code>, separate from
+                      your other apps.
                     </T>
                   </p>
                 </li>

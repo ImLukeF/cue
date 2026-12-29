@@ -1297,7 +1297,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "mobile-app",
     title: msg("Mobile app"),
     to: "/settings/about",
-    searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
+    searchTerms: [msg("phone tablet iPhone iPad iOS App Store QR")],
   },
   {
     id: "about-cue-intro",
@@ -1368,7 +1368,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     agentFeedbackOnly: true,
     searchTerms: [
-      msg("report bug problem t3 team send feedback agents tools automatic when i ask"),
+      msg("report bug problem cue team send feedback agents tools automatic when i ask"),
     ],
   },
   {

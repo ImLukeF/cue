@@ -1,12 +1,7 @@
 /**
  * Upstream features a product build can hide.
  *
- * Hiding instead of deleting keeps upstream syncs cheap: the upstream code
- * stays, and a few hook points read these flags. Core defaults keep upstream
- * behaviour (`UPSTREAM_PRODUCT_FLAGS`); the Cue product, meaning the
- * public build and pro, passes `CUE_PRODUCT_FLAGS` to its server and
- * web compositions. The hook points are listed in
- * `docs/internals/product-flags.md`.
+ * Hiding instead of deleting keeps upstream syncs cheap. Hook points: `docs/internals/product-flags.md`.
  */
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 
@@ -57,8 +52,8 @@ export interface ProductFlags {
    */
   readonly fleetTrackSwitch: boolean;
   /**
-   * Offers of upstream's phone app (the Welcome page's phone section, Settings'
-   * Mobile app row). It signs in to upstream's Connect, not this product's relay.
+   * App Store links to the phone app (the Welcome page's phone section, Settings'
+   * Mobile app row and Cue Connect step). Off until Cue's listing is live.
    */
   readonly mobileApp: boolean;
   /** Upstream's standalone `t3` installer (t3.codes/install.sh), offered where a computer needs the CLI. */
@@ -113,7 +108,7 @@ export const CUE_PRODUCT_FLAGS: ProductFlags = Object.freeze({
   t3Chat: false,
   triage: false,
   fleetTrackSwitch: false,
-  mobileApp: true,
+  mobileApp: false,
   standaloneCli: false,
   issues: true,
   promptStash: false,
@@ -141,11 +136,8 @@ export interface ProductSurfaces {
    */
   readonly sidebarHeader: ProductSurfaceVariant;
   /**
-   * The composer. With `cue` it looks like V1's: its footer lays
-   * upstream's own controls out as V1 did (attach, mode, provider and model,
-   * effort and context, access, then the context ring and send) in V1's
-   * text-only style, the card, send button and backdrop fade are V1's, and a
-   * timeline scroll never collapses it.
+   * The composer. With `cue` it keeps V1's control order, text-only footer, card,
+   * send button and backdrop fade, and a timeline scroll never collapses it.
    */
   readonly composerFooter: ProductSurfaceVariant;
   /**

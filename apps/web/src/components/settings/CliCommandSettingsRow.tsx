@@ -15,12 +15,12 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 const FAILURE_TITLES = {
-  install: msg("Could not install t3"),
-  uninstall: msg("Could not remove t3"),
-  addToPath: msg("Could not add t3 to PATH"),
+  install: msg("Could not install the command"),
+  uninstall: msg("Could not remove the command"),
+  addToPath: msg("Could not add the command to PATH"),
 } as const;
 
-/** The desktop `t3` command's state, and its actions with a toast on failure. */
+/** The desktop `cue` command's state, and its actions with a toast on failure. */
 export function useDesktopCliCommand() {
   const m = useMessages();
   const bridge = getDesktopCliCommandBridge();
@@ -82,7 +82,7 @@ export function CliCommandSettingsRow() {
               msg`Installed in WSL (${{ distro: state.wslDistro }}) at ${{ path: state.installedPath }}, which is not on your PATH yet. Add its folder to your PATH to run \`t3\`.`,
             )
       : !installed
-        ? resolve(msg("Run Cue's CLI as `t3` from any terminal."))
+        ? resolve(msg("Run Cue's CLI as `cue` from any terminal."))
         : state.onPath
           ? resolve(
               msg`Installed at ${{ path: state.installedPath }}. Open a new terminal to use it.`,
@@ -96,7 +96,7 @@ export function CliCommandSettingsRow() {
                   msg`Installed at ${{ path: state.installedPath }}, which is not on your PATH yet.`,
                 )
               : resolve(
-                  msg`Installed at ${{ path: state.installedPath }}, which is not on your PATH yet. Add its folder to your PATH to run \`t3\`.`,
+                  msg`Installed at ${{ path: state.installedPath }}, which is not on your PATH yet. Add its folder to your PATH to run \`cue\`.`,
                 );
 
   return (

@@ -89,7 +89,7 @@ Cue's deploy pipeline is built for solo builders shipping continuously from para
 
 ## Mobile app
 
-A dedicated Cue mobile app is planned. In the meantime, Cue stays wire-compatible with the official **T3 Code** iOS and Android apps — pair your phone over local Wi-Fi or Tailscale from **Settings → Cue Connect**.
+Cue for iPhone and iPad is coming soon to the App Store. Pair it over local Wi-Fi or Tailscale from **Settings → Cue Connect**.
 
 ## How Cue is different from T3 Code
 

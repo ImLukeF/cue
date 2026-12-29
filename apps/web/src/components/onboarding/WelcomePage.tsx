@@ -1,3 +1,4 @@
+import { storePageUrl } from "@t3tools/client-runtime/app-store";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -48,7 +49,7 @@ import {
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
-import { APP_BASE_NAME, MOBILE_APP_URL } from "../../branding";
+import { APP_BASE_NAME } from "../../branding";
 import { isProductFeatureShown } from "../../product/productFlags";
 import {
   useWelcomePageViewed,
@@ -1309,14 +1310,13 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
                 <PhoneConnectLink environmentId={environmentId} />
               </PhoneStep>
             </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
             <div className="shrink-0 rounded-lg bg-white p-1.5">
               <QRCodeSvg
-                value={MOBILE_APP_URL}
+                value={storePageUrl("ios")}
                 size={124}
                 level="M"
                 marginSize={2}
-                title={gt`Cue app for iPhone and Android`}
+                title={gt`Cue app for iPhone`}
               />
             </div>
           </div>

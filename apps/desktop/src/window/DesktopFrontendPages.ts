@@ -8,8 +8,8 @@ import pickerTemplate from "./frontendPicker.html?raw";
 import unavailableTemplate from "./frontendUnavailable.html?raw";
 
 export const PICKER_ORIGIN = "https://frontend-picker.invalid";
-export const GUIDE = "https://t3.codes/docs/custom-frontends";
-export const TERMS = "https://t3.codes/terms-of-service#liability";
+export const GUIDE = "https://github.com/ImLukeF/cue/blob/main/docs/user/custom-frontends.md";
+export const LICENSE = "https://github.com/ImLukeF/cue/blob/main/LICENSE";
 
 export function pickerHtml(source: string, error?: string) {
   return renderHtml(pickerTemplate, {
@@ -20,7 +20,7 @@ export function pickerHtml(source: string, error?: string) {
     invalid: String(!!error),
     describedby: error ? 'aria-describedby="error"' : "",
     error: error ? `<p class="error" id="error" role="alert">${escapeHtml(error)}</p>` : "",
-    terms: TERMS,
+    license: LICENSE,
     guide: GUIDE,
     title: escapeHtml(m(msg("Custom frontend"))),
     description: escapeHtml(
@@ -36,8 +36,8 @@ export function pickerHtml(source: string, error?: string) {
         ),
       ),
     ),
-    liability: escapeHtml(m(msg("Use at your own risk. T3 Tools’ liability is limited."))),
-    termsLabel: escapeHtml(m(msg("Terms of Service"))),
+    liability: escapeHtml(m(msg("Use at your own risk. Cue comes with no warranty."))),
+    licenseLabel: escapeHtml(m(msg("License"))),
     guideLabel: escapeHtml(m(msg("Custom frontend guide"))),
     cancel: escapeHtml(m(msg("Cancel"))),
     confirm: escapeHtml(m(msg("Trust and Use"))),
