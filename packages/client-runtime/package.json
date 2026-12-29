@@ -304,6 +304,7 @@
     "./composer-editor/selection": "./src/composerEditor/selection.ts",
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
+    "./studio-files": "./src/studioFiles.ts",
     "./studio-threads": "./src/studioThreads.ts",
     "./bot-apps": "./src/botApps.ts"
   },

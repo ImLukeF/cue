@@ -5,6 +5,12 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  STUDIO_FILES_DIR,
+  STUDIO_INSTRUCTIONS_PATH,
+  STUDIO_MEMORY_DIR,
+  studioDirectoryEntries,
+} from "@t3tools/client-runtime/studio-files";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
@@ -38,10 +44,6 @@ import {
   resolveStudioThreadStatusLabel,
   sortStudioSidebarThreads,
 } from "./studioThreads";
-
-const STUDIO_INSTRUCTIONS_PATH = "INSTRUCTIONS.md";
-const STUDIO_FILES_DIR = "files";
-const STUDIO_MEMORY_DIR = "memory";
 
 export function StudioMainChatWelcome({
   threadRef,
@@ -107,13 +109,13 @@ export function StudioMainChatWelcome({
   const fileCount = AsyncResult.match(filesResult, {
     onInitial: () => 0,
     onFailure: () => 0,
-    onSuccess: ({ value }) => value.entries.filter((entry) => entry.kind === "file").length,
+    onSuccess: ({ value }) => studioDirectoryEntries(value.entries).length,
   });
 
   const memoryCount = AsyncResult.match(memoryResult, {
     onInitial: () => 0,
     onFailure: () => 0,
-    onSuccess: ({ value }) => value.entries.filter((entry) => entry.kind === "file").length,
+    onSuccess: ({ value }) => studioDirectoryEntries(value.entries).length,
   });
 
   const scheduleCount = AsyncResult.match(scheduledTasksResult, {

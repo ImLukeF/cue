@@ -36,10 +36,6 @@ import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { alert } from "../../ui/uikit.ts";
 
-export const STUDIO_INSTRUCTIONS_PATH = "INSTRUCTIONS.md";
-export const STUDIO_FILES_DIR = "files";
-export const STUDIO_MEMORY_DIR = "memory";
-
 export const threadLastVisitedAt = (thread: EnvironmentThreadShell) => thread.lastVisitedAt;
 
 export interface StudioThreads {

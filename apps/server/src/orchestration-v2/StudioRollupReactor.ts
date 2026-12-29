@@ -1,5 +1,9 @@
-import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  isCompactionCommandMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Notification,
+} from "@t3tools/contracts/orchestrationV2";
 import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
@@ -27,19 +31,22 @@ function isNeedsYouRequestKind(kind: string): boolean {
 }
 
 const MAX_ROLLUP_DETAIL_CHARS = 280;
+const MAX_WAKE_RESULT_CHARS = 2_000;
+const WAKE_MESSAGE_PREFIX = "message:studio-rollup:";
+
+function clip(text: string, maxChars: number): string {
+  return text.length <= maxChars ? text : `${text.slice(0, maxChars - 1).toWellFormed()}…`;
+}
 
 function clipDetail(text: string | undefined): string | undefined {
   const normalized = text?.replace(/\s+/g, " ").trim();
-  if (!normalized) return undefined;
-  if (normalized.length <= MAX_ROLLUP_DETAIL_CHARS) return normalized;
-  return `${normalized.slice(0, MAX_ROLLUP_DETAIL_CHARS - 1)}…`;
+  return normalized ? clip(normalized, MAX_ROLLUP_DETAIL_CHARS) : undefined;
 }
 
 /**
- * Records concise main-chat roll-ups when non-delegated Studio threads (such as
- * threads opened directly from the Threads panel or scheduled Studio runs)
- * finish or need user input, so the main coordinator sees what happened on its
- * next turn without duplicating delegate_task wakes.
+ * Wakes a Studio's main chat when a thread it did not delegate (opened from the Threads panel,
+ * or started by a schedule) finishes, so it reports every thread. Delegated threads have their
+ * own completion wake. A thread that needs input only leaves a note: the user answers it there.
  */
 export class StudioRollupReactor extends Context.Service<
   StudioRollupReactor,
@@ -97,6 +104,10 @@ const make = Effect.gen(function* () {
         const records = yield* projections.getThreadRecords(resolved.thread.id, ["messages"], {
           messageRunIds: [event.payload.id],
         });
+        const prompt = records.messages.find(
+          (message) => message.id === event.payload.userMessageId,
+        );
+        if (prompt !== undefined && isCompactionCommandMessage(prompt)) return;
         const isScheduled = records.messages.some(
           (message) => message.role === "user" && message.scheduledTaskId !== undefined,
         );
@@ -107,25 +118,50 @@ const make = Effect.gen(function* () {
                 .getThreadShell(resolved.thread.id)
                 .pipe(Effect.map((shell) => shell?.lastError ?? undefined))
             : undefined;
-        const detail =
-          status === "failed"
-            ? clipDetail(failedError ?? lastAssistant?.text)
-            : clipDetail(lastAssistant?.text);
+        const result = (
+          status === "failed" ? (failedError ?? lastAssistant?.text) : lastAssistant?.text
+        )?.trim();
+        const detail = clipDetail(result);
         const label = reportLabel(resolved.thread.title) ?? resolved.thread.title;
         const subject = isScheduled ? `Scheduled task "${label}"` : `Studio thread "${label}"`;
         const summary = status === "completed" ? `${subject} finished` : `${subject} failed`;
+        const notification: OrchestrationV2Notification = {
+          source: { kind: "subagent", childThreadId: resolved.thread.id },
+          sourceRunId: event.payload.id,
+          outcome: status,
+          summary,
+          ...(detail !== undefined ? { detail } : {}),
+        };
+        const key = `run:${event.payload.id}:${status}`;
+        const commandId = CommandId.make(`server:studio-rollup:${key}`);
 
+        // One waiting wake covers them all: its prompt carries every note recorded before it.
+        const main = yield* projections.getThreadRecords(resolved.mainThreadId, ["runs"], {
+          runStatuses: ["queued"],
+        });
+        if (main.runs.some((run) => run.userMessageId.startsWith(WAKE_MESSAGE_PREFIX))) {
+          yield* engine.dispatch({
+            type: "thread.notification.record",
+            commandId,
+            threadId: resolved.mainThreadId,
+            notification,
+          });
+          return;
+        }
         yield* engine.dispatch({
-          type: "thread.notification.record",
-          commandId: CommandId.make(`server:studio-rollup:run:${event.payload.id}:${status}`),
+          type: "message.dispatch",
+          commandId,
           threadId: resolved.mainThreadId,
-          notification: {
-            source: { kind: "subagent", childThreadId: resolved.thread.id },
-            sourceRunId: event.payload.id,
-            outcome: status,
-            summary,
-            ...(detail !== undefined ? { detail } : {}),
-          },
+          messageId: MessageId.make(`${WAKE_MESSAGE_PREFIX}${key}`),
+          text: [
+            `${summary}. Its thread ID is ${resolved.thread.id}; you did not start this turn. Tell the user the outcome in a sentence or two, with any decision they need to make. Start no other work unless they already asked for it.`,
+            ...(result ? [`Its last message:\n\n${clip(result, MAX_WAKE_RESULT_CHARS)}`] : []),
+          ].join("\n\n"),
+          notification,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
         });
         return;
       }

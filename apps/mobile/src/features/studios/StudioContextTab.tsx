@@ -3,8 +3,21 @@ import {
   isAtomCommandInterrupted,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import {
+  addStudioFiles,
+  createStudioNote,
+  STUDIO_FILES_DIR,
+  STUDIO_INSTRUCTIONS_PATH,
+  STUDIO_MEMORY_DIR,
+  studioDirectoryEntries,
+  studioEntryName,
+  studioRootDocuments,
+  type StudioFileWrite,
+} from "@t3tools/client-runtime/studio-files";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectEntry, ProjectReadFileResult } from "@t3tools/contracts/project";
+import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
@@ -27,43 +40,33 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  STUDIO_FILES_DIR,
-  STUDIO_INSTRUCTIONS_PATH,
-  STUDIO_MEMORY_DIR,
-  studioCandidateProjects,
-} from "./studioData";
+import { pickStudioFiles } from "./pickStudioFiles";
+import { studioCandidateProjects } from "./studioData";
 import { StudioIcon } from "./StudioIcon";
 import { StudioOverflowMenu } from "./StudioOverflowMenu";
 import { useStudioActions } from "./useStudioActions";
 
-const ROOT_DOCUMENT = /\.(md|mdx|txt)$/i;
-
-/** A file name without folders, ending in `.md` unless it names another type. */
-function noteFileName(value: string): string {
-  const name = value.trim().replace(/[/\\]+/g, "-");
-  if (name.length === 0) return "";
-  return /\.[a-z0-9]{1,8}$/i.test(name) ? name : `${name}.md`;
-}
+const NO_ENTRIES: ReadonlyArray<ProjectEntry> = [];
 
 function useStudioDirectory(studio: EnvironmentProject, directoryPath: string) {
-  const query = useEnvironmentQuery(
+  return useEnvironmentQuery(
     projectEnvironment.listEntries({
       environmentId: studio.environmentId,
       input: { cwd: studio.workspaceRoot, directoryPath },
     }),
   );
-  return {
-    files: query.data?.entries.filter((entry) => entry.kind === "file") ?? [],
-    refresh: query.refresh,
-  };
 }
 
-function AddButton(props: { readonly label: string; readonly onPress: () => void }) {
+function AddButton(props: {
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly onPress: () => void;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       hitSlop={8}
+      disabled={props.disabled}
       onPress={props.onPress}
       className="min-h-9 flex-row items-center gap-1 px-2 active:opacity-70"
     >
@@ -73,46 +76,131 @@ function AddButton(props: { readonly label: string; readonly onPress: () => void
   );
 }
 
+interface EntryRowsProps {
+  readonly studio: EnvironmentProject;
+  readonly icon: AppSymbolName;
+  readonly depth: number;
+  readonly onOpenFile: (relativePath: string) => void;
+}
+
+function EntryRow(props: {
+  readonly icon: AppSymbolName;
+  readonly path: string;
+  readonly depth: number;
+  readonly first: boolean;
+  readonly expanded?: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <RowPressable
+      accessibilityRole="button"
+      accessibilityState={props.expanded === undefined ? undefined : { expanded: props.expanded }}
+      onPress={props.onPress}
+      style={{ paddingLeft: 16 + props.depth * 20 }}
+      className={cn(
+        "min-h-12 flex-row items-center gap-3 py-2 pr-4 active:bg-subtle",
+        !props.first && "border-t border-border-subtle",
+      )}
+    >
+      <SymbolView
+        name={props.icon}
+        size={16}
+        tintColorClassName="accent-icon-muted"
+        type="monochrome"
+      />
+      <AppText numberOfLines={1} ellipsizeMode="middle" className="min-w-0 flex-1 text-sm">
+        {studioEntryName(props.path)}
+      </AppText>
+      <SymbolView
+        name={props.expanded === true ? "chevron.down" : "chevron.right"}
+        size={12}
+        tintColorClassName="accent-chevron"
+        type="monochrome"
+      />
+    </RowPressable>
+  );
+}
+
+function EntryRows(props: EntryRowsProps & { readonly entries: ReadonlyArray<ProjectEntry> }) {
+  const { entries, ...rows } = props;
+  return entries.map((entry, index) => {
+    const first = props.depth === 0 && index === 0;
+    return entry.kind === "directory" ? (
+      <FolderRow key={entry.path} {...rows} path={entry.path} first={first} />
+    ) : (
+      <EntryRow
+        key={entry.path}
+        icon={props.icon}
+        path={entry.path}
+        depth={props.depth}
+        first={first}
+        onPress={() => props.onOpenFile(entry.path)}
+      />
+    );
+  });
+}
+
+/** Opens in place, and reads the folder when it does. */
+function FolderRow(props: EntryRowsProps & { readonly path: string; readonly first: boolean }) {
+  const { first, path, ...rows } = props;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <EntryRow
+        icon="folder"
+        path={path}
+        depth={props.depth}
+        first={first}
+        expanded={open}
+        onPress={() => setOpen((value) => !value)}
+      />
+      {open ? <FolderContents {...rows} depth={props.depth + 1} path={path} /> : null}
+    </>
+  );
+}
+
+function FolderContents(props: EntryRowsProps & { readonly path: string }) {
+  const { path, ...rows } = props;
+  const { data, error } = useStudioDirectory(props.studio, path);
+  const entries = studioDirectoryEntries(data?.entries ?? NO_ENTRIES);
+  if (entries.length > 0) return <EntryRows {...rows} entries={entries} />;
+  return (
+    <AppText
+      style={{ paddingLeft: 16 + props.depth * 20 }}
+      className="py-3 pr-4 text-sm text-foreground-muted"
+    >
+      {data !== null ? (
+        <T>Empty folder</T>
+      ) : error !== null ? (
+        <T>Could not open this folder.</T>
+      ) : (
+        <T>Loading…</T>
+      )}
+    </AppText>
+  );
+}
+
 function FileSection(props: {
+  readonly studio: EnvironmentProject;
   readonly title: string;
   readonly icon: AppSymbolName;
-  readonly paths: ReadonlyArray<string>;
+  readonly entries: ReadonlyArray<ProjectEntry>;
   readonly empty: string;
   readonly trailing: ReactNode;
   readonly onOpenFile: (relativePath: string) => void;
 }) {
   return (
     <ListSection title={props.title} trailing={props.trailing}>
-      {props.paths.length === 0 ? (
+      {props.entries.length === 0 ? (
         <AppText className="px-4 py-3.5 text-sm text-foreground-muted">{props.empty}</AppText>
       ) : (
-        props.paths.map((path, index) => (
-          <RowPressable
-            key={path}
-            accessibilityRole="button"
-            onPress={() => props.onOpenFile(path)}
-            className={cn(
-              "min-h-12 flex-row items-center gap-3 px-4 py-2 active:bg-subtle",
-              index > 0 && "border-t border-border-subtle",
-            )}
-          >
-            <SymbolView
-              name={props.icon}
-              size={16}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-            <AppText numberOfLines={1} ellipsizeMode="middle" className="min-w-0 flex-1 text-sm">
-              {path.split("/").at(-1)}
-            </AppText>
-            <SymbolView
-              name="chevron.right"
-              size={12}
-              tintColorClassName="accent-chevron"
-              type="monochrome"
-            />
-          </RowPressable>
-        ))
+        <EntryRows
+          studio={props.studio}
+          icon={props.icon}
+          depth={0}
+          entries={props.entries}
+          onOpenFile={props.onOpenFile}
+        />
       )}
     </ListSection>
   );
@@ -226,28 +314,34 @@ function InstructionsSection(props: {
     }),
   );
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
-  const [draft, setDraft] = useState<string | null>(null);
+  /** `base` is the file the edit started from. */
+  const [draft, setDraft] = useState<{
+    readonly text: string;
+    readonly base: ProjectReadFileResult;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const loaded = query.data?.contents ?? "";
-  const value = draft ?? loaded;
-  const dirty = draft !== null && draft.trim() !== loaded.trim();
+  const value = draft?.text ?? loaded;
+  const dirty = draft !== null && draft.text.trim() !== loaded.trim();
   // Saving replaces the whole file, so one that did not load in full stays read-only.
   const editable = props.canWrite && query.data !== null && !query.data.truncated;
 
   const save = async () => {
+    if (draft === null) return;
     setSaving(true);
     const result = await writeFile({
       environmentId,
       input: {
         cwd,
         relativePath: STUDIO_INSTRUCTIONS_PATH,
+        ifRevisions: [fileContentRevision(draft.base.contents, draft.base.exists)],
         contents: value.length === 0 || value.endsWith("\n") ? value : `${value}\n`,
       },
     });
     setSaving(false);
+    query.refresh();
     if (result._tag === "Success") {
       setDraft(null);
-      query.refresh();
     } else if (!isAtomCommandInterrupted(result)) {
       Dialog.alert(gt`Could not save instructions`, atomCommandFailureMessage(result, m));
     }
@@ -282,7 +376,10 @@ function InstructionsSection(props: {
         textAlignVertical="top"
         editable={editable && !saving}
         value={value}
-        onChangeText={setDraft}
+        onChangeText={(text) => {
+          const base = draft?.base ?? query.data;
+          if (base !== null) setDraft({ text, base });
+        }}
       />
       {query.error !== null ? (
         <AppText className="px-2 text-xs text-danger-foreground">{query.error}</AppText>
@@ -401,76 +498,89 @@ function StudioFiles(props: {
   const m = useMessages();
   const { studio } = props;
   const root = useStudioDirectory(studio, "");
-  const notes = useStudioDirectory(studio, STUDIO_FILES_DIR);
+  const files = useStudioDirectory(studio, STUDIO_FILES_DIR);
   const memory = useStudioDirectory(studio, STUDIO_MEMORY_DIR);
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
+  const [uploading, setUploading] = useState(false);
+  const write = (input: StudioFileWrite) =>
+    writeFile({
+      environmentId: studio.environmentId,
+      input: { cwd: studio.workspaceRoot, ...input },
+    });
 
   const create = async (
-    directoryPath: string,
-    directory: ReturnType<typeof useStudioDirectory>,
-    rawName: string,
+    directory: typeof STUDIO_FILES_DIR | typeof STUDIO_MEMORY_DIR,
+    name: string,
   ) => {
-    const fileName = noteFileName(rawName);
-    if (fileName.length === 0) return;
-    const relativePath = `${directoryPath}/${fileName}`;
-    const existing = directory.files.find(
-      (entry) => entry.path.toLowerCase() === relativePath.toLowerCase(),
+    const note = await createStudioNote({ directory, name, write });
+    if (note === null) return;
+    if (note.result._tag === "Success" || note.exists) {
+      (directory === STUDIO_FILES_DIR ? files : memory).refresh();
+      props.onOpenFile(note.relativePath);
+    } else if (!isAtomCommandInterrupted(note.result)) {
+      Dialog.alert(gt`Could not create file`, atomCommandFailureMessage(note.result, m));
+    }
+  };
+
+  const upload = async () => {
+    setUploading(true);
+    const opened = await pickStudioFiles(async (picked) => {
+      const { added, problems } = await addStudioFiles({ files: picked, write, resolve: m });
+      if (added.length > 0) files.refresh();
+      if (problems.length > 0) Dialog.alert(gt`Some files were not added`, problems.join("\n"));
+    }).then(
+      () => true,
+      () => false,
     );
-    // Writing would empty the file that already has this name.
-    if (existing) {
-      props.onOpenFile(existing.path);
-      return;
-    }
-    const result = await writeFile({
-      environmentId: studio.environmentId,
-      input: {
-        cwd: studio.workspaceRoot,
-        relativePath,
-        contents: /\.md$/i.test(fileName) ? `# ${fileName.replace(/\.md$/i, "")}\n\n` : "",
-      },
-    });
-    if (result._tag === "Success") {
-      directory.refresh();
-      props.onOpenFile(relativePath);
-    } else if (!isAtomCommandInterrupted(result)) {
-      Dialog.alert(gt`Could not create file`, atomCommandFailureMessage(result, m));
-    }
+    setUploading(false);
+    if (!opened) Dialog.alert(gt`Could not add files`, gt`Could not open the file picker.`);
   };
 
   return (
     <>
       <FileSection
+        studio={studio}
         title={gt`Files & notes`}
         icon="doc.text"
-        paths={[
-          ...notes.files.map((entry) => entry.path),
-          ...root.files
-            .map((entry) => entry.path)
-            .filter((path) => path !== STUDIO_INSTRUCTIONS_PATH && ROOT_DOCUMENT.test(path)),
+        entries={[
+          ...studioDirectoryEntries(files.data?.entries ?? NO_ENTRIES),
+          ...studioRootDocuments(root.data?.entries ?? NO_ENTRIES),
         ]}
         empty={gt`No files yet`}
         trailing={
           props.canWrite ? (
-            <AddButton
-              label={gt`New note`}
-              onPress={() =>
-                void Dialog.prompt({
-                  title: gt`New note`,
-                  placeholder: "launch-checklist.md",
-                  initialValue: "",
-                  confirmText: gt({ context: "button, creates a file" })`Create`,
-                  onConfirm: (name) => void create(STUDIO_FILES_DIR, notes, name),
-                })
-              }
-            />
+            <View className="flex-row">
+              <AddButton
+                label={
+                  uploading
+                    ? gt`Uploading…`
+                    : gt({ context: "button, adds files from this device" })`Upload`
+                }
+                disabled={uploading}
+                onPress={() => void upload()}
+              />
+              <AddButton
+                label={gt`New note`}
+                onPress={() =>
+                  void Dialog.prompt({
+                    title: gt`New note`,
+                    placeholder: "launch-checklist.md",
+                    initialValue: "",
+                    confirmText: gt({ context: "button, creates a file" })`Create`,
+                    onConfirm: (name) => void create(STUDIO_FILES_DIR, name),
+                  })
+                }
+              />
+            </View>
           ) : null
         }
         onOpenFile={props.onOpenFile}
       />
       <FileSection
+        studio={studio}
         title={gt`Memory`}
         icon="brain"
-        paths={memory.files.map((entry) => entry.path)}
+        entries={studioDirectoryEntries(memory.data?.entries ?? NO_ENTRIES)}
         empty={gt`No memory files yet`}
         trailing={
           props.canWrite ? (
@@ -482,7 +592,7 @@ function StudioFiles(props: {
                   placeholder: "preferences.md",
                   initialValue: "",
                   confirmText: gt({ context: "button, creates a file" })`Create`,
-                  onConfirm: (name) => void create(STUDIO_MEMORY_DIR, memory, name),
+                  onConfirm: (name) => void create(STUDIO_MEMORY_DIR, name),
                 })
               }
             />

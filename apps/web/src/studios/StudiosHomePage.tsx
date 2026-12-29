@@ -70,6 +70,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 import { StudioStatusGlyph } from "./StudioStatusIndicator";
 import { isStudioChildThread, resolveStudioSummaryStatus } from "./studioThreads";
+import { useStudioUpload } from "./useStudioUpload";
 
 const ProjectIconPickerDialog = lazy(() =>
   import("~/components/settings/ProjectIconPickerDialog").then((module) => ({
@@ -77,12 +78,11 @@ const ProjectIconPickerDialog = lazy(() =>
   })),
 );
 
-const STUDIO_FILES_DIR = "files";
-const MAX_SEED_FILE_BYTES = 1_000_000;
-
 export interface StudiosSearch {
   readonly create?: boolean;
 }
+
+const seedFileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
 
 export function StudiosHomePage() {
   const gt = useGT();
@@ -103,7 +103,7 @@ export function StudiosHomePage() {
   const convertToStudio = useAtomCommand(projectEnvironment.convertToStudio, {
     reportFailure: false,
   });
-  const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
+  const { acceptFiles, uploadFiles } = useStudioUpload();
   const updateProject = useAtomCommand(projectEnvironment.update);
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
 
@@ -176,25 +176,11 @@ export function StudiosHomePage() {
     );
   };
 
-  const queueSeedFiles = (fileList: FileList | ReadonlyArray<File>) => {
-    const incoming = Array.from(fileList).filter((file) => {
-      if (file.size > MAX_SEED_FILE_BYTES) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`File too large`,
-            description: gt`${{ name: file.name }} exceeds the 1 MB text upload limit.`,
-          }),
-        );
-        return false;
-      }
-      return true;
-    });
-    if (incoming.length === 0) return;
+  const queueSeedFiles = (files: Iterable<File>) => {
+    const incoming = acceptFiles(files);
     setPendingFiles((current) => {
-      const seen = new Set(current.map((file) => file.name));
-      const added = incoming.filter((file) => !seen.has(file.name));
-      return [...current, ...added];
+      const queued = new Set(current.map(seedFileKey));
+      return [...current, ...incoming.filter((file) => !queued.has(seedFileKey(file)))];
     });
   };
 
@@ -246,19 +232,10 @@ export function StudiosHomePage() {
       return;
     }
 
-    for (const file of pendingFiles) {
-      const safeName = file.name.replace(/[/\\]+/g, "-").trim();
-      if (!safeName) continue;
-      const contents = await file.text();
-      await writeFile({
-        environmentId: targetEnvironmentId,
-        input: {
-          cwd: result.value.workspaceRoot,
-          relativePath: `${STUDIO_FILES_DIR}/${safeName}`,
-          contents,
-        },
-      });
-    }
+    await uploadFiles(
+      { environmentId: targetEnvironmentId, workspaceRoot: result.value.workspaceRoot },
+      pendingFiles,
+    );
 
     setCreating(false);
     setName("");
@@ -778,7 +755,7 @@ export function StudiosHomePage() {
                       ))}
                       {pendingFiles.map((file) => (
                         <span
-                          key={file.name}
+                          key={seedFileKey(file)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-muted/70 px-2.5 py-1 text-xs text-foreground"
                         >
                           <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -787,9 +764,7 @@ export function StudiosHomePage() {
                             type="button"
                             aria-label={gt`Remove ${{ name: file.name }}`}
                             onClick={() =>
-                              setPendingFiles((current) =>
-                                current.filter((item) => item.name !== file.name),
-                              )
+                              setPendingFiles((current) => current.filter((item) => item !== file))
                             }
                             className="flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
                           >
@@ -813,12 +788,8 @@ export function StudiosHomePage() {
                     type="file"
                     multiple
                     className="hidden"
-                    accept=".md,.mdx,.txt,.json,.csv,.tsv,.yaml,.yml,.toml,.xml,.html,.css,.js,.ts,.tsx,.py,.sql,.sh"
                     onChange={(event) => {
-                      const files = event.target.files;
-                      if (files && files.length > 0) {
-                        queueSeedFiles(files);
-                      }
+                      queueSeedFiles(event.target.files ?? []);
                       event.target.value = "";
                     }}
                   />

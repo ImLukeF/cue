@@ -3,6 +3,12 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import {
+  STUDIO_FILES_DIR,
+  STUDIO_INSTRUCTIONS_PATH,
+  STUDIO_MEMORY_DIR,
+  studioDirectoryEntries,
+} from "@t3tools/client-runtime/studio-files";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural } from "gt-i18n";
@@ -16,12 +22,7 @@ import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { StudioThreadRow } from "./StudioSignalPill.tsx";
-import {
-  STUDIO_FILES_DIR,
-  STUDIO_INSTRUCTIONS_PATH,
-  STUDIO_MEMORY_DIR,
-  studioThreadsAtom,
-} from "./studioState.ts";
+import { studioThreadsAtom } from "./studioState.ts";
 
 const RECENT_THREADS = 3;
 
@@ -81,8 +82,8 @@ function Welcome(props: WelcomeProps & { readonly studio: EnvironmentProject }) 
     typeof instructions.contents === "string" &&
     instructions.contents.trim() !== "";
   const linkedCount = (studio.linkedProjectIds?.length ?? 0) + (studio.trackedFolders?.length ?? 0);
-  const fileCount = files?.entries.filter((entry) => entry.kind === "file").length ?? 0;
-  const memoryCount = memory?.entries.filter((entry) => entry.kind === "file").length ?? 0;
+  const fileCount = studioDirectoryEntries(files?.entries ?? []).length;
+  const memoryCount = studioDirectoryEntries(memory?.entries ?? []).length;
   const recent = children.slice(0, RECENT_THREADS);
   const openContext = () => props.onOpenInspector("context");
 

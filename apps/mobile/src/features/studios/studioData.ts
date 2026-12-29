@@ -18,10 +18,6 @@ import {
 } from "../../lib/modelOptions";
 import { environmentThreadShells } from "../../state/threads";
 
-export const STUDIO_INSTRUCTIONS_PATH = "INSTRUCTIONS.md";
-export const STUDIO_FILES_DIR = "files";
-export const STUDIO_MEMORY_DIR = "memory";
-
 const studioThreadShellsAtom = quietThreadShellList(
   environmentThreadShells.visibleThreadShellsAtom,
 );

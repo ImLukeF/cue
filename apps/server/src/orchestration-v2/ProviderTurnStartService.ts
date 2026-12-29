@@ -18,6 +18,7 @@ import {
   isCompactionCommandMessage,
   isDelegatedAppThread,
   isDeliveredProviderTurn,
+  isProviderNativeSubagentThread,
   parseGoalCommand,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
@@ -2209,7 +2210,7 @@ export const layer: Layer.Layer<
             if (studio === null || studio.studioMainThreadId == null) return "";
 
             const isMainChat = studio.studioMainThreadId === projection.thread.id;
-            const { instructions, memoryFiles, contextFiles } = yield* readStudioTurnContextFiles(
+            const contextFiles = yield* readStudioTurnContextFiles(
               fileSystem,
               path,
               studio.workspaceRoot,
@@ -2246,7 +2247,16 @@ export const layer: Layer.Layer<
                 ...(ownSnapshot?.threads ?? []),
                 ...(familySnapshot?.threads ?? []),
               ]) {
-                if (shell.id === studio.studioMainThreadId) continue;
+                // The main chat can only send follow-ups to its own delegates and to threads the
+                // user started, so a delegate's helpers and provider-run subagents stay out.
+                if (
+                  shell.id === studio.studioMainThreadId ||
+                  isProviderNativeSubagentThread(shell) ||
+                  (shell.lineage.relationshipToParent === "subagent" &&
+                    shell.lineage.parentThreadId !== studio.studioMainThreadId)
+                ) {
+                  continue;
+                }
                 seen.set(shell.id, shell);
               }
               threads = [...seen.values()]
@@ -2255,7 +2265,7 @@ export const layer: Layer.Layer<
                     DateTime.toEpochMillis(right.updatedAt) -
                     DateTime.toEpochMillis(left.updatedAt),
                 )
-                .slice(0, 15)
+                .slice(0, 30)
                 .map((shell) => {
                   const status: StudioTurnThreadSummary["status"] =
                     shell.pendingRuntimeRequest !== null
@@ -2282,9 +2292,7 @@ export const layer: Layer.Layer<
               studioTitle: studio.title,
               studioWorkspaceRoot: studio.workspaceRoot,
               isMainChat,
-              instructions,
-              memoryFiles,
-              contextFiles,
+              ...contextFiles,
               linkedProjects,
               trackedFolders: studio.trackedFolders ?? [],
               threads,

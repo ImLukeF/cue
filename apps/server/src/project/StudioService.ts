@@ -23,9 +23,8 @@ import * as ProjectService from "./ProjectService.ts";
 
 const MAX_STUDIO_FOLDER_ATTEMPTS = 100;
 const MAX_STUDIO_INSTRUCTIONS_CHARS = 12_000;
-const MAX_STUDIO_MEMORY_FILES = 20;
 const MAX_STUDIO_MEMORY_CHARS = 8_000;
-const MAX_STUDIO_CONTEXT_FILES = 30;
+const MAX_STUDIO_LISTED_FILES = 50;
 export const STUDIO_INSTRUCTIONS_FILE = "INSTRUCTIONS.md";
 export const STUDIO_FILES_DIR = "files";
 export const STUDIO_MEMORY_DIR = "memory";
@@ -59,11 +58,25 @@ export interface StudioTurnContextInput {
   readonly isMainChat: boolean;
   readonly instructions: string;
   readonly memoryFiles?: ReadonlyArray<StudioMemoryEntry>;
+  /** Memory files past the size limit, named so the agent can read them itself. */
+  readonly unloadedMemoryFiles?: ReadonlyArray<string>;
+  /** Names in the files folder. A folder's name ends in `/`. */
   readonly contextFiles?: ReadonlyArray<string>;
   readonly linkedProjects?: ReadonlyArray<StudioTurnLinkedProject>;
   readonly trackedFolders?: ReadonlyArray<StudioTurnTrackedFolder>;
   readonly threads?: ReadonlyArray<StudioTurnThreadSummary>;
 }
+
+const modifiedMillis = (info: FileSystem.File.Info): number =>
+  Option.match(info.mtime, { onNone: () => 0, onSome: (date) => date.getTime() });
+
+const listNames = (names: ReadonlyArray<string>, directory: string): string => {
+  const omitted = names.length - MAX_STUDIO_LISTED_FILES;
+  return [
+    ...names.slice(0, MAX_STUDIO_LISTED_FILES).map((name) => `- \`${directory}/${name}\``),
+    ...(omitted > 0 ? [`- and ${omitted} more. List the folder to see them.`] : []),
+  ].join("\n");
+};
 
 export const readStudioTurnContextFiles = Effect.fn("StudioService.readStudioTurnContextFiles")(
   function* (fileSystem: FileSystem.FileSystem, path: Path.Path, workspaceRoot: string) {
@@ -71,45 +84,60 @@ export const readStudioTurnContextFiles = Effect.fn("StudioService.readStudioTur
       .readFileString(path.join(workspaceRoot, STUDIO_INSTRUCTIONS_FILE))
       .pipe(Effect.orElseSucceed(() => ""));
 
+    const listVisible = Effect.fnUntraced(function* (directory: string) {
+      const names = yield* fileSystem
+        .readDirectory(directory)
+        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+      return yield* Effect.forEach(
+        names.filter((name) => !name.startsWith(".")).toSorted(),
+        (name) =>
+          fileSystem.stat(path.join(directory, name)).pipe(
+            Effect.map((info) => [{ name, info }]),
+            Effect.orElseSucceed(() => []),
+          ),
+        { concurrency: 8 },
+      ).pipe(Effect.map((entries) => entries.flat()));
+    });
+
     const memoryDir = path.join(workspaceRoot, STUDIO_MEMORY_DIR);
-    const memoryNames = yield* fileSystem.readDirectory(memoryDir).pipe(
-      Effect.map((entries) =>
-        entries
-          .filter((name) => !name.startsWith(".") && /\.(md|markdown|txt)$/i.test(name))
-          .toSorted()
-          .slice(0, MAX_STUDIO_MEMORY_FILES),
-      ),
-      Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+    const memoryEntries = (yield* listVisible(memoryDir)).filter(
+      ({ name, info }) => info.type === "File" && /\.(md|markdown|txt)$/i.test(name),
     );
-    const memoryFiles: Array<StudioMemoryEntry> = [];
+    const loaded = new Map<string, string>();
+    const unloaded = new Set<string>();
     let remainingMemoryChars = MAX_STUDIO_MEMORY_CHARS;
-    for (const name of memoryNames) {
-      if (remainingMemoryChars <= 0) break;
-      const raw = yield* fileSystem
-        .readFileString(path.join(memoryDir, name))
-        .pipe(Effect.orElseSucceed(() => ""));
-      const trimmed = raw.trim();
-      if (trimmed.length === 0) continue;
+    // Newest first, so what was learned last is what every thread starts with.
+    for (const { name, info } of memoryEntries.toSorted(
+      (left, right) => modifiedMillis(right.info) - modifiedMillis(left.info),
+    )) {
+      // UTF-8 uses at most three bytes for each UTF-16 code unit.
       const content =
-        trimmed.length > remainingMemoryChars
-          ? `${trimmed.slice(0, remainingMemoryChars)}\n[truncated]`
-          : trimmed;
+        Number(info.size) > remainingMemoryChars * 3
+          ? null
+          : (yield* fileSystem
+              .readFileString(path.join(memoryDir, name))
+              .pipe(Effect.orElseSucceed(() => ""))).trim();
+      if (content === "") continue;
+      if (content === null || content.length > remainingMemoryChars) {
+        unloaded.add(name);
+        continue;
+      }
       remainingMemoryChars -= content.length;
-      memoryFiles.push({ name, content });
+      loaded.set(name, content);
     }
+    const memoryFiles = memoryEntries.flatMap(({ name }): ReadonlyArray<StudioMemoryEntry> => {
+      const content = loaded.get(name);
+      return content === undefined ? [] : [{ name, content }];
+    });
+    const unloadedMemoryFiles = memoryEntries
+      .map(({ name }) => name)
+      .filter((name) => unloaded.has(name));
 
-    const filesDir = path.join(workspaceRoot, STUDIO_FILES_DIR);
-    const contextFiles = yield* fileSystem.readDirectory(filesDir).pipe(
-      Effect.map((entries) =>
-        entries
-          .filter((name) => !name.startsWith("."))
-          .toSorted()
-          .slice(0, MAX_STUDIO_CONTEXT_FILES),
-      ),
-      Effect.orElseSucceed(() => [] as ReadonlyArray<string>),
+    const contextFiles = (yield* listVisible(path.join(workspaceRoot, STUDIO_FILES_DIR))).map(
+      ({ name, info }) => (info.type === "Directory" ? `${name}/` : name),
     );
 
-    return { instructions, memoryFiles, contextFiles } as const;
+    return { instructions, memoryFiles, unloadedMemoryFiles, contextFiles } as const;
   },
 );
 
@@ -127,16 +155,26 @@ export function buildStudioTurnInstructions(input: StudioTurnContextInput): stri
       ? `${input.studioWorkspaceRoot}/${STUDIO_MEMORY_DIR}/`
       : `${STUDIO_MEMORY_DIR}/`;
 
+  const instructionsLocation =
+    input.studioWorkspaceRoot !== undefined
+      ? `${input.studioWorkspaceRoot}/${STUDIO_INSTRUCTIONS_FILE}`
+      : STUDIO_INSTRUCTIONS_FILE;
+
   if (input.isMainChat) {
     parts.push(
-      `## Cue Studio: ${input.studioTitle}\n\n` +
-        "You are the main coordinator chat for this Studio. Answer quick questions directly. " +
-        "For larger or multi-part work, split independent tasks into parallel threads with `delegate_task` so work progresses side by side. " +
-        'For code edits in a linked project listed below, pass `target: { projectId: "<id>" }` with `isolation: "worktree"` so each thread works in its own git worktree while staying tracked in this Studio. ' +
-        "Before starting new threads, check existing Studio threads below and inspect or steer them with `t3_thread_read` / `t3_thread_send` rather than duplicating work. " +
-        `Record durable preferences, project decisions, and recurring constraints as concise markdown files in \`${memoryLocation}\` so future threads inherit them automatically. ` +
-        `Save deliverables and shared notes in \`${filesLocation}\` so they appear in the Context tab, ` +
-        "and post concise roll-up updates when threads finish or need a decision from the user.",
+      `## Cue Studio: ${input.studioTitle}
+
+You are the main coordinator chat for this Studio. The user talks to you, and threads do the work. In this Studio these rules replace any general advice to do small jobs yourself, to avoid subagents, or to use a native subagent tool.
+
+- Answer here: quick questions, a look-up that takes a minute, and wording changes to something you wrote in this chat.
+- New job (research, writing, building, fixing, checking, planning): start a thread with \`delegate_task\` and a short plain \`title\` that names the job. Unrelated jobs in one message each get their own thread. Start without asking, unless the request is unclear.
+- Follow-up on a job: send it to that job's thread with \`t3_thread_send\`, also when the thread is resolved. Find it under "Studio threads" below, or an older one with \`t3_thread_search\`. Never start a second thread for the same job.
+- A thread does not see this chat. Give it the goal, the facts and files it needs, and what the user already decided or ruled out. Anything the user must approve still needs their yes here.
+- For code in a linked project below, pass \`target: { projectId: "<id>" }\` with \`isolation: "worktree"\`.
+- After you start or message a thread, say in one line which thread has the job, with its \`link\`, and end your turn. Do not wait or poll. You are woken when it finishes or has a question.
+- When a thread finishes, tell the user the outcome in a sentence or two, with any decision they need to make.
+- Record durable preferences and decisions in \`${memoryLocation}\`, one short file per subject. Update the file that covers it rather than adding another.
+- Save deliverables in \`${filesLocation}\`, so they appear in the Context tab.`,
     );
   } else {
     parts.push(
@@ -150,7 +188,7 @@ export function buildStudioTurnInstructions(input: StudioTurnContextInput): stri
   if (trimmed.length > 0) {
     const body =
       trimmed.length > MAX_STUDIO_INSTRUCTIONS_CHARS
-        ? `${trimmed.slice(0, MAX_STUDIO_INSTRUCTIONS_CHARS)}\n\n[Studio instructions truncated]`
+        ? `${trimmed.slice(0, MAX_STUDIO_INSTRUCTIONS_CHARS)}\n\n[Cut here. Read the rest in \`${instructionsLocation}\`.]`
         : trimmed;
     parts.push(`### Studio instructions\n\n${body}`);
   }
@@ -161,6 +199,13 @@ export function buildStudioTurnInstructions(input: StudioTurnContextInput): stri
       .map((entry) => `#### ${entry.name}\n\n${entry.content}`)
       .join("\n\n");
     parts.push(`### Studio memory (\`${memoryLocation}\`)\n\n${memoryBody}`);
+  }
+
+  const unloadedMemoryFiles = input.unloadedMemoryFiles ?? [];
+  if (unloadedMemoryFiles.length > 0) {
+    parts.push(
+      `### More Studio memory\n\nToo long to load here. Read a file before work its name covers:\n\n${listNames(unloadedMemoryFiles, STUDIO_MEMORY_DIR)}`,
+    );
   }
 
   const linkedProjects = input.linkedProjects ?? [];
@@ -180,8 +225,9 @@ export function buildStudioTurnInstructions(input: StudioTurnContextInput): stri
 
   const contextFiles = input.contextFiles ?? [];
   if (contextFiles.length > 0) {
-    const fileLines = contextFiles.map((name) => `- \`${STUDIO_FILES_DIR}/${name}\``);
-    parts.push(`### Studio files (\`${filesLocation}\`)\n\n${fileLines.join("\n")}`);
+    parts.push(
+      `### Studio files (\`${filesLocation}\`)\n\n${listNames(contextFiles, STUDIO_FILES_DIR)}`,
+    );
   }
 
   const threads = input.threads ?? [];

@@ -188,6 +188,46 @@ describe("StudioService", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("loads the newest memory whole and names what does not fit", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const studio = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cue-studio-memory-" });
+      const memory = path.join(studio, StudioService.STUDIO_MEMORY_DIR);
+      const files = path.join(studio, StudioService.STUDIO_FILES_DIR);
+      yield* fileSystem.makeDirectory(memory);
+      yield* fileSystem.makeDirectory(path.join(files, "The Quote"), { recursive: true });
+      yield* fileSystem.writeFileString(path.join(files, "START HERE.md"), "# Start\n");
+      const remember = Effect.fnUntraced(function* (name: string, length: number, day: number) {
+        const file = path.join(memory, name);
+        yield* fileSystem.writeFileString(file, "x".repeat(length));
+        yield* fileSystem.utimes(file, day * 86_400, day * 86_400);
+      });
+      yield* remember("a-oldest.md", 3_000, 1);
+      yield* remember("b-older.md", 2_000, 2);
+      yield* remember("c-newest.md", 5_500, 3);
+
+      const context = yield* StudioService.readStudioTurnContextFiles(fileSystem, path, studio);
+      assert.deepStrictEqual(
+        context.memoryFiles.map(({ name, content }) => [name, content.length]),
+        [
+          ["b-older.md", 2_000],
+          ["c-newest.md", 5_500],
+        ],
+      );
+      assert.deepStrictEqual(context.unloadedMemoryFiles, ["a-oldest.md"]);
+      assert.deepStrictEqual(context.contextFiles, ["START HERE.md", "The Quote/"]);
+
+      const note = StudioService.buildStudioTurnInstructions({
+        studioTitle: "Launch",
+        isMainChat: false,
+        ...context,
+      });
+      assert.include(note, "`memory/a-oldest.md`");
+      assert.include(note, "`files/The Quote/`");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it("formats main chat and child thread instructions with Studio manifest", () => {
     const main = StudioService.buildStudioTurnInstructions({
       studioTitle: "Spring Offsite",

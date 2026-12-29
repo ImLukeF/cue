@@ -1,6 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import {
+  STUDIO_FILES_DIR,
+  STUDIO_INSTRUCTIONS_PATH,
+  STUDIO_MEMORY_DIR,
+  studioDirectoryEntries,
+} from "@t3tools/client-runtime/studio-files";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -13,14 +19,7 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { cn } from "../../lib/cn";
 import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
-import {
-  linkedThreadProjectTitle,
-  STUDIO_FILES_DIR,
-  STUDIO_INSTRUCTIONS_PATH,
-  STUDIO_MEMORY_DIR,
-  studioChildThreads,
-  useStudioThreadShells,
-} from "./studioData";
+import { linkedThreadProjectTitle, studioChildThreads, useStudioThreadShells } from "./studioData";
 import { StudioIcon } from "./StudioIcon";
 import { StudioThreadRow } from "./StudioThreadRow";
 
@@ -61,7 +60,7 @@ function ContextRow(props: {
   );
 }
 
-/** Reads as 0 until the folder exists. */
+/** Files and folders at the top of a Studio folder. Reads as 0 until the folder exists. */
 function useFileCount(studio: EnvironmentProject, directoryPath: string): number {
   return useAtomValue(
     projectEnvironment.listEntries({
@@ -69,9 +68,7 @@ function useFileCount(studio: EnvironmentProject, directoryPath: string): number
       input: { cwd: studio.workspaceRoot, directoryPath },
     }),
     (result) =>
-      AsyncResult.isSuccess(result)
-        ? result.value.entries.filter((entry) => entry.kind === "file").length
-        : 0,
+      AsyncResult.isSuccess(result) ? studioDirectoryEntries(result.value.entries).length : 0,
   );
 }
 

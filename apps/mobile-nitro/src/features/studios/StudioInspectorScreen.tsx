@@ -7,11 +7,24 @@ import {
   shellSnapshotSequence,
 } from "@t3tools/client-runtime/state/shell";
 import {
+  addStudioFiles,
+  createStudioNote,
+  STUDIO_FILES_DIR,
+  STUDIO_INSTRUCTIONS_PATH,
+  STUDIO_MEMORY_DIR,
+  studioDirectoryEntries,
+  studioEntryName,
+  type StudioFileWrite,
+  studioRootDocuments,
+} from "@t3tools/client-runtime/studio-files";
+import {
   studioThreadBucket,
   type StudioThreadBucket,
 } from "@t3tools/client-runtime/studio-threads";
 import { AuthFilesystemWriteScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
+import type { ProjectEntry, ProjectReadFileResult } from "@t3tools/contracts/project";
+import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural } from "gt-i18n";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
@@ -41,12 +54,10 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert, confirm, dismissKeyboard, prompt } from "../../ui/uikit.ts";
 import { archiveThread, settleThread, unsettleThread } from "../home/threadListActions.ts";
 import { Note, ToggleRow } from "../settings/controls.tsx";
+import { pickStudioFiles } from "./pickStudioFiles.ts";
 import { StudioFilterChips, StudioThreadRow } from "./StudioSignalPill.tsx";
 import {
   reportStudioResult,
-  STUDIO_FILES_DIR,
-  STUDIO_INSTRUCTIONS_PATH,
-  STUDIO_MEMORY_DIR,
   studioEligibleProjectsAtom,
   studioThreadsAtom,
   updateStudio,
@@ -273,11 +284,6 @@ function ThreadMenu(props: {
   );
 }
 
-const noteFileName = (name: string) => {
-  const safe = name.trim().replace(/[/\\]+/g, "-");
-  return safe === "" || /\.[a-z0-9]{1,8}$/i.test(safe) ? safe : `${safe}.md`;
-};
-
 function ContextPage(props: PageProps) {
   const { studio, canOperate } = props;
   const { environmentId } = studio;
@@ -291,18 +297,24 @@ function ContextPage(props: PageProps) {
   );
   const instructionsAtom = projectEnvironment.readFile({
     environmentId,
-    input: { cwd: studio.workspaceRoot, relativePath: STUDIO_INSTRUCTIONS_PATH },
+    input: {
+      cwd: studio.workspaceRoot,
+      relativePath: STUDIO_INSTRUCTIONS_PATH,
+      allowMissing: true,
+    },
   });
   const instructionsResult = useAtomValue(instructionsAtom);
   const instructionsFile = AsyncResult.getOrElse(instructionsResult, () => null);
-  const savedInstructions =
-    instructionsFile === null
-      ? null
-      : instructionsFile.exists && typeof instructionsFile.contents === "string"
-        ? instructionsFile.contents
-        : "";
-  /** `base` is the text the edit started from; it keeps the field mounted while saves land. */
-  const [edit, setEdit] = useState<{ readonly base: string; readonly draft: string } | null>(null);
+  const savedInstructions = instructionsFile?.contents ?? null;
+  /**
+   * `opened` is the text the edit started from, which keeps the field mounted while saves land.
+   * `base` is the file a save replaces.
+   */
+  const [edit, setEdit] = useState<{
+    readonly opened: string;
+    readonly base: Pick<ProjectReadFileResult, "contents" | "exists">;
+    readonly draft: string;
+  } | null>(null);
   const [savingInstructions, setSavingInstructions] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const dirty =
@@ -313,6 +325,7 @@ function ContextPage(props: PageProps) {
     if (edit === null || !dirty || savingInstructions) return;
     dismissKeyboard();
     setSavingInstructions(true);
+    const contents = edit.draft.endsWith("\n") ? edit.draft : `${edit.draft}\n`;
     const result = await runAtomCommand(
       appAtomRegistry,
       projectEnvironment.writeFile,
@@ -321,15 +334,17 @@ function ContextPage(props: PageProps) {
         input: {
           cwd: studio.workspaceRoot,
           relativePath: STUDIO_INSTRUCTIONS_PATH,
-          contents: edit.draft.endsWith("\n") ? edit.draft : `${edit.draft}\n`,
+          ifRevisions: [fileContentRevision(edit.base.contents, edit.base.exists)],
+          contents,
         },
       },
       { reportFailure: false },
     );
     setSavingInstructions(false);
     if (reportStudioResult(result, mNow(msg("Could not save instructions")))) {
-      appAtomRegistry.refresh(instructionsAtom);
+      setEdit((current) => current && { ...current, base: { contents, exists: true } });
     }
+    appAtomRegistry.refresh(instructionsAtom);
   };
 
   const rename = async () => {
@@ -400,26 +415,30 @@ function ContextPage(props: PageProps) {
         <Text fontSize={14} fontWeight="medium" color={theme.muted} layout={{ paddingLeft: 8 }}>
           {m(msg({ context: "noun, a Studio's standing instructions" })`Instructions`)}
         </Text>
-        {savedInstructions === null ? (
+        {instructionsFile === null || savedInstructions === null ? (
           <Note>
             {instructionsResult._tag === "Failure"
               ? m(msg("Could not load instructions."))
               : m(msg("Loading…"))}
           </Note>
-        ) : canWrite ? (
+        ) : canWrite && !instructionsFile.truncated && instructionsFile.readOnly !== true ? (
           <>
             <View
               layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 8, paddingBottom: 8 }}
               style={{ background: theme.groupedCard, cornerRadius: 20 }}
             >
               <TextInput
-                key={edit?.base ?? savedInstructions}
+                key={edit?.opened ?? savedInstructions}
                 multiline
                 layout={{ minHeight: 130 }}
                 placeholder={m(msg("What should every thread in this Studio know?"))}
                 defaultValue={edit?.draft ?? savedInstructions}
                 onTextChanged={({ text }) =>
-                  setEdit((current) => ({ base: current?.base ?? savedInstructions, draft: text }))
+                  setEdit((current) => ({
+                    opened: current?.opened ?? savedInstructions,
+                    base: current?.base ?? instructionsFile,
+                    draft: text,
+                  }))
                 }
               />
             </View>
@@ -506,30 +525,48 @@ function ContextPage(props: PageProps) {
   );
 }
 
-/** One of the Studio's note folders; a note opens in the file viewer. */
+const NO_ENTRIES: ReadonlyArray<ProjectEntry> = [];
+
+const directoryAtom = (studio: EnvironmentProject, directoryPath: string) =>
+  projectEnvironment.listEntries({
+    environmentId: studio.environmentId,
+    input: { cwd: studio.workspaceRoot, directoryPath },
+  });
+
+/** One of the Studio's folders; a file opens in the file viewer and a folder in place. */
 function StudioNotes(props: {
   readonly studio: EnvironmentProject;
-  readonly directory: string;
+  readonly directory: typeof STUDIO_FILES_DIR | typeof STUDIO_MEMORY_DIR;
   readonly title: string;
   readonly addLabel: string;
   readonly canWrite: boolean;
 }) {
   const { studio, directory } = props;
   const { environmentId } = studio;
+  const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const entriesAtom = projectEnvironment.listEntries({
-    environmentId,
-    input: { cwd: studio.workspaceRoot, directoryPath: directory },
-  });
-  const files = (
-    AsyncResult.getOrElse(useAtomValue(entriesAtom), () => null)?.entries ?? []
-  ).filter((entry) => entry.kind === "file");
+  const holdsFiles = directory === STUDIO_FILES_DIR;
+  const entriesAtom = directoryAtom(studio, directory);
+  const listed = AsyncResult.getOrElse(useAtomValue(entriesAtom), () => null)?.entries;
+  const root = AsyncResult.getOrElse(useAtomValue(directoryAtom(studio, "")), () => null)?.entries;
+  const entries = [
+    ...studioDirectoryEntries(listed ?? NO_ENTRIES),
+    ...(holdsFiles ? studioRootDocuments(root ?? NO_ENTRIES) : NO_ENTRIES),
+  ];
+  const [uploading, setUploading] = useState(false);
 
   const open = (path: string) => {
     const threadId = studio.studioMainThreadId;
     if (threadId == null) return;
     navigation.replace("ThreadFile", { environmentId, threadId, path });
   };
+  const write = (input: StudioFileWrite) =>
+    runAtomCommand(
+      appAtomRegistry,
+      projectEnvironment.writeFile,
+      { environmentId, input: { cwd: studio.workspaceRoot, ...input } },
+      { reportFailure: false },
+    );
   const add = async () => {
     const name = await prompt({
       title: props.addLabel,
@@ -537,51 +574,115 @@ function StudioNotes(props: {
       initialValue: "",
       confirmText: mNow(msg({ context: "verb, makes a new file" })`Create`),
     });
-    const fileName = noteFileName(name ?? "");
-    if (name === undefined || fileName === "") return;
-    const relativePath = `${directory}/${fileName}`;
-    if (files.some((entry) => entry.path === relativePath)) {
-      open(relativePath);
+    const note = await createStudioNote({ directory, name: name ?? "", write });
+    if (note === null) return;
+    if (!note.exists && !reportStudioResult(note.result, mNow(msg("Could not create file")))) {
       return;
     }
-    const heading = name.trim().replace(/\.[a-z0-9]{1,8}$/i, "");
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      projectEnvironment.writeFile,
-      {
-        environmentId,
-        input: {
-          cwd: studio.workspaceRoot,
-          relativePath,
-          contents: fileName.endsWith(".md") ? `# ${heading}\n\n` : "",
-        },
-      },
-      { reportFailure: false },
-    );
-    if (!reportStudioResult(result, mNow(msg("Could not create file")))) return;
     appAtomRegistry.refresh(entriesAtom);
-    open(relativePath);
+    open(note.relativePath);
+  };
+  const upload = async () => {
+    setUploading(true);
+    const opened = await pickStudioFiles(async (files, unreadable) => {
+      const { added, problems } = await addStudioFiles({ files, write, resolve: mNow });
+      if (added.length > 0) appAtomRegistry.refresh(entriesAtom);
+      const all = [
+        ...unreadable.map((name) => mNow(msg`Could not read '${{ name }}'.`)),
+        ...problems,
+      ];
+      if (all.length > 0) alert(mNow(msg("Some files were not added")), all.join("\n"));
+    }).then(
+      () => true,
+      () => false,
+    );
+    setUploading(false);
+    if (!opened)
+      alert(mNow(msg("Could not add files")), mNow(msg("Could not open the file picker.")));
   };
 
-  if (files.length === 0 && !props.canWrite) return null;
+  if (entries.length === 0 && !props.canWrite) return null;
   return (
     <GroupedSection title={props.title}>
-      {files.map((entry) => (
+      <EntryRows studio={studio} entries={entries} onOpenFile={open} />
+      {props.canWrite && holdsFiles ? (
         <GroupedRow
-          key={entry.path}
-          icon={fileIconName(entry.path)}
-          title={
-            entry.path.startsWith(`${directory}/`)
-              ? entry.path.slice(directory.length + 1)
-              : entry.path
-          }
-          chevron
-          onPress={() => open(entry.path)}
+          icon="square.and.arrow.up"
+          title={uploading ? m(msg("Uploading…")) : m(msg("Upload files"))}
+          disabled={uploading}
+          onPress={() => void upload()}
         />
-      ))}
+      ) : null}
       {props.canWrite ? (
         <GroupedRow icon="plus" title={props.addLabel} onPress={() => void add()} />
       ) : null}
     </GroupedSection>
+  );
+}
+
+interface EntryRowsProps {
+  readonly studio: EnvironmentProject;
+  readonly onOpenFile: (path: string) => void;
+}
+
+function EntryRows(props: EntryRowsProps & { readonly entries: ReadonlyArray<ProjectEntry> }) {
+  const { entries, ...rows } = props;
+  return entries.map((entry) =>
+    entry.kind === "directory" ? (
+      <FolderRow key={entry.path} {...rows} path={entry.path} />
+    ) : (
+      <GroupedRow
+        key={entry.path}
+        icon={fileIconName(entry.path)}
+        title={studioEntryName(entry.path)}
+        chevron
+        onPress={() => props.onOpenFile(entry.path)}
+      />
+    ),
+  );
+}
+
+function FolderRow(props: EntryRowsProps & { readonly path: string }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View>
+      <GroupedRow
+        icon="folder"
+        title={studioEntryName(props.path)}
+        accessory={
+          <Icon name={open ? "chevron.down" : "chevron.right"} size={16} color={theme.chevron} />
+        }
+        onPress={() => setOpen((value) => !value)}
+      />
+      {open ? <FolderContents {...props} /> : null}
+    </View>
+  );
+}
+
+/** Reads the folder once it is open. */
+function FolderContents(props: EntryRowsProps & { readonly path: string }) {
+  const m = useMessages();
+  const { path, ...rows } = props;
+  const result = useAtomValue(directoryAtom(props.studio, path));
+  const listed = AsyncResult.getOrElse(result, () => null)?.entries;
+  const entries = studioDirectoryEntries(listed ?? NO_ENTRIES);
+  return (
+    <View layout={{ paddingLeft: 20 }}>
+      {entries.length > 0 ? (
+        <EntryRows {...rows} entries={entries} />
+      ) : (
+        <GroupedRow
+          disabled
+          title={
+            listed !== undefined
+              ? m(msg("Empty folder"))
+              : result._tag === "Failure"
+                ? m(msg("Could not open this folder."))
+                : m(msg("Loading…"))
+          }
+        />
+      )}
+    </View>
   );
 }

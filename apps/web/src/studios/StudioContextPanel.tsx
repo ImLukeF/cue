@@ -7,6 +7,14 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  createStudioNote,
+  STUDIO_FILES_DIR,
+  STUDIO_INSTRUCTIONS_PATH,
+  STUDIO_MEMORY_DIR,
+  studioDirectoryEntries,
+  studioRootDocuments,
+} from "@t3tools/client-runtime/studio-files";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
@@ -19,11 +27,9 @@ import { T, useGT } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  BrainIcon,
   CalendarClockIcon,
   CheckIcon,
   FilePlus2Icon,
-  FileTextIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
@@ -64,17 +70,14 @@ import {
 import { projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { StudioFileList } from "./StudioFileList";
+import { useStudioUpload } from "./useStudioUpload";
 
 const ProjectIconPickerDialog = lazy(() =>
   import("~/components/settings/ProjectIconPickerDialog").then((module) => ({
     default: module.ProjectIconPickerDialog,
   })),
 );
-
-const STUDIO_INSTRUCTIONS_PATH = "INSTRUCTIONS.md";
-const STUDIO_FILES_DIR = "files";
-const STUDIO_MEMORY_DIR = "memory";
-const MAX_UPLOAD_BYTES = 1_000_000;
 
 type InlineScheduleCadence = "daily" | "weekdays" | "weekly" | "hourly";
 
@@ -93,12 +96,6 @@ function buildInlineSchedule(
     case "daily":
       return { type: "fixed_time", timeOfDay: safeTime };
   }
-}
-
-function sanitizeNoteFileName(raw: string): string {
-  const trimmed = raw.trim().replace(/[/\\]+/g, "-");
-  if (trimmed.length === 0) return "";
-  return /\.[a-z0-9]{1,8}$/i.test(trimmed) ? trimmed : `${trimmed}.md`;
 }
 
 function folderLeafName(folderPath: string): string {
@@ -156,6 +153,7 @@ export function StudioContextPanel({
   );
 
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
+  const { uploadFiles } = useStudioUpload();
   const updateProject = useAtomCommand(projectEnvironment.update);
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
   const upsertScheduledTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
@@ -353,95 +351,73 @@ export function StudioContextPanel({
     });
   };
 
-  const createNote = async () => {
-    if (!studio || savingNote) return;
-    const fileName = sanitizeNoteFileName(newNoteName);
-    if (!fileName) return;
-    const relativePath = `${STUDIO_FILES_DIR}/${fileName}`;
-    const heading = newNoteName.trim().replace(/\.[a-z0-9]{1,8}$/i, "");
-    setSavingNote(true);
-    const result = await writeFile({
-      environmentId,
-      input: {
-        cwd: studio.workspaceRoot,
-        relativePath,
-        contents: fileName.endsWith(".md") ? `# ${heading}\n\n` : "",
-      },
+  const openFile = (path: string) => useRightPanelStore.getState().openFile(threadRef, path);
+
+  const createNote = async (
+    directory: typeof STUDIO_FILES_DIR | typeof STUDIO_MEMORY_DIR,
+    name: string,
+  ): Promise<boolean> => {
+    if (!studio) return false;
+    const note = await createStudioNote({
+      directory,
+      name,
+      write: (input) =>
+        writeFile({ environmentId, input: { cwd: studio.workspaceRoot, ...input } }),
     });
-    setSavingNote(false);
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
+    if (note === null) return false;
+    if (note.result._tag === "Failure" && !note.exists) {
+      if (!isAtomCommandInterrupted(note.result)) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: gt`Could not create file`,
-            description: plainErrorSentence(squashAtomCommandFailure(result)),
+            description: plainErrorSentence(squashAtomCommandFailure(note.result)),
           }),
         );
       }
-      return;
+      return false;
     }
-    setNewNoteName("");
-    setAddingNote(false);
     refreshStudioFiles();
-    useRightPanelStore.getState().openFile(threadRef, relativePath);
+    openFile(note.relativePath);
+    return true;
   };
 
-  const uploadTextFiles = async (fileList: FileList | ReadonlyArray<File>) => {
+  const submitNote = async () => {
+    if (savingNote) return;
+    setSavingNote(true);
+    const created = await createNote(STUDIO_FILES_DIR, newNoteName);
+    setSavingNote(false);
+    if (!created) return;
+    setNewNoteName("");
+    setAddingNote(false);
+  };
+
+  const submitMemory = async () => {
+    if (savingMemory) return;
+    setSavingMemory(true);
+    const created = await createNote(STUDIO_MEMORY_DIR, newMemoryName);
+    setSavingMemory(false);
+    if (!created) return;
+    setNewMemoryName("");
+    setAddingMemory(false);
+  };
+
+  const addFiles = async (files: ReadonlyArray<File>) => {
     if (!studio) return;
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
-    let uploadedCount = 0;
-    let lastPath: string | null = null;
-    for (const file of files) {
-      if (file.size > MAX_UPLOAD_BYTES) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`File too large`,
-            description: gt`${{ name: file.name }} exceeds the 1 MB text upload limit.`,
-          }),
-        );
-        continue;
-      }
-      const safeName = file.name.replace(/[/\\]+/g, "-").trim();
-      if (!safeName) continue;
-      const contents = await file.text();
-      const relativePath = `${STUDIO_FILES_DIR}/${safeName}`;
-      const result = await writeFile({
-        environmentId,
-        input: {
-          cwd: studio.workspaceRoot,
-          relativePath,
-          contents,
-        },
-      });
-      if (result._tag === "Success") {
-        uploadedCount += 1;
-        lastPath = relativePath;
-      } else if (!isAtomCommandInterrupted(result)) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not save ${{ name: file.name }}`,
-            description: plainErrorSentence(squashAtomCommandFailure(result)),
-          }),
-        );
-      }
+    const added = await uploadFiles(studio, files);
+    const [firstPath] = added;
+    if (firstPath === undefined) return;
+    refreshStudioFiles();
+    if (added.length === 1) {
+      openFile(firstPath);
+      return;
     }
-    if (uploadedCount > 0) {
-      refreshStudioFiles();
-      if (uploadedCount === 1 && lastPath) {
-        useRightPanelStore.getState().openFile(threadRef, lastPath);
-      } else {
-        toastManager.add(
-          stackedThreadToast({
-            type: "success",
-            title: gt`Added ${{ count: uploadedCount }} files to Studio`,
-          }),
-        );
-      }
-    }
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt`Added ${{ count: added.length }} files to Studio`,
+      }),
+    );
   };
 
   const convertBackToProject = async () => {
@@ -503,47 +479,14 @@ export function StudioContextPanel({
   const studioFiles = AsyncResult.match(filesResult, {
     onInitial: () => [],
     onFailure: () => [],
-    onSuccess: ({ value }) => value.entries.filter((entry) => entry.kind === "file"),
+    onSuccess: ({ value }) => studioDirectoryEntries(value.entries),
   });
 
   const memoryFiles = AsyncResult.match(memoryResult, {
     onInitial: () => [],
     onFailure: () => [],
-    onSuccess: ({ value }) => value.entries.filter((entry) => entry.kind === "file"),
+    onSuccess: ({ value }) => studioDirectoryEntries(value.entries),
   });
-
-  const createMemoryFile = async () => {
-    if (!studio || savingMemory) return;
-    const fileName = sanitizeNoteFileName(newMemoryName);
-    if (!fileName) return;
-    const relativePath = `${STUDIO_MEMORY_DIR}/${fileName}`;
-    setSavingMemory(true);
-    const result = await writeFile({
-      environmentId,
-      input: {
-        cwd: studio.workspaceRoot,
-        relativePath,
-        contents: `# ${fileName.replace(/\.[^.]+$/, "")}\n\n`,
-      },
-    });
-    setSavingMemory(false);
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not create memory file`,
-            description: plainErrorSentence(squashAtomCommandFailure(result)),
-          }),
-        );
-      }
-      return;
-    }
-    setNewMemoryName("");
-    setAddingMemory(false);
-    appAtomRegistry.refresh(memoryDirAtom);
-    useRightPanelStore.getState().openFile(threadRef, relativePath);
-  };
 
   const defaultScheduleModel =
     allThreads.find(
@@ -637,13 +580,7 @@ export function StudioContextPanel({
   const rootDocs = AsyncResult.match(rootEntriesResult, {
     onInitial: () => [],
     onFailure: () => [],
-    onSuccess: ({ value }) =>
-      value.entries.filter(
-        (entry) =>
-          entry.kind === "file" &&
-          entry.path !== STUDIO_INSTRUCTIONS_PATH &&
-          /\.(md|mdx|txt)$/i.test(entry.path),
-      ),
+    onSuccess: ({ value }) => studioRootDocuments(value.entries),
   });
 
   const allContextFiles = [...studioFiles, ...rootDocs];
@@ -800,7 +737,7 @@ export function StudioContextPanel({
               event.preventDefault();
               setDraggingFiles(false);
               if (event.dataTransfer.files.length > 0) {
-                void uploadTextFiles(event.dataTransfer.files);
+                void addFiles(Array.from(event.dataTransfer.files));
               }
             }}
             className={cn(
@@ -915,13 +852,11 @@ export function StudioContextPanel({
                 type="file"
                 multiple
                 className="hidden"
-                accept=".md,.mdx,.txt,.json,.csv,.tsv,.yaml,.yml,.toml,.xml,.html,.css,.js,.ts,.tsx,.py,.sql,.sh"
                 onChange={(event) => {
-                  const files = event.target.files;
-                  if (files && files.length > 0) {
-                    void uploadTextFiles(files);
-                  }
+                  // Read before the input is cleared, which empties its live list.
+                  const files = Array.from(event.target.files ?? []);
                   event.target.value = "";
+                  void addFiles(files);
                 }}
               />
             </div>
@@ -931,7 +866,7 @@ export function StudioContextPanel({
                 className="flex items-center gap-1.5 rounded-xl bg-muted/50 px-2.5 py-1.5"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void createNote();
+                  void submitNote();
                 }}
               >
                 <input
@@ -1038,23 +973,12 @@ export function StudioContextPanel({
                   </div>
                 ))}
 
-                {allContextFiles.map((entry) => (
-                  <button
-                    key={entry.path}
-                    type="button"
-                    onClick={() => useRightPanelStore.getState().openFile(threadRef, entry.path)}
-                    className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/50"
-                  >
-                    <span className="inline-flex min-w-0 items-center gap-2.5">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-error/12 text-error">
-                        <FileTextIcon className="size-3.5" />
-                      </span>
-                      <span className="truncate text-sm text-foreground">
-                        {entry.path.replace(/^files\//, "")}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                <StudioFileList
+                  environmentId={environmentId}
+                  cwd={workspaceRoot}
+                  entries={allContextFiles}
+                  onOpenFile={openFile}
+                />
               </div>
             ) : (
               <button
@@ -1146,7 +1070,7 @@ export function StudioContextPanel({
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void createMemoryFile();
+                  void submitMemory();
                 }}
                 className="flex items-center gap-1.5 rounded-xl bg-muted/45 px-2.5 py-1.5"
               >
@@ -1180,25 +1104,13 @@ export function StudioContextPanel({
             ) : null}
 
             {memoryFiles.length > 0 ? (
-              <div className="flex flex-col gap-0.5">
-                {memoryFiles.map((entry) => (
-                  <button
-                    key={entry.path}
-                    type="button"
-                    onClick={() => useRightPanelStore.getState().openFile(threadRef, entry.path)}
-                    className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/50"
-                  >
-                    <span className="inline-flex min-w-0 items-center gap-2.5">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-guest/12 text-guest">
-                        <BrainIcon className="size-3.5" />
-                      </span>
-                      <span className="truncate text-sm text-foreground">
-                        {entry.path.replace(/^memory\//, "")}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+              <StudioFileList
+                environmentId={environmentId}
+                cwd={workspaceRoot}
+                entries={memoryFiles}
+                memory
+                onOpenFile={openFile}
+              />
             ) : (
               <p className="px-1 text-xs text-muted-foreground/80">
                 <T>
