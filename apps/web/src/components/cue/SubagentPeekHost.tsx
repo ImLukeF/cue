@@ -6,7 +6,7 @@ import { ArrowUpRightIcon, PanelRightOpenIcon, XIcon } from "lucide-react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { openThreadBeside } from "../../studios/studioWindowStore";
 import {
   brandProviderInstanceEntries,
   deriveProviderInstanceEntries,
@@ -85,7 +85,7 @@ export function SubagentPeekHost() {
 
   const handlePinTab = () => {
     if (!target.parentRef) return;
-    useRightPanelStore.getState().openThread(target.parentRef, target.threadId);
+    openThreadBeside(target.parentRef, target.threadId);
     closeSubagentPeek();
   };
 

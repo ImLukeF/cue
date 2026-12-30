@@ -26,7 +26,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 import { useEffect } from "react";
 
-import { useRightPanelStore } from "../rightPanelStore";
+import { openThreadBeside } from "../studios/studioWindowStore";
 import {
   isThreadPoppedOut,
   revealThreadPopout,
@@ -192,7 +192,7 @@ export function revealSideChatCitation(
   }
   const parentRef = scopeThreadRef(citation.environmentId, parentThreadId);
   if (isThreadPoppedOut(parentRef)) return;
-  useRightPanelStore.getState().openThread(parentRef, citation.threadId);
+  openThreadBeside(parentRef, citation.threadId);
   if (routeThreadRef.threadId === parentThreadId) return;
   return router.navigate({
     to: "/$environmentId/$threadId",

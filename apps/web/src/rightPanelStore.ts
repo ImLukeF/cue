@@ -36,8 +36,6 @@ const RIGHT_PANEL_KINDS = [
   "pull-requests",
   "feature",
   "subagents",
-  "studio-threads",
-  "studio-context",
   "issue",
   "thread",
   "linked-thread",
@@ -104,8 +102,6 @@ export type RightPanelSurface =
   /** A product feature's surface (`ExperimentalWebRightPanelSurfaceContribution`), one tab each. */
   | { id: `feature:${string}`; kind: "feature"; featureSurfaceId: string }
   | { id: "subagents"; kind: "subagents" }
-  | { id: "studio-threads"; kind: "studio-threads" }
-  | { id: "studio-context"; kind: "studio-context" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -167,7 +163,7 @@ export function decodePinnedSurfaces(value: unknown): PinnedSurface[] {
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
-const threadSurface = (threadId: ThreadId): ThreadSurface => ({
+export const threadSurface = (threadId: ThreadId): ThreadSurface => ({
   id: `thread:${threadId}`,
   kind: "thread",
   threadId,
@@ -270,11 +266,8 @@ interface RightPanelStoreState {
     >,
   ) => void;
   openFeature: (ref: ScopedThreadRef, featureSurfaceId: string, pin?: boolean) => void;
-  /** Opens a Studio Main Chat's default Threads + Context right-panel tabs without clobbering existing tabs. */
-  openStudioWorkspace: (
-    ref: ScopedThreadRef,
-    activeTab?: "studio-threads" | "studio-context",
-  ) => void;
+  /** Drops the tabs a Studio chat has no use for: product features, and threads, which float over it. */
+  leaveToStudio: (ref: ScopedThreadRef) => void;
   /** Adds each default feature tab once per thread; the first is active in a new panel. */
   ensureDefaultFeatures: (ref: ScopedThreadRef, featureSurfaceIds: readonly string[]) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -436,10 +429,6 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
-    case "studio-threads":
-      return { id: "studio-threads", kind };
-    case "studio-context":
-      return { id: "studio-context", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -1356,27 +1345,19 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ...(pin ? { pinnedSurfaces: pinSurface(state.pinnedSurfaces, surface) } : {}),
           };
         }),
-      openStudioWorkspace: (ref, activeTab) =>
+      leaveToStudio: (ref) =>
         set((state) =>
           automaticUpdate(state, scopedThreadKey(ref), (current) => {
-            const hasThreads = current.surfaces.some((entry) => entry.id === "studio-threads");
-            const hasContext = current.surfaces.some((entry) => entry.id === "studio-context");
-            const prefix: RightPanelSurface[] = [];
-            if (!hasThreads) prefix.push({ id: "studio-threads", kind: "studio-threads" });
-            if (!hasContext) prefix.push({ id: "studio-context", kind: "studio-context" });
-            const surfaces =
-              prefix.length > 0 ? [...prefix, ...current.surfaces] : current.surfaces;
-            const nextActive =
-              activeTab ??
-              (current.activeSurfaceId &&
-              surfaces.some((entry) => entry.id === current.activeSurfaceId)
-                ? current.activeSurfaceId
-                : "studio-threads");
+            const surfaces = current.surfaces.filter(
+              ({ kind }) => kind !== "feature" && kind !== "thread" && kind !== "subagents",
+            );
+            if (surfaces.length === current.surfaces.length) return current;
+            const activeKept = surfaces.some((surface) => surface.id === current.activeSurfaceId);
             return {
               ...current,
-              isOpen: true,
               surfaces,
-              activeSurfaceId: nextActive,
+              isOpen: current.isOpen && activeKept,
+              activeSurfaceId: activeKept ? current.activeSurfaceId : (surfaces[0]?.id ?? null),
             };
           }),
         ),

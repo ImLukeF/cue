@@ -102,6 +102,7 @@ import { isProductFeatureShown } from "~/product/productFlags";
 import { getRouter } from "~/router";
 import { emitThreadEvent, type FakeThread } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
+import { CUE_INTRO_SPLASH_STORAGE_KEY } from "./onboarding/cueIntroSplashStore";
 
 const PNG = Uint8Array.from(
   atob(
@@ -237,6 +238,9 @@ vi.mock(import("~/issuesSetting/issuesShown"), () => ({
   areIssuesShown: () => true,
   useIssuesShown: () => true,
 }));
+
+// The intro covers the chat and takes its clicks.
+window.localStorage.setItem(CUE_INTRO_SPLASH_STORAGE_KEY, "seen");
 
 it("opens a linked Linear issue from an inactive thread's sidebar badge", async () => {
   const style = document.createElement("style");

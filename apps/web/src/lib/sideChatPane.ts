@@ -15,6 +15,7 @@ import { getClientSettings } from "../hooks/useSettings";
 import { linkedThreadRouteParams } from "../linkedThreadSurface";
 import { isElementOfAnyWindow } from "./ownerWindow";
 import { openPanelInPlace, rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
+import { openThreadBeside, readThreadStudio } from "../studios/studioWindowStore";
 import { isThreadPoppedOut } from "../threadPopoutStore";
 
 /** Whether an event started in the side chat pane (`data-side-chat-pane`), which the main chat ignores. */
@@ -52,7 +53,7 @@ export function resolveThreadOpenRoute(
     return threadRef;
   }
   // The caller goes to the parent itself.
-  openPanelInPlace(() => useRightPanelStore.getState().openThread(parentRef, threadRef.threadId));
+  openPanelInPlace(() => openThreadBeside(parentRef, threadRef.threadId));
   return parentRef;
 }
 
@@ -86,12 +87,16 @@ export function openSideThread(input: {
 }): SideThreadOpenTarget {
   const { threadRef, panelRef } = input;
   const target = resolveSideThreadOpenTarget({
-    preference: getClientSettings().sideThreadOpenTarget,
+    // A Studio's threads always open in a window over its chat.
+    preference:
+      panelRef !== null && readThreadStudio(panelRef) !== null
+        ? "panel"
+        : getClientSettings().sideThreadOpenTarget,
     intent: input.intent,
     panelAvailable: canOpenThreadInPanel(threadRef, panelRef),
   });
   if (target === "panel" && panelRef !== null) {
-    useRightPanelStore.getState().openThread(panelRef, threadRef.threadId);
+    openThreadBeside(panelRef, threadRef.threadId);
   } else {
     input.navigate(threadRef);
   }

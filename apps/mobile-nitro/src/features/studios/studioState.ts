@@ -17,6 +17,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import {
+  findOwningStudio,
   isNonStudioProject,
   isStudioChildThread,
   resolveStudioSummaryKinds,
@@ -138,21 +139,12 @@ const threadStudioFamily = Atom.family((key: string) => {
     if (own !== undefined) return describe(own, ref.threadId);
     const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
     if (shell === null) return null;
-    for (const project of studios) {
-      const mainThreadId = project.studioMainThreadId ?? null;
-      if (
-        mainThreadId !== null &&
-        project.archivedAt == null &&
-        isStudioChildThread(shell, {
-          environmentId: project.environmentId,
-          projectId: project.id,
-          mainThreadId,
-        })
-      ) {
-        return describe(project, mainThreadId);
-      }
-    }
-    return null;
+    const owner = findOwningStudio(
+      studios.filter((project) => project.archivedAt == null),
+      shell,
+    );
+    const mainThreadId = owner?.studioMainThreadId;
+    return owner !== null && mainThreadId != null ? describe(owner, mainThreadId) : null;
   }).pipe(
     Atom.withEquality(
       (left: ThreadStudio | null, right: ThreadStudio | null) =>

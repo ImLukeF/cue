@@ -19,7 +19,14 @@ import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2"
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, ArrowUpRightIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  Maximize2Icon,
+  SquareIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useClosedViewStore } from "../../closedViewStore";
@@ -47,6 +54,7 @@ import {
 } from "../../threadRoutes";
 import { useOpenThreadFamily, useThreadLoadFailure } from "../ThreadRouteView";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { closeStudioWindow } from "../../studios/studioWindowStore";
 import { useThreadPopout } from "../../threadPopoutStore";
 import { textDirection } from "../../textDirection";
 import ChatView from "../ChatView";
@@ -72,23 +80,30 @@ export function SubagentPaneHeader(props: {
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?: (() => void) | undefined;
   readonly onClose?: (() => void) | undefined;
+  /** In a Studio's window, which expands to the main view and goes back to the Studio's threads. */
+  readonly inStudioWindow?: boolean | undefined;
 }) {
   const gt = useGT();
+  const backLabel = props.inStudioWindow ? gt`Back to threads` : gt`Back to subagents`;
+  const mainViewLabel = props.inStudioWindow ? gt`Full screen` : gt`Open in main view`;
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
+    <div
+      data-side-thread-header
+      className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2"
+    >
       {props.onBackToSubagents ? (
         <SharedTooltipTrigger
           render={
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={gt`Back to subagents`}
+              aria-label={backLabel}
               onClick={props.onBackToSubagents}
             >
               <ArrowLeftIcon />
             </Button>
           }
-          label={gt`Back to subagents`}
+          label={backLabel}
           side="bottom"
         />
       ) : null}
@@ -106,13 +121,13 @@ export function SubagentPaneHeader(props: {
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={gt`Open in main view`}
+              aria-label={mainViewLabel}
               onClick={props.onOpenInMainView}
             >
-              <ArrowUpRightIcon />
+              {props.inStudioWindow ? <Maximize2Icon /> : <ArrowUpRightIcon />}
             </Button>
           }
-          label={gt`Open in main view`}
+          label={mainViewLabel}
           side="bottom"
         />
       ) : null}
@@ -143,13 +158,14 @@ function keepFocusInPane(chat: HTMLDivElement) {
  * composer or the read-only bar, as it does on the main screen.
  */
 export default function SideThreadPane(props: {
-  /** The thread whose panel shows the tab. */
+  /** The thread whose panel, or Studio window, shows this one. */
   readonly parentRef: ScopedThreadRef;
   readonly surface: ThreadSurface;
   readonly parentPanel: SideChatParentPanel;
   readonly onClose: () => void;
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?: (() => void) | undefined;
+  readonly inStudioWindow?: boolean | undefined;
 }) {
   const { parentRef, surface } = props;
   const { threadId } = surface;
@@ -261,7 +277,8 @@ export default function SideThreadPane(props: {
     if (result._tag === "Success") {
       releaseComposerDraftUploads(threadRef);
       useComposerDraftStore.getState().clearDraftThread(threadRef);
-      useRightPanelStore.getState().closeSurface(parentRef, surface.id);
+      if (props.inStudioWindow) closeStudioWindow(parentRef);
+      else useRightPanelStore.getState().closeSurface(parentRef, surface.id);
       useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: parentRef, surface });
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -374,7 +391,10 @@ export default function SideThreadPane(props: {
       className="flex h-full min-h-0 flex-col outline-none"
     >
       {isSideChat ? (
-        <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
+        <div
+          data-side-thread-header
+          className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3"
+        >
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
             {title}
           </h2>
@@ -420,6 +440,7 @@ export default function SideThreadPane(props: {
           onBackToSubagents={props.onBackToSubagents}
           onOpenInMainView={thread !== null ? props.onOpenInMainView : undefined}
           onClose={props.onClose}
+          inStudioWindow={props.inStudioWindow}
           leading={
             <ThreadRelationshipIcon
               driver={subagentDriver}

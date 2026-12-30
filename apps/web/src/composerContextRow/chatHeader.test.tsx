@@ -62,6 +62,7 @@ vi.mock("../state/threads", async () => {
   const Atom = await import("effect/reactivity/Atom");
   return {
     threadEnvironment: { updateMetadata: "updateMetadata" },
+    environmentThreadShells: { quietThreadShellAtom: () => Atom.make(null) },
     environmentThreadDetails: {
       quietThreadAtom: Atom.family(() => Atom.make(null)),
     },

@@ -10,10 +10,11 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import type { ProjectIconOverride } from "@t3tools/contracts/project";
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import { useParams, useRouter, useRouterState } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -23,8 +24,8 @@ import {
   CircleCheckIcon,
   EllipsisIcon,
   LayersIcon,
+  Maximize2Icon,
   PaletteIcon,
-  PanelRightIcon,
   PlusIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
@@ -61,7 +62,6 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { claimSidebarThreads } from "~/product/sidebarThreadClaims";
-import { useRightPanelStore } from "~/rightPanelStore";
 import {
   SIDEBAR_ACTION_BUTTON,
   SIDEBAR_ICON_SIZE,
@@ -78,7 +78,7 @@ import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { buildThreadRouteParams } from "~/threadRoutes";
+import { buildThreadRouteParams, resolveThreadRouteRef } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 import { StudioSignalPill, StudioStatusGlyph } from "./StudioStatusIndicator";
 import {
@@ -90,6 +90,12 @@ import {
   sortStudioSidebarThreads,
   studioStatusDotClassName,
 } from "./studioThreads";
+import {
+  closeStudioWindow,
+  openStudioWindow,
+  type StudioWindowView,
+  useStudioWindowStore,
+} from "./studioWindowStore";
 
 const ProjectIconPickerDialog = lazy(() =>
   import("~/components/settings/ProjectIconPickerDialog").then((module) => ({
@@ -109,7 +115,7 @@ function SidebarStudioChildRow({
   linkedProjectTitle,
   lastVisitedAt,
   onOpen,
-  onOpenInSidePanel,
+  onOpenFullScreen,
   onToggleSettled,
   onArchive,
 }: {
@@ -118,7 +124,7 @@ function SidebarStudioChildRow({
   readonly linkedProjectTitle: string | undefined;
   readonly lastVisitedAt: string | undefined;
   readonly onOpen: () => void;
-  readonly onOpenInSidePanel: () => void;
+  readonly onOpenFullScreen: () => void;
   readonly onToggleSettled: () => void;
   readonly onArchive: () => void;
 }) {
@@ -222,9 +228,9 @@ function SidebarStudioChildRow({
                 <EllipsisIcon />
               </MenuTrigger>
               <MenuPopup side="bottom" align="end">
-                <MenuItem onClick={onOpenInSidePanel}>
-                  <PanelRightIcon className="size-4" />
-                  <T>Open in side panel</T>
+                <MenuItem onClick={onOpenFullScreen}>
+                  <Maximize2Icon className="size-4" />
+                  <T>Open full screen</T>
                 </MenuItem>
                 <MenuItem onClick={onToggleSettled}>
                   {isSettled ? (
@@ -265,6 +271,7 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
   const m = useMessages();
   const router = useRouter();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const routeThreadRef = resolveThreadRouteRef(useParams({ strict: false }));
   const { isMobile, setOpenMobile, state: sidebarState } = useSidebar();
   const handleNewThread = useNewThreadHandler();
   const updateProject = useAtomCommand(projectEnvironment.update);
@@ -341,40 +348,18 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
     });
   };
 
-  const openStudio = (
-    environmentId: EnvironmentId,
-    mainThreadId: ThreadId,
-    tab?: "studio-threads" | "studio-context",
-  ) => {
+  const openChat = (ref: ScopedThreadRef) => {
     if (isMobile) setOpenMobile(false);
-    const ref = scopeThreadRef(environmentId, mainThreadId);
-    useRightPanelStore.getState().openStudioWorkspace(ref, tab);
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(ref),
     });
   };
 
-  const openStudioChildThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
-    if (isMobile) setOpenMobile(false);
-    void router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-    });
-  };
-
-  const openStudioChildInSidePanel = (
-    environmentId: EnvironmentId,
-    mainThreadId: ThreadId,
-    childThreadId: ThreadId,
-  ) => {
-    if (isMobile) setOpenMobile(false);
-    const mainRef = scopeThreadRef(environmentId, mainThreadId);
-    useRightPanelStore.getState().openThread(mainRef, childThreadId);
-    void router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(mainRef),
-    });
+  const openStudio = (mainRef: ScopedThreadRef, view?: StudioWindowView) => {
+    if (view) openStudioWindow(mainRef, view);
+    else closeStudioWindow(mainRef);
+    openChat(mainRef);
   };
 
   const archiveStudio = (environmentId: EnvironmentId, projectId: ProjectId) => {
@@ -438,10 +423,17 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
     }
   };
 
+  const studioWindows = useStudioWindowStore((state) => state.byThreadKey);
+  // A thread in a window is the one being read, though the route is the chat beneath it.
+  const windowView = routeThreadRef ? studioWindows[scopedThreadKey(routeThreadRef)] : undefined;
   const activeThreadKey =
-    threads
-      .filter((thread) => pathname === `/${thread.environmentId}/${thread.id}`)
-      .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))[0] ?? null;
+    routeThreadRef === null
+      ? null
+      : scopedThreadKey(
+          windowView?.kind === "thread"
+            ? scopeThreadRef(routeThreadRef.environmentId, windowView.threadId)
+            : routeThreadRef,
+        );
 
   return (
     <Collapsible
@@ -491,6 +483,7 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                 const mainThreadId = studio.studioMainThreadId;
                 if (mainThreadId == null) return null;
                 const studioKey = `${studio.environmentId}:${studio.id}`;
+                const mainRef = scopeThreadRef(studio.environmentId, mainThreadId);
                 const resolveVisitedAt = (thread: EnvironmentThreadShell) =>
                   resolveThreadLastVisitedAt(
                     thread.lastVisitedAt,
@@ -521,9 +514,11 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                   ? resolveStudioThreadStatusLabel(mainThread, resolveVisitedAt(mainThread))
                   : null;
 
-                const isOnMainChat = pathname === `/${studio.environmentId}/${mainThreadId}`;
+                const isOnMainChat = activeThreadKey === scopedThreadKey(mainRef);
                 const isOnChildThread = childThreads.some(
-                  (thread) => pathname === `/${thread.environmentId}/${thread.id}`,
+                  (thread) =>
+                    activeThreadKey ===
+                    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
                 );
                 const hasChildren = childThreads.length > 0;
                 const isExpanded = hasChildren && !collapsedSet.has(studioKey);
@@ -621,7 +616,7 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                         ) : undefined
                       }
                       newChatLabel={gt`New thread in ${{ studio: studio.title }}`}
-                      onSelect={() => openStudio(studio.environmentId, mainThreadId)}
+                      onSelect={() => openStudio(mainRef)}
                       onNewChat={() => {
                         if (isMobile) setOpenMobile(false);
                         expandStudio(studioKey);
@@ -631,11 +626,7 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                       menuLabel={gt`Actions for ${{ studio: studio.title }}`}
                       menuItems={
                         <>
-                          <MenuItem
-                            onClick={() =>
-                              openStudio(studio.environmentId, mainThreadId, "studio-context")
-                            }
-                          >
+                          <MenuItem onClick={() => openStudio(mainRef, { kind: "context" })}>
                             <SlidersHorizontalIcon className="size-4" />
                             <T>Context &amp; instructions</T>
                           </MenuItem>
@@ -677,9 +668,8 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                     {isExpanded ? (
                       <SidebarMenuSub data-testid={`sidebar-studio-threads-${studio.id}`}>
                         {visibleChildren.map((thread) => {
-                          const threadKey = scopedThreadKey(
-                            scopeThreadRef(thread.environmentId, thread.id),
-                          );
+                          const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+                          const threadKey = scopedThreadKey(threadRef);
                           const linkedProjectTitle =
                             thread.projectId !== studio.id
                               ? projectTitlesByKey.get(
@@ -694,17 +684,13 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                             <SidebarStudioChildRow
                               key={threadKey}
                               thread={thread}
-                              isActive={pathname === `/${thread.environmentId}/${thread.id}`}
+                              isActive={activeThreadKey === threadKey}
                               linkedProjectTitle={linkedProjectTitle}
                               lastVisitedAt={lastVisitedAt}
-                              onOpen={() => openStudioChildThread(thread.environmentId, thread.id)}
-                              onOpenInSidePanel={() =>
-                                openStudioChildInSidePanel(
-                                  studio.environmentId,
-                                  mainThreadId,
-                                  thread.id,
-                                )
+                              onOpen={() =>
+                                openStudio(mainRef, { kind: "thread", threadId: thread.id })
                               }
+                              onOpenFullScreen={() => openChat(threadRef)}
                               onToggleSettled={() => {
                                 if (thread.settledAt !== null) {
                                   void unsettleThread({

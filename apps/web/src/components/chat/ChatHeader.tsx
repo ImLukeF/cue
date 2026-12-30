@@ -56,6 +56,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { StudioHeaderPulse } from "~/studios/StudioHeaderPulse";
+import { useThreadStudio } from "~/studios/studioWindowStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -121,6 +122,7 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const studio = useThreadStudio(isServerThread ? activeThreadRef : null);
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -505,14 +507,13 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread && activeProject !== null && activeProject.studioMainThreadId != null ? (
+      {isServerThread && studio?.studioMainThreadId != null ? (
         <StudioHeaderPulse
           threadRef={activeThreadRef}
           environmentId={activeThreadEnvironmentId}
-          projectId={activeProject.id}
-          mainThreadId={activeProject.studioMainThreadId}
-          isMainChat={activeProject.studioMainThreadId === activeThreadId}
-          rightPanelOpen={rightPanelOpen}
+          projectId={studio.id}
+          mainThreadId={studio.studioMainThreadId}
+          isMainChat={studio.studioMainThreadId === activeThreadId}
         />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

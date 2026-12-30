@@ -51,7 +51,6 @@ import {
   type RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -175,6 +174,7 @@ import {
 } from "./thread-route-hydration";
 import { ThreadHeader, type ThreadHeaderStudio } from "./ThreadHeader";
 import {
+  findOwningStudio,
   isStudioChildThread,
   resolveStudioSummaryKinds,
 } from "@t3tools/client-runtime/studio-threads";
@@ -1027,17 +1027,7 @@ function ThreadRouteContent(
   const owningStudio =
     studioThread === null || studioMainChat !== null
       ? null
-      : isStudioProject(selectedThreadProject)
-        ? selectedThreadProject
-        : (projects.find(
-            (project) =>
-              project.studioMainThreadId != null &&
-              isStudioChildThread(studioThread, {
-                environmentId: project.environmentId,
-                projectId: project.id,
-                mainThreadId: project.studioMainThreadId,
-              }),
-          ) ?? null);
+      : findOwningStudio(projects, studioThread);
   // The pane reads its first tab on mount, so every request to open one mounts a new pane.
   const [studioInspector, setStudioInspector] = useState<{
     readonly tab: "threads" | "context";

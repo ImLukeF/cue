@@ -57,7 +57,6 @@ import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { readLocalApi } from "~/localApi";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useServerConfigs, useVisibleThreadShells } from "~/state/entities";
 import {
   useConnectedEnvironmentIds,
@@ -70,6 +69,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 import { StudioStatusGlyph } from "./StudioStatusIndicator";
 import { isStudioChildThread, resolveStudioSummaryStatus } from "./studioThreads";
+import { openStudioWindow, type StudioWindowView } from "./studioWindowStore";
 import { useStudioUpload } from "./useStudioUpload";
 
 const ProjectIconPickerDialog = lazy(() =>
@@ -194,10 +194,10 @@ export function StudiosHomePage() {
   const openStudio = (
     environmentId: EnvironmentId,
     mainThreadId: ThreadId,
-    tab?: "studio-threads" | "studio-context",
+    window?: StudioWindowView,
   ) => {
     const ref = scopeThreadRef(environmentId, mainThreadId);
-    useRightPanelStore.getState().openStudioWorkspace(ref, tab);
+    if (window) openStudioWindow(ref, window);
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(ref),
@@ -244,7 +244,7 @@ export function StudiosHomePage() {
     setLinkedProjectIds([]);
     setPendingFiles([]);
     setComposerToggle(false);
-    openStudio(targetEnvironmentId, result.value.mainThreadId, "studio-threads");
+    openStudio(targetEnvironmentId, result.value.mainThreadId);
   };
 
   const handleConvertProject = async (environmentId: EnvironmentId, projectId: ProjectId) => {
@@ -281,7 +281,7 @@ export function StudiosHomePage() {
     }
     setMovePickerOpen(false);
     setMoveQuery("");
-    openStudio(environmentId, result.value.mainThreadId, "studio-threads");
+    openStudio(environmentId, result.value.mainThreadId);
   };
 
   const setStudioArchived = (
@@ -953,7 +953,9 @@ export function StudiosHomePage() {
                             <MenuPopup align="end">
                               <MenuItem
                                 onClick={() =>
-                                  openStudio(studio.environmentId, mainThreadId, "studio-context")
+                                  openStudio(studio.environmentId, mainThreadId, {
+                                    kind: "context",
+                                  })
                                 }
                               >
                                 <SlidersHorizontalIcon className="size-4" />

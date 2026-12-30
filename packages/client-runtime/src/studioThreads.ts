@@ -146,6 +146,27 @@ export function isStudioChildThread(
   );
 }
 
+/** The Studio a thread belongs to, as its main chat or as one of the threads it runs. */
+export function findOwningStudio<T extends StudioProjectLike>(
+  projects: ReadonlyArray<T>,
+  thread: StudioThreadLike,
+): T | null {
+  const studios = projects.filter(
+    (project) => isStudioProject(project) && project.environmentId === thread.environmentId,
+  );
+  return (
+    studios.find((studio) => studio.id === thread.projectId) ??
+    studios.find((studio) =>
+      isStudioChildThread(thread, {
+        environmentId: studio.environmentId,
+        projectId: studio.id,
+        mainThreadId: studio.studioMainThreadId ?? null,
+      }),
+    ) ??
+    null
+  );
+}
+
 /**
  * Collects every scoped thread key owned by any Studio (main chats, direct
  * Studio threads, cross-project delegated Studio threads, and nested subagents)

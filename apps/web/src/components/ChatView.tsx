@@ -8,8 +8,15 @@ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useThreadTitle } from "../state/threadTitles";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
 import { StudioMainChatWelcome } from "~/studios/StudioMainChatWelcome";
 import { StudioNeedsYouBar } from "~/studios/StudioNeedsYouBar";
+import { StudioWindow } from "~/studios/StudioWindow";
+import {
+  closeStudioWindow,
+  useStudioWindowStore,
+  useThreadStudio,
+} from "~/studios/studioWindowStore";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -1424,6 +1431,15 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeProjectRef(activeThreadEnvironmentId, activeThreadProjectId)
       : null;
   const activeProject = useProject(activeProjectRef);
+  // A draft has no shell yet, so its project says whether it starts in a Studio.
+  const threadStudio = useThreadStudio(activeThreadRef);
+  const studio = threadStudio ?? (isStudioProject(activeProject) ? activeProject : null);
+  const inStudio = studio !== null;
+  const studioWindowView = useStudioWindowStore((state) =>
+    embedded || !inStudio || activeThreadKey === null
+      ? undefined
+      : state.byThreadKey[activeThreadKey],
+  );
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
   const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
   const missingPath = missingWorkspacePath(serverRuntime?.lastError);
@@ -2566,7 +2582,8 @@ export default function ChatView(props: ChatViewProps) {
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
-    enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
+    enabled:
+      settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded && !inStudio,
     poppedOut,
     settingsHydrated: clientSettingsHydrated,
     threadDetailLoading,
@@ -2587,6 +2604,11 @@ export default function ChatView(props: ChatViewProps) {
     hasActiveSubagents,
     onDiffPanelOpen,
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the tabs a project chat gets from a Studio chat's stored panel
+  useLayoutEffect(() => {
+    if (embedded || !inStudio || activeThreadRef === null) return;
+    useRightPanelStore.getState().leaveToStudio(activeThreadRef);
+  }, [activeThreadRef, embedded, inStudio]);
   const shownProductRightPanelSurfaces = useShownProductRightPanelSurfaces();
   const defaultTasksRightPanelAvailable = shownProductRightPanelSurfaces.some(
     (surface) => surface.id === "tasks",
@@ -2595,6 +2617,7 @@ export default function ChatView(props: ChatViewProps) {
   useEffect(() => {
     if (
       embedded ||
+      inStudio ||
       prefersPlanSidebarSheet ||
       !defaultTasksRightPanelAvailable ||
       activeThreadRef === null
@@ -2602,31 +2625,20 @@ export default function ChatView(props: ChatViewProps) {
       return;
     }
     useRightPanelStore.getState().ensureDefaultFeatures(activeThreadRef, ["tasks"]);
-  }, [activeThreadRef, defaultTasksRightPanelAvailable, embedded, prefersPlanSidebarSheet]);
+  }, [
+    activeThreadRef,
+    defaultTasksRightPanelAvailable,
+    embedded,
+    inStudio,
+    prefersPlanSidebarSheet,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- gives each chat's panel the tabs the user pinned from the picker
   useEffect(() => {
-    if (embedded || prefersPlanSidebarSheet || activeThreadRef === null) return;
+    if (embedded || inStudio || prefersPlanSidebarSheet || activeThreadRef === null) return;
     useRightPanelStore.getState().ensurePinnedSurfaces(activeThreadRef);
-  }, [activeThreadRef, embedded, prefersPlanSidebarSheet]);
+  }, [activeThreadRef, embedded, inStudio, prefersPlanSidebarSheet]);
   const isStudioMainChat =
     activeProject !== null && activeProject.studioMainThreadId === activeThread?.id;
-  const studioWorkspaceOpenedKeysRef = useRef<Set<string>>(new Set());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens a Studio main chat's Threads and Context tabs once on first visit
-  useEffect(() => {
-    if (embedded || prefersPlanSidebarSheet || activeThreadRef === null || !isStudioMainChat) {
-      return;
-    }
-    const threadKey = scopedThreadKey(activeThreadRef);
-    if (studioWorkspaceOpenedKeysRef.current.has(threadKey)) return;
-    studioWorkspaceOpenedKeysRef.current.add(threadKey);
-    const existing = useRightPanelStore.getState().byThreadKey[threadKey];
-    const hasStudioTabs =
-      existing?.surfaces.some(
-        (surface) => surface.id === "studio-threads" || surface.id === "studio-context",
-      ) ?? false;
-    if (hasStudioTabs) return;
-    useRightPanelStore.getState().openStudioWorkspace(activeThreadRef, "studio-threads");
-  }, [activeThreadRef, embedded, isStudioMainChat, prefersPlanSidebarSheet]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- consumes a pending maximize request from the right panel store once the panel can maximize
   useEffect(() => {
     if (!canMaximizeRightPanel) return;
@@ -3556,7 +3568,11 @@ export default function ChatView(props: ChatViewProps) {
       ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
-        if (!activeRightPanelSurface) return false;
+        if (!activeRightPanelSurface) {
+          if (studioWindowView === undefined || activeThreadRef === null) return false;
+          closeStudioWindow(activeThreadRef);
+          return;
+        }
         if (!event.repeat) closeActiveRightPanelSurfaceStable();
       },
       "thread.copyReference": ({ event }) => {
@@ -4285,14 +4301,7 @@ export default function ChatView(props: ChatViewProps) {
       onSendAnnotation={sendPreviewAnnotationStable}
       onCloseSurface={closeRightPanelSurface}
       sideChatParentPanel={sideChatParentPanel}
-      onBackToSubagents={
-        isStudioMainChat && activeThreadRef
-          ? () =>
-              useRightPanelStore.getState().openStudioWorkspace(activeThreadRef, "studio-threads")
-          : subagentsSurfaceAvailable
-            ? addSubagentsSurfaceStable
-            : undefined
-      }
+      onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
@@ -4342,6 +4351,8 @@ export default function ChatView(props: ChatViewProps) {
     threadPanelPresentation,
     threadPanelPopoverHandle,
     threadPanelShortcutLabel: shortcutLabelForCommand(keybindings, "threadPanel.toggle"),
+    // A Studio chat has a panel only while something it opened is in it.
+    showRightPanelControl: !inStudio || rightPanelOpen,
     rightPanelAvailable: activeProject !== null,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
@@ -4452,7 +4463,12 @@ export default function ChatView(props: ChatViewProps) {
                   : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
-              originTitle={originLink?.title ?? null}
+              // The Studio's own crumb leads to its main chat.
+              originTitle={
+                studio !== null && originRef?.threadId === studio.studioMainThreadId
+                  ? null
+                  : (originLink?.title ?? null)
+              }
               originDescription={originLink?.description ?? null}
               onOpenOrigin={openOriginStable}
               originThreadEnvironmentId={originRef?.environmentId}
@@ -5201,6 +5217,15 @@ export default function ChatView(props: ChatViewProps) {
               </>
             )}
           </ThreadFindCanvas>
+          {studio !== null && studioWindowView !== undefined ? (
+            <StudioWindow
+              key={activeThreadKey}
+              studio={studio}
+              parentPanel={sideChatParentPanel}
+              view={studioWindowView}
+              fill={prefersPlanSidebarSheet}
+            />
+          ) : null}
         </div>
 
         {embedded ? null : (

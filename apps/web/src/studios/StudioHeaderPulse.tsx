@@ -4,21 +4,21 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { ArrowLeftIcon, BookOpenIcon, LayersIcon, ListTodoIcon } from "lucide-react";
+import { BookOpenIcon, LayersIcon, ListTodoIcon, Minimize2Icon } from "lucide-react";
 
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
-import { StudioSignalPill, StudioStatusGlyph } from "./StudioStatusIndicator";
+import { StudioStatusGlyph } from "./StudioStatusIndicator";
 import {
   isStudioChildThread,
   resolveStudioSummaryStatus,
   resolveStudioThreadStatusLabel,
 } from "./studioThreads";
+import { openStudioWindow } from "./studioWindowStore";
 
 export function StudioHeaderPulse({
   threadRef,
@@ -26,14 +26,12 @@ export function StudioHeaderPulse({
   projectId,
   mainThreadId,
   isMainChat,
-  rightPanelOpen,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly mainThreadId: ThreadId;
   readonly isMainChat: boolean;
-  readonly rightPanelOpen: boolean;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -59,36 +57,24 @@ export function StudioHeaderPulse({
   );
   const childSummary = resolveStudioSummaryStatus(childThreads, resolveVisitedAt);
 
-  const openTab = (tab: "studio-threads" | "studio-context") => {
-    useRightPanelStore.getState().openStudioWorkspace(threadRef, tab);
-  };
-
   if (!isMainChat) {
-    const mainRef = scopeThreadRef(environmentId, mainThreadId);
-    const mainReady = mainStatus === null && mainThread?.latestRun?.status === "completed";
     return (
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          onClick={() => {
-            useRightPanelStore.getState().openStudioWorkspace(mainRef, "studio-threads");
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(mainRef),
-            });
-          }}
-        >
-          <ArrowLeftIcon className="size-3.5" />
-          <T>Studio main chat</T>
-          {mainStatus !== null ? (
-            <StudioSignalPill status={mainStatus} />
-          ) : mainReady ? (
-            <StudioStatusGlyph kind="done" />
-          ) : null}
-        </Button>
-      </div>
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        onClick={() => {
+          const mainRef = scopeThreadRef(environmentId, mainThreadId);
+          openStudioWindow(mainRef, { kind: "thread", threadId: threadRef.threadId });
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(mainRef),
+          });
+        }}
+      >
+        <Minimize2Icon className="size-3.5" />
+        <T>Back to window</T>
+      </Button>
     );
   }
 
@@ -144,7 +130,7 @@ export function StudioHeaderPulse({
     <div className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
-        onClick={() => openTab("studio-threads")}
+        onClick={() => openStudioWindow(threadRef, { kind: "threads" })}
         aria-label={gt`Open Studio threads`}
         data-studio-console-status={pillKind ?? "idle"}
         className={cn(
@@ -204,18 +190,24 @@ export function StudioHeaderPulse({
           <T>Studio</T>
         )}
       </button>
-      {!rightPanelOpen ? (
-        <div className="flex items-center gap-1">
-          <Button type="button" size="xs" variant="ghost" onClick={() => openTab("studio-threads")}>
-            <ListTodoIcon className="size-3.5" />
-            <T>Threads</T>
-          </Button>
-          <Button type="button" size="xs" variant="ghost" onClick={() => openTab("studio-context")}>
-            <BookOpenIcon className="size-3.5" />
-            <T>Context</T>
-          </Button>
-        </div>
-      ) : null}
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        onClick={() => openStudioWindow(threadRef, { kind: "threads" })}
+      >
+        <ListTodoIcon className="size-3.5" />
+        <T>Threads</T>
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        onClick={() => openStudioWindow(threadRef, { kind: "context" })}
+      >
+        <BookOpenIcon className="size-3.5" />
+        <T>Context</T>
+      </Button>
     </div>
   );
 }

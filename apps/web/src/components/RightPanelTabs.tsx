@@ -41,7 +41,6 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   Blocks,
-  BookOpenIcon,
   Bot,
   CircleDotIcon,
   Smartphone,
@@ -730,10 +729,6 @@ function surfaceTitle(
       );
     case "subagents":
       return resolve(msg("Subagents"));
-    case "studio-threads":
-      return resolve(msg("Threads"));
-    case "studio-context":
-      return resolve(msg("Context"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -856,10 +851,6 @@ function SurfaceIcon({
           ) : null}
         </>
       );
-    case "studio-threads":
-      return <ListTodoIcon className="size-4 shrink-0" />;
-    case "studio-context":
-      return <BookOpenIcon className="size-4 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":

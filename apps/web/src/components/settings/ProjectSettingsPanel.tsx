@@ -37,7 +37,6 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { resolveProjectDefaultProviderModelSelection } from "../../providerInstances";
-import { useRightPanelStore } from "../../rightPanelStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -656,9 +655,6 @@ function ProjectDetail({
                             const mainThreadId = member.studioMainThreadId;
                             if (!mainThreadId) return;
                             const ref = scopeThreadRef(member.environmentId, mainThreadId);
-                            useRightPanelStore
-                              .getState()
-                              .openStudioWorkspace(ref, "studio-threads");
                             void navigate({
                               to: "/$environmentId/$threadId",
                               params: buildThreadRouteParams(ref),
@@ -727,9 +723,6 @@ function ProjectDetail({
                               member.environmentId,
                               result.value.mainThreadId,
                             );
-                            useRightPanelStore
-                              .getState()
-                              .openStudioWorkspace(ref, "studio-threads");
                             void navigate({
                               to: "/$environmentId/$threadId",
                               params: buildThreadRouteParams(ref),

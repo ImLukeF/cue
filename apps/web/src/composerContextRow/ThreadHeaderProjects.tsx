@@ -1,8 +1,10 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { findOwningStudio } from "@t3tools/client-runtime/studio-threads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { isStudioProject } from "@t3tools/contracts/orchestrationProject";
+import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, LayersIcon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
@@ -36,6 +38,7 @@ import {
 } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
+import { buildThreadRouteParams } from "../threadRoutes";
 import {
   resolveLinkedProjects,
   resolveProjectChoiceEffect,
@@ -59,6 +62,7 @@ export const ThreadHeaderProjects = memo(function ThreadHeaderProjects(props: {
 }) {
   const { environmentId, threadId } = props;
   const gt = useGT();
+  const navigate = useNavigate();
   const threadRef = scopeThreadRef(environmentId, threadId);
   const serverThread = useQuietThreadShell(threadRef);
   const draftThread = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
@@ -152,23 +156,40 @@ export const ThreadHeaderProjects = memo(function ThreadHeaderProjects(props: {
   const hiddenProjectCount = headerProjects.length - MAX_HEADER_ICONS;
   const singleProject = headerProjects.length === 1 ? headerProjects[0] : undefined;
 
-  if (ownProject !== null && isStudioProject(ownProject)) {
+  const threadStudio = serverThread === null ? null : findOwningStudio(projects, serverThread);
+  const studio = threadStudio ?? (isStudioProject(ownProject) ? ownProject : null);
+  if (studio?.studioMainThreadId != null) {
+    const mainRef = scopeThreadRef(environmentId, studio.studioMainThreadId);
+    const icon =
+      studio.projectIcon || studio.faviconPath ? (
+        <ProjectFavicon project={studio} className="size-4.5 shrink-0" />
+      ) : (
+        <LayersIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      );
+    // The main chat carries the Studio's name as its own title.
+    if (mainRef.threadId === threadId) {
+      return <WorkspaceBreadcrumbItem>{icon}</WorkspaceBreadcrumbItem>;
+    }
     return (
       <>
         <WorkspaceBreadcrumbItem className="shrink">
-          <span
+          <button
+            type="button"
+            aria-label={gt`Open ${{ title: studio.title }}`}
             data-studio-header-breadcrumb=""
-            className="inline-flex min-w-0 max-w-full items-center gap-2 text-foreground"
+            className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-sm text-foreground transition-colors hover:text-foreground/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            onClick={() =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(mainRef),
+              })
+            }
           >
-            {ownProject.projectIcon || ownProject.faviconPath ? (
-              <ProjectFavicon project={ownProject} className="size-4.5 shrink-0" />
-            ) : (
-              <LayersIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            )}
+            {icon}
             <WorkspaceBreadcrumbText className="max-w-56 text-sm font-semibold max-sm:hidden">
-              {ownProject.title}
+              {studio.title}
             </WorkspaceBreadcrumbText>
-          </span>
+          </button>
         </WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbSeparator>
           <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>

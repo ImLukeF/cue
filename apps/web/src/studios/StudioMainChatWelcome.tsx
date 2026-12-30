@@ -33,7 +33,6 @@ import {
 
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { useProject, useVisibleThreadShells } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
@@ -44,6 +43,7 @@ import {
   resolveStudioThreadStatusLabel,
   sortStudioSidebarThreads,
 } from "./studioThreads";
+import { openStudioWindow } from "./studioWindowStore";
 
 export function StudioMainChatWelcome({
   threadRef,
@@ -139,9 +139,7 @@ export function StudioMainChatWelcome({
   const linkedCount =
     (studio?.linkedProjectIds?.length ?? 0) + (studio?.trackedFolders?.length ?? 0);
 
-  const openPanelTab = (tab: "studio-threads" | "studio-context") => {
-    useRightPanelStore.getState().openStudioWorkspace(threadRef, tab);
-  };
+  const openContext = () => openStudioWindow(threadRef, { kind: "context" });
 
   if (!studio) return null;
 
@@ -179,7 +177,7 @@ export function StudioMainChatWelcome({
 
         <button
           type="button"
-          onClick={() => openPanelTab("studio-context")}
+          onClick={openContext}
           className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
         >
           <span className="inline-flex min-w-0 items-center gap-3">
@@ -197,14 +195,14 @@ export function StudioMainChatWelcome({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <T>In the Context tab</T>
+            <T>Context</T>
             <ArrowRightIcon className="size-3.5" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => openPanelTab("studio-context")}
+          onClick={openContext}
           className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
         >
           <span className="inline-flex min-w-0 items-center gap-3">
@@ -216,14 +214,14 @@ export function StudioMainChatWelcome({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <T>In the Context tab</T>
+            <T>Context</T>
             <ArrowRightIcon className="size-3.5" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => openPanelTab("studio-context")}
+          onClick={openContext}
           className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
         >
           <span className="inline-flex min-w-0 items-center gap-3">
@@ -241,14 +239,14 @@ export function StudioMainChatWelcome({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <T>In the Context tab</T>
+            <T>Context</T>
             <ArrowRightIcon className="size-3.5" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => openPanelTab("studio-context")}
+          onClick={openContext}
           className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
         >
           <span className="inline-flex min-w-0 items-center gap-3">
@@ -266,14 +264,14 @@ export function StudioMainChatWelcome({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <T>In the Context tab</T>
+            <T>Context</T>
             <ArrowRightIcon className="size-3.5" />
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => openPanelTab("studio-threads")}
+          onClick={() => openStudioWindow(threadRef, { kind: "threads" })}
           className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
         >
           <span className="inline-flex min-w-0 items-center gap-3">
@@ -291,7 +289,7 @@ export function StudioMainChatWelcome({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <T>In the Threads panel</T>
+            <T>Threads</T>
             <ArrowRightIcon className="size-3.5" />
           </span>
         </button>
@@ -354,8 +352,8 @@ export function StudioMainChatWelcome({
               <button
                 key={thread.id}
                 type="button"
-                aria-label={gt`Inspect ${{ title: thread.title }} side by side`}
-                onClick={() => useRightPanelStore.getState().openThread(threadRef, thread.id)}
+                aria-label={gt`Open ${{ title: thread.title }}`}
+                onClick={() => openStudioWindow(threadRef, { kind: "thread", threadId: thread.id })}
                 className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
               >
                 <span className="inline-flex min-w-0 items-center gap-2.5">

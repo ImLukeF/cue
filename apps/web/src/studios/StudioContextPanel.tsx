@@ -59,6 +59,7 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
+import { openFileLinkFromChat } from "~/components/files/FilePreviewDialog";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
@@ -351,7 +352,7 @@ export function StudioContextPanel({
     });
   };
 
-  const openFile = (path: string) => useRightPanelStore.getState().openFile(threadRef, path);
+  const openFile = (path: string) => openFileLinkFromChat(threadRef, path, undefined);
 
   const createNote = async (
     directory: typeof STUDIO_FILES_DIR | typeof STUDIO_MEMORY_DIR,

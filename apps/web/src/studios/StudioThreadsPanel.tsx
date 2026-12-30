@@ -9,12 +9,12 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
-  ArrowUpRightIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronRightIcon,
   GitBranchIcon,
   ListFilterIcon,
+  Maximize2Icon,
   PlusIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -29,7 +29,6 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { cn } from "~/lib/utils";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -42,6 +41,7 @@ import {
   sortStudioSidebarThreads,
   studioThreadBucket,
 } from "./studioThreads";
+import { openStudioWindow } from "./studioWindowStore";
 
 type StudioThreadFilter = "all" | "needs-you" | "active" | "resolved";
 
@@ -104,13 +104,6 @@ export function StudioThreadsPanel({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StudioThreadFilter>("all");
 
-  const panelState = useRightPanelStore((state) => state.byThreadKey[scopedThreadKey(threadRef)]);
-  const openSideThreadIds = new Set(
-    (panelState?.surfaces ?? [])
-      .filter((surface) => surface.kind === "thread")
-      .map((surface) => surface.threadId),
-  );
-
   const allThreads = useVisibleThreadShells();
   const allProjects = useProjects();
   const localLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
@@ -151,8 +144,8 @@ export function StudioThreadsPanel({
   const idle = searched.filter((thread) => studioThreadBucket(thread) === "idle");
   const resolved = searched.filter((thread) => studioThreadBucket(thread) === "resolved");
 
-  const openInSideTab = (thread: EnvironmentThreadShell) => {
-    useRightPanelStore.getState().openThread(threadRef, thread.id);
+  const openInWindow = (thread: EnvironmentThreadShell) => {
+    openStudioWindow(threadRef, { kind: "thread", threadId: thread.id });
   };
 
   const openFullScreen = (thread: EnvironmentThreadShell) => {
@@ -178,7 +171,6 @@ export function StudioThreadsPanel({
 
   const renderRow = (thread: EnvironmentThreadShell) => {
     const bucket = studioThreadBucket(thread);
-    const isOpenInPane = openSideThreadIds.has(thread.id);
     const lastVisitedAt = resolveVisitedAt(thread);
     const statusLabel = resolveStudioThreadStatusLabel(thread, lastVisitedAt);
     const linkedProjectTitle =
@@ -188,14 +180,11 @@ export function StudioThreadsPanel({
     return (
       <div
         key={thread.id}
-        className={cn(
-          "group flex items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50",
-          isOpenInPane && "bg-muted/65",
-        )}
+        className="group flex items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50"
       >
         <button
           type="button"
-          onClick={() => openInSideTab(thread)}
+          onClick={() => openInWindow(thread)}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
         >
           <span className="flex size-4 shrink-0 items-center justify-center">
@@ -259,10 +248,10 @@ export function StudioThreadsPanel({
                 />
               }
             >
-              <ArrowUpRightIcon className="size-3.5" />
+              <Maximize2Icon className="size-3.5" />
             </TooltipTrigger>
             <TooltipPopup side="top">
-              <T>Open full thread</T>
+              <T>Full screen</T>
             </TooltipPopup>
           </Tooltip>
         </div>
