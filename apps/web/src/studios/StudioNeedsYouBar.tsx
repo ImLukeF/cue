@@ -4,6 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useVisibleThreadShells } from "~/state/entities";
 import { childThreadApprovalsAtom } from "~/state/threads";
 import { isStudioChildThread } from "./studioThreads";
@@ -61,7 +62,9 @@ export function StudioNeedsYouBar({
         </span>
         <button
           type="button"
-          onClick={() => openStudioWindow(threadRef, { kind: "threads" })}
+          onClick={() =>
+            useRightPanelStore.getState().openStudioWorkspace(threadRef, "studio-threads")
+          }
           className="cursor-pointer text-2xs text-muted-foreground transition-colors hover:text-foreground"
         >
           <T>View all</T>
@@ -74,7 +77,7 @@ export function StudioNeedsYouBar({
             <button
               key={thread.id}
               type="button"
-              onClick={() => openStudioWindow(threadRef, { kind: "thread", threadId: thread.id })}
+              onClick={() => openStudioWindow(threadRef, thread.id)}
               className="inline-flex max-w-64 cursor-pointer items-center gap-1.5 rounded-lg bg-muted/60 px-2.5 py-1 text-left text-xs text-foreground transition-colors hover:bg-muted"
             >
               <span className="shrink-0 text-3xs font-medium text-warning">{reason}</span>

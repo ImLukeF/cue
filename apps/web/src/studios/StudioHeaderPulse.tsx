@@ -9,6 +9,7 @@ import { BookOpenIcon, LayersIcon, ListTodoIcon, Minimize2Icon } from "lucide-re
 import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
@@ -26,12 +27,14 @@ export function StudioHeaderPulse({
   projectId,
   mainThreadId,
   isMainChat,
+  rightPanelOpen,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly mainThreadId: ThreadId;
   readonly isMainChat: boolean;
+  readonly rightPanelOpen: boolean;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -57,6 +60,10 @@ export function StudioHeaderPulse({
   );
   const childSummary = resolveStudioSummaryStatus(childThreads, resolveVisitedAt);
 
+  const openTab = (tab: "studio-threads" | "studio-context") => {
+    useRightPanelStore.getState().openStudioWorkspace(threadRef, tab);
+  };
+
   if (!isMainChat) {
     return (
       <Button
@@ -65,7 +72,7 @@ export function StudioHeaderPulse({
         variant="ghost"
         onClick={() => {
           const mainRef = scopeThreadRef(environmentId, mainThreadId);
-          openStudioWindow(mainRef, { kind: "thread", threadId: threadRef.threadId });
+          openStudioWindow(mainRef, threadRef.threadId);
           void router.navigate({
             to: "/$environmentId/$threadId",
             params: buildThreadRouteParams(mainRef),
@@ -130,7 +137,7 @@ export function StudioHeaderPulse({
     <div className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
-        onClick={() => openStudioWindow(threadRef, { kind: "threads" })}
+        onClick={() => openTab("studio-threads")}
         aria-label={gt`Open Studio threads`}
         data-studio-console-status={pillKind ?? "idle"}
         className={cn(
@@ -190,24 +197,18 @@ export function StudioHeaderPulse({
           <T>Studio</T>
         )}
       </button>
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        onClick={() => openStudioWindow(threadRef, { kind: "threads" })}
-      >
-        <ListTodoIcon className="size-3.5" />
-        <T>Threads</T>
-      </Button>
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        onClick={() => openStudioWindow(threadRef, { kind: "context" })}
-      >
-        <BookOpenIcon className="size-3.5" />
-        <T>Context</T>
-      </Button>
+      {!rightPanelOpen ? (
+        <div className="flex items-center gap-1">
+          <Button type="button" size="xs" variant="ghost" onClick={() => openTab("studio-threads")}>
+            <ListTodoIcon className="size-3.5" />
+            <T>Threads</T>
+          </Button>
+          <Button type="button" size="xs" variant="ghost" onClick={() => openTab("studio-context")}>
+            <BookOpenIcon className="size-3.5" />
+            <T>Context</T>
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

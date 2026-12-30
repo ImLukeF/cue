@@ -62,6 +62,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { claimSidebarThreads } from "~/product/sidebarThreadClaims";
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
   SIDEBAR_ACTION_BUTTON,
   SIDEBAR_ICON_SIZE,
@@ -90,12 +91,7 @@ import {
   sortStudioSidebarThreads,
   studioStatusDotClassName,
 } from "./studioThreads";
-import {
-  closeStudioWindow,
-  openStudioWindow,
-  type StudioWindowView,
-  useStudioWindowStore,
-} from "./studioWindowStore";
+import { closeStudioWindow, openStudioWindow, useStudioWindowStore } from "./studioWindowStore";
 
 const ProjectIconPickerDialog = lazy(() =>
   import("~/components/settings/ProjectIconPickerDialog").then((module) => ({
@@ -356,9 +352,9 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
     });
   };
 
-  const openStudio = (mainRef: ScopedThreadRef, view?: StudioWindowView) => {
-    if (view) openStudioWindow(mainRef, view);
-    else closeStudioWindow(mainRef);
+  const openStudio = (mainRef: ScopedThreadRef, tab?: "studio-threads" | "studio-context") => {
+    closeStudioWindow(mainRef);
+    useRightPanelStore.getState().openStudioWorkspace(mainRef, tab);
     openChat(mainRef);
   };
 
@@ -425,14 +421,16 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
 
   const studioWindows = useStudioWindowStore((state) => state.byThreadKey);
   // A thread in a window is the one being read, though the route is the chat beneath it.
-  const windowView = routeThreadRef ? studioWindows[scopedThreadKey(routeThreadRef)] : undefined;
+  const windowThreadId = routeThreadRef
+    ? studioWindows[scopedThreadKey(routeThreadRef)]
+    : undefined;
   const activeThreadKey =
     routeThreadRef === null
       ? null
       : scopedThreadKey(
-          windowView?.kind === "thread"
-            ? scopeThreadRef(routeThreadRef.environmentId, windowView.threadId)
-            : routeThreadRef,
+          windowThreadId === undefined
+            ? routeThreadRef
+            : scopeThreadRef(routeThreadRef.environmentId, windowThreadId),
         );
 
   return (
@@ -626,7 +624,7 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                       menuLabel={gt`Actions for ${{ studio: studio.title }}`}
                       menuItems={
                         <>
-                          <MenuItem onClick={() => openStudio(mainRef, { kind: "context" })}>
+                          <MenuItem onClick={() => openStudio(mainRef, "studio-context")}>
                             <SlidersHorizontalIcon className="size-4" />
                             <T>Context &amp; instructions</T>
                           </MenuItem>
@@ -687,9 +685,10 @@ export function SidebarStudiosSection({ loaded }: { readonly loaded: boolean }) 
                               isActive={activeThreadKey === threadKey}
                               linkedProjectTitle={linkedProjectTitle}
                               lastVisitedAt={lastVisitedAt}
-                              onOpen={() =>
-                                openStudio(mainRef, { kind: "thread", threadId: thread.id })
-                              }
+                              onOpen={() => {
+                                openStudioWindow(mainRef, thread.id);
+                                openChat(mainRef);
+                              }}
                               onOpenFullScreen={() => openChat(threadRef)}
                               onToggleSettled={() => {
                                 if (thread.settledAt !== null) {

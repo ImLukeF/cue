@@ -11,21 +11,16 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
 
-export type StudioWindowView =
-  | { readonly kind: "threads" }
-  | { readonly kind: "context" }
-  | { readonly kind: "thread"; readonly threadId: ThreadId };
-
-/** What floats over each Studio chat, by the key of the chat beneath it. */
+/** The thread floating over each Studio chat, by the key of the chat beneath it. */
 export const useStudioWindowStore = create<{
-  readonly byThreadKey: Readonly<Record<string, StudioWindowView>>;
+  readonly byThreadKey: Readonly<Record<string, ThreadId>>;
 }>(() => ({ byThreadKey: {} }));
 
-export function openStudioWindow(ref: ScopedThreadRef, view: StudioWindowView): void {
+export function openStudioWindow(ref: ScopedThreadRef, threadId: ThreadId): void {
   const host = rightPanelHostRef(ref);
-  if (view.kind === "thread" && view.threadId === host.threadId) return;
+  if (threadId === host.threadId) return;
   useStudioWindowStore.setState((state) => ({
-    byThreadKey: { ...state.byThreadKey, [scopedThreadKey(host)]: view },
+    byThreadKey: { ...state.byThreadKey, [scopedThreadKey(host)]: threadId },
   }));
 }
 
@@ -57,12 +52,5 @@ export function readThreadStudio(ref: ScopedThreadRef) {
 /** Opens a thread with `ref`'s chat: in a window over a Studio chat, in the right panel elsewhere. */
 export function openThreadBeside(ref: ScopedThreadRef, threadId: ThreadId): void {
   if (readThreadStudio(ref) === null) useRightPanelStore.getState().openThread(ref, threadId);
-  else openStudioWindow(ref, { kind: "thread", threadId });
-}
-
-/** Lists the threads `ref` runs. A Studio's main chat has its own list of them. */
-export function openSubagentsList(ref: ScopedThreadRef): void {
-  if (readThreadStudio(ref)?.studioMainThreadId === ref.threadId)
-    openStudioWindow(ref, { kind: "threads" });
-  else useRightPanelStore.getState().open(ref, "subagents");
+  else openStudioWindow(ref, threadId);
 }

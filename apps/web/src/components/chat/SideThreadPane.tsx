@@ -80,11 +80,10 @@ export function SubagentPaneHeader(props: {
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?: (() => void) | undefined;
   readonly onClose?: (() => void) | undefined;
-  /** In a Studio's window, which expands to the main view and goes back to the Studio's threads. */
+  /** In a Studio's window, which expands to the main view. */
   readonly inStudioWindow?: boolean | undefined;
 }) {
   const gt = useGT();
-  const backLabel = props.inStudioWindow ? gt`Back to threads` : gt`Back to subagents`;
   const mainViewLabel = props.inStudioWindow ? gt`Full screen` : gt`Open in main view`;
   return (
     <div
@@ -97,13 +96,13 @@ export function SubagentPaneHeader(props: {
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={backLabel}
+              aria-label={gt`Back to subagents`}
               onClick={props.onBackToSubagents}
             >
               <ArrowLeftIcon />
             </Button>
           }
-          label={backLabel}
+          label={gt`Back to subagents`}
           side="bottom"
         />
       ) : null}

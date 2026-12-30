@@ -514,6 +514,7 @@ export const ChatHeader = memo(function ChatHeader({
           projectId={studio.id}
           mainThreadId={studio.studioMainThreadId}
           isMainChat={studio.studioMainThreadId === activeThreadId}
+          rightPanelOpen={rightPanelOpen}
         />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

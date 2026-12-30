@@ -1,5 +1,4 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
@@ -8,7 +7,7 @@ import { useGT } from "gt-react";
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
 
 import type { BrowserViewportResizeDirection } from "~/browser/browserViewportLayout";
-import SideThreadPane, { SubagentPaneHeader } from "~/components/chat/SideThreadPane";
+import SideThreadPane from "~/components/chat/SideThreadPane";
 import { RESIZE_HANDLES } from "~/components/preview/previewMiniPlayerLayout";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
@@ -19,9 +18,7 @@ import { readEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { StudioContextPanel } from "./StudioContextPanel";
-import { StudioThreadsPanel } from "./StudioThreadsPanel";
-import { closeStudioWindow, openStudioWindow, type StudioWindowView } from "./studioWindowStore";
+import { closeStudioWindow } from "./studioWindowStore";
 import { dragStudioWindowFrame, StudioWindowFrame } from "./studioWindowFrame";
 
 const FRAME_STORAGE_KEY = "cue:studio-window-frame";
@@ -35,16 +32,14 @@ interface Drag {
   readonly direction: BrowserViewportResizeDirection | null;
 }
 
-/** A Studio's thread, thread list or context in a window over the chat it was opened from. */
+/** A Studio's thread in a window over the chat it was opened from. */
 export function StudioWindow({
-  studio,
   parentPanel,
-  view,
+  threadId,
   fill,
 }: {
-  readonly studio: EnvironmentProject;
   readonly parentPanel: SideChatParentPanel;
-  readonly view: StudioWindowView;
+  readonly threadId: ThreadId;
   /** Covers the chat below its header, on screens with no room for a window. */
   readonly fill: boolean;
 }) {
@@ -57,12 +52,10 @@ export function StudioWindow({
   const [draggedFrame, setDraggedFrame] = useState<StudioWindowFrame | null>(null);
   const frame = fill ? null : (draggedFrame ?? savedFrame);
   const { hostRef } = parentPanel;
-  const isMainChat = studio.studioMainThreadId === hostRef.threadId;
 
   const close = () => {
     closeStudioWindow(hostRef);
-    if (view.kind !== "thread") return;
-    const shell = readThreadShell(scopeThreadRef(hostRef.environmentId, view.threadId));
+    const shell = readThreadShell(scopeThreadRef(hostRef.environmentId, threadId));
     if (
       shell?.lineage.sideChat === true &&
       readEnvironmentScope(hostRef.environmentId, AuthOrchestrationOperateScope)
@@ -70,11 +63,11 @@ export function StudioWindow({
       // The server keeps a side chat with a run or message.
       void deleteThread({
         environmentId: hostRef.environmentId,
-        input: { threadId: view.threadId, onlyIfUnused: true },
+        input: { threadId, onlyIfUnused: true },
       });
     }
   };
-  const openFullScreen = (threadId: ThreadId) => {
+  const openFullScreen = () => {
     closeStudioWindow(hostRef);
     void navigate({
       to: "/$environmentId/$threadId",
@@ -157,42 +150,15 @@ export function StudioWindow({
       onPointerCancel={endDrag}
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
-        {view.kind === "thread" ? (
-          <SideThreadPane
-            key={view.threadId}
-            inStudioWindow
-            parentRef={hostRef}
-            surface={threadSurface(view.threadId)}
-            parentPanel={parentPanel}
-            onClose={close}
-            onBackToSubagents={
-              isMainChat ? () => openStudioWindow(hostRef, { kind: "threads" }) : undefined
-            }
-            onOpenInMainView={() => openFullScreen(view.threadId)}
-          />
-        ) : (
-          <>
-            <SubagentPaneHeader
-              title={view.kind === "threads" ? gt`Threads` : gt`Context`}
-              onClose={close}
-            />
-            <div className="min-h-0 flex-1">
-              {view.kind === "threads" ? (
-                <StudioThreadsPanel
-                  threadRef={hostRef}
-                  environmentId={studio.environmentId}
-                  projectId={studio.id}
-                />
-              ) : (
-                <StudioContextPanel
-                  threadRef={hostRef}
-                  environmentId={studio.environmentId}
-                  projectId={studio.id}
-                />
-              )}
-            </div>
-          </>
-        )}
+        <SideThreadPane
+          key={threadId}
+          inStudioWindow
+          parentRef={hostRef}
+          surface={threadSurface(threadId)}
+          parentPanel={parentPanel}
+          onClose={close}
+          onOpenInMainView={openFullScreen}
+        />
       </div>
       {fill
         ? null

@@ -212,7 +212,6 @@ import {
   selectActiveRightPanel,
   useRightPanelStore,
 } from "../rightPanelStore";
-import { openSubagentsList } from "../studios/studioWindowStore";
 import { isProductFeatureShown } from "../product/productFlags";
 import { useSendFeedbackPaletteItem } from "../sendFeedback/useSendFeedbackPaletteItem";
 import { useProductPanelSurfacePaletteItems } from "../product/useProductPanelSurfacePaletteItems";
@@ -1911,7 +1910,7 @@ function OpenCommandPaletteDialog(props: {
       disabled: !hasSubagents,
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        openSubagentsList(threadRef);
+        useRightPanelStore.getState().open(threadRef, "subagents");
       },
     });
   }
@@ -2313,6 +2312,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <LayersIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         const ref = scopeThreadRef(studio.environmentId, studioMainThreadId);
+        useRightPanelStore.getState().openStudioWorkspace(ref, "studio-threads");
         await navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(ref),

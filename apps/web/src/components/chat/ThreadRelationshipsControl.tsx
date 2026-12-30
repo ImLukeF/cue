@@ -108,7 +108,6 @@ import {
   useRightPanelStore,
   withoutConversationSurfaces,
 } from "../../rightPanelStore";
-import { openSubagentsList } from "../../studios/studioWindowStore";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
@@ -604,7 +603,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         view.document,
       );
     } else {
-      openSubagentsList(ref);
+      panels.open(ref, "subagents");
     }
   };
   const onToggleSubagents = useStableCallback(toggleSubagents);

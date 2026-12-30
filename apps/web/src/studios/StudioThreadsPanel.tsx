@@ -41,7 +41,7 @@ import {
   sortStudioSidebarThreads,
   studioThreadBucket,
 } from "./studioThreads";
-import { openStudioWindow } from "./studioWindowStore";
+import { openStudioWindow, useStudioWindowStore } from "./studioWindowStore";
 
 type StudioThreadFilter = "all" | "needs-you" | "active" | "resolved";
 
@@ -104,6 +104,10 @@ export function StudioThreadsPanel({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StudioThreadFilter>("all");
 
+  const windowThreadId = useStudioWindowStore(
+    (state) => state.byThreadKey[scopedThreadKey(threadRef)],
+  );
+
   const allThreads = useVisibleThreadShells();
   const allProjects = useProjects();
   const localLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
@@ -145,7 +149,7 @@ export function StudioThreadsPanel({
   const resolved = searched.filter((thread) => studioThreadBucket(thread) === "resolved");
 
   const openInWindow = (thread: EnvironmentThreadShell) => {
-    openStudioWindow(threadRef, { kind: "thread", threadId: thread.id });
+    openStudioWindow(threadRef, thread.id);
   };
 
   const openFullScreen = (thread: EnvironmentThreadShell) => {
@@ -171,6 +175,7 @@ export function StudioThreadsPanel({
 
   const renderRow = (thread: EnvironmentThreadShell) => {
     const bucket = studioThreadBucket(thread);
+    const isInWindow = windowThreadId === thread.id;
     const lastVisitedAt = resolveVisitedAt(thread);
     const statusLabel = resolveStudioThreadStatusLabel(thread, lastVisitedAt);
     const linkedProjectTitle =
@@ -180,7 +185,10 @@ export function StudioThreadsPanel({
     return (
       <div
         key={thread.id}
-        className="group flex items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50"
+        className={cn(
+          "group flex items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50",
+          isInWindow && "bg-muted/65",
+        )}
       >
         <button
           type="button"
