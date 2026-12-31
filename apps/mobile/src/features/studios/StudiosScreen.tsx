@@ -351,9 +351,14 @@ function StudiosList({ sidebar, renderFrame }: StudiosScreenProps) {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View className="min-h-14 flex-row items-center justify-between pl-5 pr-3">
-            <AppText accessibilityRole="header" className="text-xl font-t3-bold">
-              <T>Studios</T>
-            </AppText>
+            {/* A frame brings its own app bar with the title. */}
+            {renderFrame ? (
+              <View />
+            ) : (
+              <AppText accessibilityRole="header" className="text-xl font-t3-bold">
+                <T>Studios</T>
+              </AppText>
+            )}
             <IconButton icon="plus" accessibilityLabel={gt`New Studio`} onPress={newStudio} />
           </View>
         }

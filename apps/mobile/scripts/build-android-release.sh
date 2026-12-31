@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the signed Android release: an APK for direct download and an AAB for Google Play.
+# Builds the signed Android release: an AAB for Google Play, which sends each phone only its own part,
+# and an arm64 APK for direct download.
 # Needs JDK 17, ANDROID_HOME, CUE_ANDROID_KEYSTORE (PKCS12, alias "cue") and
 # CUE_ANDROID_KEYSTORE_PASSWORD. Every release must use the same key, or phones refuse the update.
 set -euo pipefail
@@ -11,12 +12,13 @@ out="$(cd "$out" && pwd)"
 cd "$(dirname "$0")/.."
 
 export APP_VARIANT=production EXPO_NO_GIT_STATUS=1 CI=1
-# Gradle reads these as project properties, which keeps the password out of the process list.
-export ORG_GRADLE_PROJECT_reactNativeArchitectures="${CUE_ANDROID_ABIS:-armeabi-v7a,arm64-v8a}"
-
 npx expo prebuild --clean --platform android --no-install
-(cd android && ./gradlew --no-daemon --console=plain :app:assembleRelease :app:bundleRelease \
-  -x lintVitalAnalyzeRelease -x lintVitalRelease)
+gradle() {
+  (cd android && ./gradlew --no-daemon --console=plain "$@" \
+    -x lintVitalAnalyzeRelease -x lintVitalRelease)
+}
+gradle :app:bundleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+gradle :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 
 version="$(node -p 'JSON.parse(require("child_process").execSync("npx expo config --json",{encoding:"utf8"})).version')"
 apk="$out/Cue-$version.apk"
