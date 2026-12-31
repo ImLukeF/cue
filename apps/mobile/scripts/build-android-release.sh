@@ -25,7 +25,7 @@ apk="$out/Cue-$version.apk"
 aab="$out/Cue-$version.aab"
 tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 "$tools/zipalign" -f -P 16 4 android/app/build/outputs/apk/release/app-release.apk "$apk"
-"$tools/apksigner" sign --ks "$CUE_ANDROID_KEYSTORE" --ks-key-alias cue \
+"$tools/apksigner" sign --v4-signing-enabled false --ks "$CUE_ANDROID_KEYSTORE" --ks-key-alias cue \
   --ks-pass env:CUE_ANDROID_KEYSTORE_PASSWORD "$apk"
 "$tools/apksigner" verify --print-certs "$apk"
 "$tools/aapt2" dump badging "$apk" |
@@ -33,5 +33,7 @@ tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
     >"$out/cue-android.json"
 grep -q versionCode "$out/cue-android.json"
 cp android/app/build/outputs/bundle/release/app-release.aab "$aab"
+# Gradle signs with the debug key, and Google Play refuses a bundle with two signers.
+zip -qd "$aab" META-INF/MANIFEST.MF 'META-INF/*.SF' 'META-INF/*.RSA'
 jarsigner -keystore "$CUE_ANDROID_KEYSTORE" -storepass:env CUE_ANDROID_KEYSTORE_PASSWORD "$aab" cue >/dev/null
 jarsigner -verify "$aab" | head -1
