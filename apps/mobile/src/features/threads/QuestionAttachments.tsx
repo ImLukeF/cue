@@ -1,6 +1,9 @@
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
+import {
+  type AttachmentAddition,
+  fileAttachmentUploadBytes,
+} from "@t3tools/client-runtime/state/attachments";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Dialog from "../../components/ui/Dialog";
 import { TextInputWrapper } from "expo-paste-input";
@@ -153,7 +156,7 @@ export function QuestionAttachments(props: {
       const result = await pickQuestionAttachments({
         key,
         kind,
-        maxUploadBytes: capabilities?.fileAttachments?.maxUploadBytes,
+        maxUploadBytes: fileAttachmentUploadBytes(capabilities?.fileAttachments),
         resizeImages: await loadResizeImageAttachments(),
         isActive: () => scope.active,
         append: (attachments, addition) => append(key, attachments, addition),

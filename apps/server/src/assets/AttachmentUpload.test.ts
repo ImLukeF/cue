@@ -4,6 +4,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { ATTACHMENT_UPLOAD_CHUNK_BYTES } from "@t3tools/contracts/assets";
 import {
   ChatAttachmentId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -30,6 +31,7 @@ import {
   deletePendingAttachment,
   FreeDiskBytes,
   issueAttachmentUploadUrl,
+  storeAttachmentChunk,
   storeAttachmentUpload,
   validateAttachmentUploadToken,
 } from "./AttachmentUpload.ts";
@@ -212,6 +214,75 @@ describe("AttachmentUpload", () => {
         ok: false,
         status: 400,
       });
+      expect(yield* fileSystem.readDirectory(config.attachmentsDir)).toEqual([]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  const chunkedUpload = Effect.fn(function* (sizeBytes: number) {
+    const issued = yield* issueAttachmentUploadUrl({ ...uploadInput, sizeBytes });
+    const claims = yield* validateAttachmentUploadToken(
+      issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+    );
+    if (!claims) {
+      throw new Error("Expected valid upload claims.");
+    }
+    return claims;
+  });
+
+  it.effect("assembles a file from its chunks, replacing whatever a broken one left", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const chunk = ATTACHMENT_UPLOAD_CHUNK_BYTES;
+      const claims = yield* chunkedUpload(chunk * 2 + 3);
+      const [first, second, last] = [1, 2, 3].map((byte) =>
+        new Uint8Array(byte === 3 ? 3 : chunk).fill(byte),
+      ) as [Uint8Array, Uint8Array, Uint8Array];
+
+      expect(yield* storeAttachmentChunk(claims, 0, first)).toEqual({ ok: true });
+      expect(yield* storeAttachmentChunk(claims, chunk * 2, last)).toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      expect(
+        yield* storeAttachmentChunk(claims, chunk, Stream.make(new Uint8Array(100))),
+      ).toMatchObject({ ok: false, status: 400 });
+
+      // The client gave up on this request, and the server has not noticed yet.
+      const reading = yield* Deferred.make<void>();
+      const hanging = yield* storeAttachmentChunk(
+        claims,
+        chunk,
+        Stream.make(new Uint8Array(50)).pipe(
+          Stream.concat(
+            Stream.fromEffect(Deferred.succeed(reading, undefined)).pipe(
+              Stream.flatMap(() => Stream.never),
+            ),
+          ),
+        ),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(reading);
+      expect(yield* storeAttachmentChunk(claims, chunk, second)).toEqual({ ok: true });
+      expect(yield* Fiber.join(hanging)).toMatchObject({ ok: false, status: 409 });
+
+      expect(yield* storeAttachmentChunk(claims, chunk * 2, last)).toEqual({ ok: true });
+      expect(yield* storeAttachmentChunk(claims, chunk * 2, last)).toEqual({ ok: true });
+
+      const [name, ...others] = yield* fileSystem.readDirectory(config.attachmentsDir);
+      expect(others).toEqual([]);
+      const stored = yield* fileSystem.readFile(`${config.attachmentsDir}/${name}`);
+      expect(Buffer.compare(stored, Buffer.concat([first, second, last]))).toBe(0);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("deletes the chunks of an upload that was cancelled", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const claims = yield* chunkedUpload(ATTACHMENT_UPLOAD_CHUNK_BYTES + 1);
+      yield* storeAttachmentChunk(claims, 0, new Uint8Array(ATTACHMENT_UPLOAD_CHUNK_BYTES));
+      expect(yield* fileSystem.readDirectory(config.attachmentsDir)).toHaveLength(1);
+      yield* deletePendingAttachment(claims.attachmentId);
       expect(yield* fileSystem.readDirectory(config.attachmentsDir)).toEqual([]);
     }).pipe(Effect.provide(layerTest)),
   );

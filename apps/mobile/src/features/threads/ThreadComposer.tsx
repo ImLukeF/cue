@@ -11,7 +11,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
-import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
+import { fileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { pastedTextDisposition, replaceTextSelection } from "@t3tools/client-runtime/text-paste";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
@@ -547,11 +547,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const showingAudioHint = useRef(false);
   const closeInspectorSheet = use(InspectorSheetContext);
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  const maxAudioBytes =
-    props.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes;
+  const maxFileBytes = fileAttachmentUploadBytes(
+    props.serverConfig?.environment.capabilities.fileAttachments,
+  );
   const acceptsAudio =
     hasEnvironmentVoiceCapture &&
-    maxAudioBytes !== undefined &&
+    maxFileBytes !== undefined &&
     findSelectedModel(selectedProviderStatus ?? undefined, currentModelSelection.model)
       ?.supportsAudioInput === true;
   const composerLocked = props.interactionLocked === true || queuedEdit?.saving === true;
@@ -574,7 +575,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               draftKey: composerDraftKey,
               uri,
               signal,
-              maxBytes: maxAudioBytes,
+              maxBytes: maxFileBytes,
               readExistingCount: () => {
                 if (!queuedEdit) return 0;
                 const edit = getQueuedRunEdit(composerOwnerKey);
@@ -1265,12 +1266,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       props.onChangeDraftMessage(insertion.value);
                       composerMenu.onSelectionChange(selection);
                     };
-                    const capabilities = props.serverConfig?.environment.capabilities;
-                    const advertisedMax = capabilities?.fileAttachments?.maxUploadBytes;
-                    const maxBytes =
-                      advertisedMax === undefined
-                        ? null
-                        : clampFileAttachmentUploadBytes(advertisedMax);
                     const wouldExceedInputLimit =
                       paste.value.length -
                         Math.max(0, paste.selection.end - paste.selection.start) +
@@ -1285,10 +1280,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         ? 0
                         : keptQueuedEditAttachments(queuedEdit.edit, retained.context).length;
                     const canAttach =
-                      maxBytes !== null &&
+                      maxFileBytes !== undefined &&
                       retained.attachments.length + keptCount <
                         PROVIDER_SEND_TURN_MAX_ATTACHMENTS &&
-                      new TextEncoder().encode(paste.text).byteLength <= maxBytes;
+                      new TextEncoder().encode(paste.text).byteLength <= maxFileBytes;
                     if (
                       pastedTextDisposition({
                         text: paste.text,

@@ -118,13 +118,15 @@ export declare class T3Platform extends HybridObject {
   copyCacheFile(path: string, destination: string): Promise<string>;
 
   /**
-   * POSTs the cache file at `path` as the body to `url` with `contentType`, reporting the sent
-   * fraction; resolves the HTTP status. {@linkcode cancelUpload} with the same `id` aborts it.
+   * POSTs `length` bytes of the cache file at `path`, from `start`, as the body to `url` with
+   * `contentType`, reporting the sent fraction; resolves the HTTP status. {@linkcode cancelUpload} with the same `id` aborts it.
    */
   uploadCacheFile(
     id: string,
     url: string,
     path: string,
+    start: number,
+    length: number,
     contentType: string,
     onProgress: (fraction: number) => void,
   ): Promise<number>;

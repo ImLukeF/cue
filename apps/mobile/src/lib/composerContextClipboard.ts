@@ -4,7 +4,7 @@ import { translatableError } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
 import {
@@ -276,7 +276,7 @@ async function persistImportedAttachment(
     record.name,
     record.kind === "image"
       ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-      : PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+      : PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   );
   if (signal.aborted) {
     await removePersistedComposerAttachmentFile(fileUri);

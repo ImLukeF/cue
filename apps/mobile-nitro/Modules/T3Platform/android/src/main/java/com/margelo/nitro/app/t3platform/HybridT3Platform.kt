@@ -85,6 +85,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
+import okio.buffer
 import okio.source
 import org.json.JSONObject
 
@@ -235,21 +236,24 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     id: String,
     url: String,
     path: String,
+    start: Double,
+    length: Double,
     contentType: String,
     onProgress: Callback<(fraction: Double) -> Unit>,
   ): Promise<Double> =
     Promise.async {
       val file = cacheFile(path)
-      val total = file.length().coerceAtLeast(1L)
+      val total = length.toLong()
       val body = object : RequestBody() {
         override fun contentType() = contentType.toMediaTypeOrNull()
-        override fun contentLength() = file.length()
+        override fun contentLength() = total
         override fun writeTo(sink: BufferedSink) {
           var sent = 0L
-          file.source().use { source ->
+          file.source().buffer().use { source ->
+            source.skip(start.toLong())
             val buffer = okio.Buffer()
-            while (true) {
-              val read = source.read(buffer, 16_384L)
+            while (sent < total) {
+              val read = source.read(buffer, minOf(16_384L, total - sent))
               if (read == -1L) break
               sink.write(buffer, read)
               sent += read

@@ -4,7 +4,7 @@ Drive Cue from your phone, browser (`cue.heyparley.app`), or another desktop app
 
 ## Cue Connect (recommended)
 
-Cue Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster and allows attachments up to 2 GB. This needs no setup. On Windows, allow Cue when Windows Firewall asks.
+Cue Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster. This needs no setup. On Windows, allow Cue when Windows Firewall asks.
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **Cue Connect**. Closing the desktop app's last window stops its local server unless you turn on **Settings → Labs → Keep running in tray** on Windows or Linux; then Cue keeps running in the system tray until you choose **Quit** from the tray icon. Use the [background service](./background-service.md) for unattended access.
 - **CLI / headless host**: Run `cue remote` (or `cue connect` / `cue remote --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `cue status [--json]`.

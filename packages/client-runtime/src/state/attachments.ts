@@ -4,14 +4,18 @@ import type {
   AttachmentDeleteInput,
 } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import {
   PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import { GENERIC_MIME_TYPES, imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -22,7 +26,12 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { ConnectionTransientError } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { IndirectUploadRoute } from "../connection/routes.ts";
-import { translatableDetail } from "../errors/translatable.ts";
+import {
+  type Marked,
+  MarkedText,
+  translatableDetail,
+  translatableMessage,
+} from "../errors/translatable.ts";
 import { isLostTransportCause } from "../rpc/client.ts";
 import { createCheckHttpOriginCommand } from "./connections.ts";
 import {
@@ -140,6 +149,77 @@ export function deletePendingAttachmentUpload<E>(input: {
   );
 }
 
+/** The server refused the bytes, and would refuse them again. */
+export class AttachmentUploadRejectedError extends Schema.TaggedError<AttachmentUploadRejectedError>()(
+  "AttachmentUploadRejectedError",
+  { status: Schema.Number, message: Schema.String, i18nMessage: MarkedText },
+) {}
+
+/** 520 to 530 are Cloudflare's own answers while a tunnel or the server behind it is away. */
+const isTransientUploadStatus = (status: number) =>
+  [408, 429, 500, 502, 503, 504].includes(status) || (status >= 520 && status <= 530);
+
+/** What an upload's HTTP answer means: null for success, else the error to fail with. */
+export function attachmentUploadStatusError(
+  status: number,
+  detail: Marked,
+): ConnectionTransientError | AttachmentUploadRejectedError | null {
+  if (status >= 200 && status < 300) return null;
+  return isTransientUploadStatus(status)
+    ? new ConnectionTransientError({
+        reason: "remote-unavailable",
+        httpStatus: status,
+        ...translatableDetail(detail),
+      })
+    : new AttachmentUploadRejectedError({ status, ...translatableMessage(detail) });
+}
+
+const isRejectedUpload = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "_tag" in error &&
+  (error._tag === "AttachmentUploadRejectedError" ||
+    (error._tag === "AttachmentUploadError" && "cause" in error && isRejectedUpload(error.cause)));
+
+/** One request's worth of an upload: the whole file, or one chunk of it. */
+export interface AttachmentUploadPart {
+  readonly url: string;
+  readonly start: number;
+  readonly end: number;
+  /** Takes the fraction of this part that has been sent. */
+  readonly onProgress: (fraction: number) => void;
+}
+
+const CHUNK_STALL_TIMEOUT = Duration.seconds(45);
+const CHUNK_RETRIES = 12;
+const chunkRetrySchedule = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.seconds(20))),
+  ),
+);
+
+/** Fails a chunk that stops moving: a native upload to an address that went away can hang forever. */
+const failWhenStalled = <E>(send: (moved: () => void) => Effect.Effect<void, E>) =>
+  Effect.suspend(() => {
+    let moving = true;
+    const watch = Effect.gen(function* () {
+      while (moving) {
+        moving = false;
+        yield* Effect.sleep(CHUNK_STALL_TIMEOUT);
+      }
+      return yield* new ConnectionTransientError({
+        reason: "transport",
+        ...translatableDetail(msg("Upload timed out")),
+      });
+    });
+    return Effect.raceFirst(
+      send(() => {
+        moving = true;
+      }),
+      watch,
+    );
+  });
+
 export type AttachmentUploadCycleResult =
   | { readonly status: "uploaded"; readonly attachmentId: string }
   | {
@@ -160,10 +240,46 @@ export function runAttachmentUploadCycle<E, RE, TE>(input: {
   readonly remove: AttachmentRemoveCommand<RE>;
   readonly environmentId: EnvironmentId;
   readonly upload: AttachmentCreateUploadUrlInput;
+  /** Read again for each chunk, since a reconnect can move the environment to another address. */
   readonly resolveUploadUrl: (relativeUrl: string) => string | null;
-  /** Sends the bytes; interrupting it aborts the transfer. */
-  readonly transport: (url: string) => Effect.Effect<void, TE>;
+  /** From `attachmentUploadChunkBytes`; null sends the file in one request. */
+  readonly chunkBytes: number | null;
+  readonly onProgress?: ((progress: number) => void) | undefined;
+  /** Sends one part's bytes; interrupting it aborts the transfer. */
+  readonly transport: (part: AttachmentUploadPart) => Effect.Effect<void, TE>;
 }): Effect.Effect<AttachmentUploadCycleResult> {
+  const { sizeBytes } = input.upload;
+  const sendPart = (url: string, start: number, end: number, moved?: () => void) =>
+    input.transport({
+      url,
+      start,
+      end,
+      onProgress: (fraction) => {
+        moved?.();
+        input.onProgress?.((start + (end - start) * fraction) / sizeBytes);
+      },
+    });
+  const sendChunks = Effect.fnUntraced(function* (relativeUrl: string, chunkBytes: number) {
+    for (let start = 0; start < sizeBytes; start += chunkBytes) {
+      yield* failWhenStalled((moved): Effect.Effect<void, TE | ConnectionTransientError> => {
+        const url = input.resolveUploadUrl(relativeUrl);
+        return url === null
+          ? Effect.fail(notConnected())
+          : sendPart(
+              `${url}?offset=${start}`,
+              start,
+              Math.min(sizeBytes, start + chunkBytes),
+              moved,
+            );
+      }).pipe(
+        Effect.retry({
+          schedule: chunkRetrySchedule,
+          times: CHUNK_RETRIES,
+          while: (error) => !isRejectedUpload(error),
+        }),
+      );
+    }
+  });
   return Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const minted = yield* Effect.exit(
@@ -192,7 +308,11 @@ export function runAttachmentUploadCycle<E, RE, TE>(input: {
               error: notConnected(),
             });
           }
-          return input.transport(url).pipe(
+          const send: Effect.Effect<void, TE | ConnectionTransientError> =
+            input.chunkBytes === null
+              ? sendPart(url, 0, sizeBytes)
+              : sendChunks(minted.value.relativeUrl, input.chunkBytes);
+          return send.pipe(
             Effect.as<AttachmentUploadCycleResult>({ status: "uploaded", attachmentId }),
             Effect.catch((error) =>
               Effect.succeed<AttachmentUploadCycleResult>({
@@ -220,25 +340,47 @@ export function runAttachmentUploadCycle<E, RE, TE>(input: {
   ).pipe(Effect.withSpan("Attachments.runUploadCycle"));
 }
 
-/**
- * The contract caps what a turn may reference, so a larger advertised value must not admit
- * files the send would then refuse.
- */
-export function clampFileAttachmentUploadBytes(advertisedMaxUploadBytes: number): number {
-  return Math.min(advertisedMaxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES);
-}
+export type FileAttachmentCapability = NonNullable<
+  ExecutionEnvironmentCapabilities["fileAttachments"]
+>;
 
 /**
- * A server offers more than the usual cap to a client on a direct route. A client takes the
- * offer only when it can stream the file and its own route is direct.
+ * The largest file a client may upload. A server that takes chunks takes a large file on any route;
+ * an older one offers more than the usual cap only to a client whose own route is direct.
  */
-export function directFileAttachmentUploadBytes(
-  advertisedMaxUploadBytes: number,
-  directRoute: boolean,
-): number {
-  return directRoute
-    ? Math.min(advertisedMaxUploadBytes, PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES)
-    : clampFileAttachmentUploadBytes(advertisedMaxUploadBytes);
+export function fileAttachmentUploadBytes(
+  advertised: FileAttachmentCapability,
+  directRoute?: boolean,
+): number;
+export function fileAttachmentUploadBytes(
+  advertised: FileAttachmentCapability | undefined,
+  directRoute?: boolean,
+): number | undefined;
+export function fileAttachmentUploadBytes(
+  advertised: FileAttachmentCapability | undefined,
+  directRoute = false,
+): number | undefined {
+  if (advertised === undefined) return undefined;
+  if (advertised.chunkedUpload) {
+    return Math.min(
+      advertised.chunkedUpload.maxUploadBytes,
+      PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+    );
+  }
+  return Math.min(
+    advertised.maxUploadBytes,
+    directRoute ? PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES : PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  );
+}
+
+/** The chunk size for a file too large for one request, or null when it goes in one. */
+export function attachmentUploadChunkBytes(
+  advertised: FileAttachmentCapability | undefined,
+  sizeBytes: number,
+): number | null {
+  return sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES
+    ? (advertised?.chunkedUpload?.chunkBytes ?? null)
+    : null;
 }
 
 const kilobyteFormats = new Map<string | undefined, Intl.NumberFormat>();

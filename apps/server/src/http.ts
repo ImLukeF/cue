@@ -65,6 +65,8 @@ import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
+  attachmentChunkLength,
+  storeAttachmentChunk,
   storeAttachmentUpload,
   validateAttachmentUploadToken,
 } from "./assets/AttachmentUpload.ts";
@@ -989,11 +991,19 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
+    const offsetParam = url.value.searchParams.get("offset");
+    const chunkOffset =
+      offsetParam === null ? null : /^\d+$/.test(offsetParam) ? Number(offsetParam) : Number.NaN;
+    const bodyBytes =
+      chunkOffset === null ? claims.sizeBytes : attachmentChunkLength(claims, chunkOffset);
+    if (bodyBytes === null) {
+      return HttpServerResponse.text("No chunk starts at this offset.", { status: 400 });
+    }
+
     const contentLengthHeader = request.headers["content-length"];
     if (
       contentLengthHeader !== undefined &&
-      (!Number.isInteger(Number(contentLengthHeader)) ||
-        Number(contentLengthHeader) !== claims.sizeBytes)
+      (!Number.isInteger(Number(contentLengthHeader)) || Number(contentLengthHeader) !== bodyBytes)
     ) {
       return HttpServerResponse.text("Content-Length must match the upload size.", {
         status: 400,
@@ -1001,8 +1011,8 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     }
 
     const large = claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
-    // A relay or tunnel has its own body limit, and the bytes travel on this request.
-    if (large && !isDirectRouteRequest(request)) {
+    // A relay or tunnel has its own body limit, so a large file goes through one in chunks.
+    if (large && chunkOffset === null && !isDirectRouteRequest(request)) {
       return HttpServerResponse.text("This connection accepts files up to 50 MB.", {
         status: 413,
       });
@@ -1012,15 +1022,15 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     // and keeps its time limit. The request stream stays in the route scope until the response
     // is sent.
     const scope = yield* Effect.scope;
-    const stored = yield* storeAttachmentUpload(
-      claims,
-      Stream.fromPull(
-        Effect.suspend(() => {
-          if (large) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
-          return Stream.toPull(request.stream);
-        }).pipe(Effect.provideService(Scope.Scope, scope)),
-      ),
+    const body = Stream.fromPull(
+      Effect.suspend(() => {
+        if (large) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+        return Stream.toPull(request.stream);
+      }).pipe(Effect.provideService(Scope.Scope, scope)),
     );
+    const stored = yield* chunkOffset === null
+      ? storeAttachmentUpload(claims, body)
+      : storeAttachmentChunk(claims, chunkOffset, body);
     return stored.ok
       ? HttpServerResponse.empty({ status: 204 })
       : HttpServerResponse.text(stored.detail, { status: stored.status });

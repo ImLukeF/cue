@@ -85,6 +85,11 @@ vi.mock("../state/session", () => ({
   readPreparedConnection: mocks.readPreparedConnection,
 }));
 
+vi.mock("../state/server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentServerConfigsAtom: Atom.make(new Map()) };
+});
+
 vi.mock("./voiceRecordingStore", () => ({
   forgetVoiceRecording: vi.fn(),
   readVoiceRecording: mocks.readVoiceRecording,

@@ -1,7 +1,4 @@
-import {
-  clampFileAttachmentUploadBytes,
-  fileAttachmentTooLargeMessage,
-} from "@t3tools/client-runtime/state/attachments";
+import { fileAttachmentTooLargeMessage } from "@t3tools/client-runtime/state/attachments";
 import { VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import {
@@ -36,7 +33,7 @@ export async function attachVoiceRecording(input: {
   const operation = startComposerDraftOperation(input.draftKey);
   const cancelled = () => input.signal.aborted || operation.signal.aborted;
   try {
-    const maxBytes = clampFileAttachmentUploadBytes(input.maxBytes);
+    const { maxBytes } = input;
     const name = m4aRecordingName(
       input.uri,
       input.driver,

@@ -2425,7 +2425,10 @@ export const layerServerConfigWsRpc = (options: {
                   ...environment,
                   capabilities: {
                     ...environment.capabilities,
-                    fileAttachments: directFileAttachments,
+                    fileAttachments: {
+                      ...environment.capabilities.fileAttachments,
+                      ...directFileAttachments,
+                    },
                   },
                 }
               : environment,

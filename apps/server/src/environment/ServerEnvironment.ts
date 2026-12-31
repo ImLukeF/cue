@@ -1,5 +1,9 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
+import { ATTACHMENT_UPLOAD_CHUNK_BYTES } from "@t3tools/contracts/assets";
+import {
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@t3tools/contracts/chatAttachment";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
@@ -235,7 +239,13 @@ export const make = Effect.gen(function* () {
       accessTokenRenewal: true,
       sessionKeyPairing: true,
       questionAttachments: true,
-      fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
+      fileAttachments: {
+        maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+        chunkedUpload: {
+          maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+          chunkBytes: ATTACHMENT_UPLOAD_CHUNK_BYTES,
+        },
+      },
       pullRequests: true,
       pullRequestChecks: true,
       issues: true,

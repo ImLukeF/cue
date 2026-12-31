@@ -105,6 +105,13 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       maxUploadBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
       /** The server sees this socket's peer at a Tailscale address, with no proxy between. */
       tailscalePeer: Schema.optionalKey(Schema.Literal(true)),
+      /** Files past `maxUploadBytes` upload in chunks of this size, on any route. */
+      chunkedUpload: Schema.optionalKey(
+        Schema.Struct({
+          maxUploadBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+          chunkBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+        }),
+      ),
     }),
   ),
   pullRequests: Schema.optionalKey(Schema.Boolean),

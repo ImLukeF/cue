@@ -11,7 +11,7 @@ import {
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
 import {
-  directFileAttachmentUploadBytes,
+  fileAttachmentUploadBytes,
   uploadTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
 import { mSource, msg } from "gt-react";
@@ -45,12 +45,10 @@ export function environmentFileUploadLimit(
   const advertised = config?.environment.capabilities.fileAttachments;
   return {
     maxFileAttachmentBytes:
-      advertised === undefined
-        ? null
-        : directFileAttachmentUploadBytes(
-            advertised.maxUploadBytes,
-            isDirectUploadConnection(connection, advertised.tailscalePeer),
-          ),
+      fileAttachmentUploadBytes(
+        advertised,
+        isDirectUploadConnection(connection, advertised?.tailscalePeer),
+      ) ?? null,
     indirectRoute: indirectUploadRoute(connection, advertised?.tailscalePeer),
   };
 }

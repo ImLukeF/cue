@@ -110,6 +110,13 @@ export const AssetCreateUrlResult = Schema.Struct({
 export type AssetCreateUrlResult = typeof AssetCreateUrlResult.Type;
 
 export const ATTACHMENT_UPLOAD_URL_TTL_MS = 10 * 60_000;
+/** A file past the usual cap can take hours on a slow link, and each chunk presents its URL again. */
+export const LARGE_ATTACHMENT_UPLOAD_URL_TTL_MS = 24 * 60 * 60_000;
+/**
+ * Small enough for a tunnel's body limit and for a slow link to finish one before a proxy gives up.
+ * A chunk is a POST of these bytes to the upload URL with `?offset=`, sent in order.
+ */
+export const ATTACHMENT_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 
 const ImageAttachmentCreateUploadUrlInput = Schema.Struct({
   type: Schema.optionalKey(Schema.Literal("image")),
@@ -132,7 +139,7 @@ const fileAttachmentCreateUploadUrlInput = (maxBytes: number) =>
     ),
   });
 
-/** The server refuses a file past the usual cap unless the upload arrives on a direct route. */
+/** The server refuses a file past the usual cap unless it arrives in chunks or on a direct route. */
 export const AttachmentCreateUploadUrlInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,
   fileAttachmentCreateUploadUrlInput(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES),

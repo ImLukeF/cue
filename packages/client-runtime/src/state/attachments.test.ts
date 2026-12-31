@@ -7,13 +7,18 @@ import type {
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { AtomCommand } from "./runtime.ts";
+import { attachmentUploadError } from "./attachmentUploads.ts";
 import {
   addedOrderIndex,
+  attachmentUploadChunkBytes,
+  attachmentUploadStatusError,
   beginAttachmentAddition,
   endAttachmentAddition,
+  fileAttachmentUploadBytes,
   insertInAddedOrder,
   previewFileMimeType,
   runAttachmentUploadCycle,
@@ -76,6 +81,7 @@ describe("runAttachmentUploadCycle", () => {
           environmentId,
           upload: uploadInput,
           resolveUploadUrl: () => "https://environment.test/upload",
+          chunkBytes: null,
           transport: () =>
             Effect.callback<void>(() => {
               transferStarted.resolve();
@@ -103,6 +109,7 @@ describe("runAttachmentUploadCycle", () => {
         environmentId,
         upload: uploadInput,
         resolveUploadUrl: () => "https://environment.test/upload",
+        chunkBytes: null,
         transport: () => Effect.fail({ _tag: "UploadRejected", status: 413 } as const),
       });
 
@@ -114,6 +121,107 @@ describe("runAttachmentUploadCycle", () => {
       expect(removeCalls).toEqual([]);
     }),
   );
+
+  const chunkedCycle = (
+    transport: Parameters<typeof runAttachmentUploadCycle<never, never, unknown>>[0]["transport"],
+    resolveUploadUrl: (relativeUrl: string) => string | null = (relativeUrl) =>
+      `https://environment.test${relativeUrl}`,
+    onProgress?: (progress: number) => void,
+  ) =>
+    runAttachmentUploadCycle({
+      registry,
+      createUploadUrl: makeCreateUploadUrl("large"),
+      remove,
+      environmentId,
+      upload: { ...uploadInput, sizeBytes: 10 },
+      resolveUploadUrl,
+      chunkBytes: 4,
+      onProgress,
+      transport,
+    });
+
+  it.effect("sends a large file in chunks and resumes from the one that failed", () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const progress: number[] = [];
+      let host: string | null = "relay";
+      const cycle = yield* Effect.forkChild(
+        chunkedCycle(
+          ({ url, start, end, onProgress }) =>
+            Effect.suspend(() => {
+              sent.push(`${url} ${start}-${end}`);
+              if (sent.length === 2) {
+                // The connection drops, and comes back at another address.
+                host = null;
+                return Effect.fail(attachmentUploadStatusError(530, "Upload failed" as never));
+              }
+              onProgress(1);
+              return Effect.void;
+            }),
+          (relativeUrl) => (host === null ? null : `https://${host}.test${relativeUrl}`),
+          (value) => progress.push(value),
+        ),
+      );
+      yield* TestClock.adjust("1 second");
+      host = "lan";
+      yield* TestClock.adjust("2 seconds");
+
+      expect(yield* Fiber.join(cycle)).toEqual({ status: "uploaded", attachmentId: "large" });
+      expect(sent).toEqual([
+        "https://relay.test/api/attachments/upload/large?offset=0 0-4",
+        "https://relay.test/api/attachments/upload/large?offset=4 4-8",
+        "https://lan.test/api/attachments/upload/large?offset=4 4-8",
+        "https://lan.test/api/attachments/upload/large?offset=8 8-10",
+      ]);
+      expect(progress).toEqual([0.4, 0.8, 1]);
+    }),
+  );
+
+  it.effect("sends a chunk again when it stops moving", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const cycle = yield* Effect.forkChild(
+        chunkedCycle(() => Effect.suspend(() => (++attempts === 1 ? Effect.never : Effect.void))),
+      );
+      yield* TestClock.adjust("2 minutes");
+      expect((yield* Fiber.join(cycle)).status).toBe("uploaded");
+      expect(attempts).toBe(4);
+    }),
+  );
+
+  it.effect("does not repeat a chunk the server refused", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const result = yield* chunkedCycle(() =>
+        Effect.suspend(() => {
+          attempts++;
+          return Effect.fail(
+            attachmentUploadError(attachmentUploadStatusError(507, "Disk full" as never)),
+          );
+        }),
+      );
+      expect(result).toMatchObject({ status: "failed", step: "transfer", attachmentId: "large" });
+      expect(attempts).toBe(1);
+    }),
+  );
+});
+
+describe("fileAttachmentUploadBytes", () => {
+  it("takes a large file on any route from a server that takes chunks", () => {
+    const usual = 50 * 1024 ** 2;
+    const large = 2 * 1024 ** 3;
+    const older = { maxUploadBytes: large };
+    const chunked = {
+      maxUploadBytes: usual,
+      chunkedUpload: { maxUploadBytes: large, chunkBytes: 8 * 1024 ** 2 },
+    };
+    expect(fileAttachmentUploadBytes(older)).toBe(usual);
+    expect(fileAttachmentUploadBytes(older, true)).toBe(large);
+    expect(fileAttachmentUploadBytes(chunked)).toBe(large);
+    expect(attachmentUploadChunkBytes(chunked, usual)).toBeNull();
+    expect(attachmentUploadChunkBytes(chunked, usual + 1)).toBe(8 * 1024 ** 2);
+    expect(attachmentUploadChunkBytes(older, large)).toBeNull();
+  });
 });
 
 describe("previewFileMimeType", () => {

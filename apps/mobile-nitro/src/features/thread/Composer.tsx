@@ -24,6 +24,7 @@ import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { fileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { isBackgroundWorkRefusal } from "@t3tools/client-runtime/state/thread-execution";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
@@ -999,7 +1000,9 @@ export const Composer = memo(function Composer(props: {
   };
 
   const keptAttachments = queuedEdit === null ? [] : keptQueuedEditAttachments(queuedEdit, draft);
-  const maxAudioBytes = picks.config?.environment.capabilities.fileAttachments?.maxUploadBytes;
+  const maxAudioBytes = fileAttachmentUploadBytes(
+    picks.config?.environment.capabilities.fileAttachments,
+  );
   const audioModel =
     queuedEdit && !queuedEdit.followsThreadSelection
       ? findModelOption(

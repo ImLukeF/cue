@@ -1,4 +1,5 @@
 import type { EditQueuedRunInput } from "@t3tools/client-runtime/operations";
+import type { AttachmentUploadPart } from "@t3tools/client-runtime/state/attachments";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
   MessageId,
@@ -297,8 +298,8 @@ it("keeps a new chat queued when its upload hits a temporary server error", asyn
     environment: { capabilities: { fileAttachments: { maxUploadBytes: 1_000_000 } } },
   });
   runAttachmentUploadCycle.mockImplementation(
-    (input: { transport: (url: string) => Effect.Effect<void, Error> }) =>
-      input.transport("http://host/upload").pipe(
+    (input: { transport: (part: AttachmentUploadPart) => Effect.Effect<void, Error> }) =>
+      input.transport({ url: "http://host/upload", start: 0, end: 1, onProgress: () => {} }).pipe(
         Effect.match({
           onSuccess: () => ({ status: "uploaded", attachmentId: "uploaded" }),
           onFailure: (error) => ({ status: "failed", attachmentId: null, error }),

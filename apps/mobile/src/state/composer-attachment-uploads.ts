@@ -12,7 +12,7 @@ import {
 import { verifyPersistedAttachmentUpload } from "@t3tools/client-runtime/state/attachments";
 import * as Atom from "effect/reactivity/Atom";
 
-import { uploadComposerAttachment } from "../lib/attachmentUpload";
+import { composerAttachmentChunkBytes, uploadComposerAttachment } from "../lib/attachmentUpload";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 import {
   isFileBackedComposerAttachment,
@@ -262,10 +262,13 @@ const createComposerUploadRegistry = () =>
     key: (request) => composerAttachmentUploadKey(request.environmentId, request.attachment.id),
     environmentId: (request) => request.environmentId,
     concurrencyPerEnvironment: ATTACHMENT_UPLOADS_PER_ENVIRONMENT,
-    address: ({ environmentId }) =>
-      Option.getOrUndefined(
-        appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
-      )?.httpBaseUrl,
+    // An upload in chunks moves to the new address by itself and keeps what it already sent.
+    address: ({ environmentId, attachment }) =>
+      composerAttachmentChunkBytes(environmentId, attachment) !== null
+        ? undefined
+        : Option.getOrUndefined(
+            appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+          )?.httpBaseUrl,
     onChange: (states) => appAtomRegistry.set(composerAttachmentUploadsAtom, states),
     // The file stays on disk while its upload reads it, even if its draft lets go meanwhile.
     upload: ({ environmentId, attachment }, reportProgress) =>

@@ -2,6 +2,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { trimMessageText } from "@t3tools/shared/model";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { fileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { isBackgroundWorkRefusal } from "@t3tools/client-runtime/state/thread-execution";
 import * as Dialog from "../components/ui/Dialog";
 import {
@@ -1455,8 +1456,9 @@ export function createThreadOutboxDelivery(): {
       ),
       serverConfig: serverConfig
         ? {
-            maxFileUploadBytes:
-              serverConfig.environment.capabilities.fileAttachments?.maxUploadBytes,
+            maxFileUploadBytes: fileAttachmentUploadBytes(
+              serverConfig.environment.capabilities.fileAttachments,
+            ),
           }
         : null,
     });

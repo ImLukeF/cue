@@ -1,13 +1,16 @@
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
+  type AttachmentUploadPart,
+  attachmentUploadChunkBytes,
+  attachmentUploadStatusError,
   isAssetAttachmentNotFoundFailure,
   runAttachmentUploadCycle,
   verifyPersistedAttachmentUpload,
 } from "@t3tools/client-runtime/state/attachments";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-react-native";
-import { translatableDetail, translatableError } from "@t3tools/client-runtime/errors";
+import { translatableError } from "@t3tools/client-runtime/errors";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -22,6 +25,7 @@ import * as Option from "effect/Option";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
+import { serverEnvironment } from "../state/server";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
@@ -206,15 +210,25 @@ async function composerImageAttachmentDataUrl(
 }
 
 const UPLOAD_STALL_CHECK_MS = 10_000;
-const RETRYABLE_UPLOAD_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
+/** The chunk size for an attachment too large for one request to this environment. */
+export function composerAttachmentChunkBytes(
+  environmentId: EnvironmentId,
+  attachment: DraftComposerAttachment,
+): number | null {
+  return attachmentUploadChunkBytes(
+    appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+      .fileAttachments,
+    attachment.sizeBytes,
+  );
+}
 
 async function uploadFileBytes(
   environmentId: EnvironmentId,
   attachment: DraftComposerAttachment,
-  url: string,
+  part: AttachmentUploadPart,
   signal: AbortSignal,
-  onProgress?: (progress: number) => void,
-  onTransportFailure?: () => void,
+  onTransportFailure: () => void,
 ): Promise<void> {
   const { File, FileMode, Paths, UploadType } = await import("expo-file-system");
   if (signal.aborted) throw new Error("Upload cancelled.");
@@ -226,12 +240,27 @@ async function uploadFileBytes(
   if (fileUri === undefined && inlineDataUrl === undefined) {
     throw new Error(`'${attachment.name}' is no longer available. Attach the image again.`);
   }
-  const file =
+  const stored =
     fileUri === undefined
-      ? new File(Paths.cache, `t3-upload-${uuidv4()}`)
+      ? null
       : new File(resolveOwnedComposerAttachmentFileUri(fileUri, Paths.document.uri) ?? fileUri);
+  // The native upload sends whole files, so a chunk is copied into one of its own first.
+  const isChunk = part.end - part.start < attachment.sizeBytes;
+  const temporary =
+    stored === null || isChunk ? new File(Paths.cache, `t3-upload-${uuidv4()}`) : null;
+  const file = temporary ?? stored!;
   try {
-    if (fileUri === undefined && inlineDataUrl !== undefined) {
+    if (stored !== null && isChunk) {
+      const reader = stored.open(FileMode.ReadOnly);
+      try {
+        reader.offset = part.start;
+        file.create();
+        await file.write(await reader.readBytes(part.end - part.start));
+      } finally {
+        reader.close();
+      }
+      if (signal.aborted) throw new Error("Upload cancelled.");
+    } else if (inlineDataUrl !== undefined) {
       file.create();
       await file.write(inlineDataUrl.slice(inlineDataUrl.indexOf(",") + 1), {
         encoding: "base64",
@@ -242,14 +271,14 @@ async function uploadFileBytes(
     const armStallCheck = () => {
       clearTimeout(stallTimer);
       stallTimer = setTimeout(() => {
-        onTransportFailure?.();
+        onTransportFailure();
         armStallCheck();
       }, UPLOAD_STALL_CHECK_MS);
     };
     armStallCheck();
     let result: Awaited<ReturnType<typeof file.upload>>;
     try {
-      result = await file.upload(url, {
+      result = await file.upload(part.url, {
         httpMethod: "POST",
         uploadType: UploadType.BINARY_CONTENT,
         headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
@@ -258,7 +287,7 @@ async function uploadFileBytes(
         onProgress: ({ bytesSent, totalBytes }) => {
           armStallCheck();
           const total = Number(totalBytes);
-          if (total > 0) onProgress?.(Number(bytesSent) / total);
+          if (total > 0) part.onProgress(Number(bytesSent) / total);
         },
       });
     } catch (cause) {
@@ -269,7 +298,7 @@ async function uploadFileBytes(
       } catch {
         throw cause;
       }
-      onTransportFailure?.();
+      onTransportFailure();
       // Expo reports network failures in localized text. Keep the send at the head of the outbox.
       throw new ConnectionTransientError({
         reason: "transport",
@@ -278,19 +307,13 @@ async function uploadFileBytes(
     } finally {
       clearTimeout(stallTimer);
     }
-    if (result.status < 200 || result.status >= 300) {
-      const detail = msg`Upload failed for '${{ name: attachment.name }}' (${{ status: String(result.status) }}).`;
-      if (RETRYABLE_UPLOAD_STATUSES.has(result.status)) {
-        throw new ConnectionTransientError({
-          reason: "remote-unavailable",
-          httpStatus: result.status,
-          ...translatableDetail(detail),
-        });
-      }
-      throw translatableError(detail);
-    }
+    const failure = attachmentUploadStatusError(
+      result.status,
+      msg`Upload failed for '${{ name: attachment.name }}' (${{ status: String(result.status) }}).`,
+    );
+    if (failure !== null) throw failure;
   } finally {
-    if (fileUri === undefined && file.exists) file.delete();
+    if (temporary?.exists) temporary.delete();
   }
 }
 
@@ -364,10 +387,11 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
         ? null
         : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
     },
-    transport: (url) =>
+    chunkBytes: composerAttachmentChunkBytes(environmentId, attachment),
+    onProgress,
+    transport: (part) =>
       Effect.tryPromise({
-        try: (signal) =>
-          uploadFileBytes(environmentId, attachment, url, signal, onProgress, checkHttpOrigin),
+        try: (signal) => uploadFileBytes(environmentId, attachment, part, signal, checkHttpOrigin),
         catch: attachmentUploadError,
       }),
   });

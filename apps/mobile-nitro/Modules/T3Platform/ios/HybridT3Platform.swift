@@ -185,7 +185,7 @@ final class HybridT3Platform: HybridT3PlatformSpec {
   }
 
   func uploadCacheFile(
-    id: String, url: String, path: String, contentType: String,
+    id: String, url: String, path: String, start: Double, length: Double, contentType: String,
     onProgress: any Callback<(Double), Void>
   ) throws -> any Promise<Double> {
     let file = try Self.cacheURL(path)
@@ -195,8 +195,12 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     request.setValue(contentType, forHTTPHeaderField: "Content-Type")
     // Streams the file from disk, so a large video never passes through JS.
     let task = Task { () throws -> Double in
+      let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+      let isChunk = Int(length) < size
+      let body = isChunk ? try Self.copyChunk(of: file, start: UInt64(start), length: Int(length)) : file
+      defer { if isChunk { try? FileManager.default.removeItem(at: body) } }
       let (_, response) = try await URLSession.shared.upload(
-        for: request, fromFile: file, delegate: UploadProgress(onProgress))
+        for: request, fromFile: body, delegate: UploadProgress(onProgress))
       return Double((response as? HTTPURLResponse)?.statusCode ?? 0)
     }
     Uploads.shared.set(id, task)
@@ -204,6 +208,16 @@ final class HybridT3Platform: HybridT3PlatformSpec {
       defer { Uploads.shared.finish(id, task) }
       return try await task.value
     }
+  }
+
+  /// An upload from a file sends all of it, so a chunk gets a temporary file of its own.
+  private static func copyChunk(of file: URL, start: UInt64, length: Int) throws -> URL {
+    let reader = try FileHandle(forReadingFrom: file)
+    defer { try? reader.close() }
+    try reader.seek(toOffset: start)
+    let chunk = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString)")
+    try (reader.read(upToCount: length) ?? Data()).write(to: chunk)
+    return chunk
   }
 
   func cancelUpload(id: String) throws {

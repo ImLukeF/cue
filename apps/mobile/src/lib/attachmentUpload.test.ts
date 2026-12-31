@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   executeAtomQuery: vi.fn(),
   removeUpload: Symbol("remove-upload"),
   preparedConnection: Symbol("prepared-connection"),
+  serverConfig: Symbol("server-config"),
   runAtomCommand: vi.fn(),
   readAtom: vi.fn(),
   upload: vi.fn(),
@@ -83,6 +84,10 @@ vi.mock("../state/session", () => ({
   },
 }));
 
+vi.mock("../state/server", () => ({
+  serverEnvironment: { configValueAtom: () => mocks.serverConfig },
+}));
+
 // Cuts the expo-crypto -> react-native import chain out of the test graph.
 vi.mock("./uuid", () => ({
   uuidv4: () => "uuid",
@@ -115,7 +120,13 @@ vi.mock("expo-file-system", () => ({
 
     open() {
       if (!mocks.fileReadable) throw new Error("EACCES: permission denied");
-      return { close() {} };
+      return {
+        offset: 0,
+        async readBytes(length: number) {
+          return `${this.offset}+${length}`;
+        },
+        close() {},
+      };
     }
   },
   Paths: {
@@ -157,6 +168,7 @@ function prepare(
 import type { DraftComposerAttachment } from "./composerImages";
 
 const environmentId = EnvironmentId.make("environment-1");
+const MiB = 1024 * 1024;
 const MINTED_ID = "pending-00000000-0000-4000-8000-000000000001-pdf";
 
 const image = {
@@ -213,7 +225,20 @@ describe("prepareTurnAttachments", () => {
     mocks.deleteFile.mockReset();
     mocks.readBase64.mockReset();
     mocks.readBase64.mockResolvedValue("YWJj");
-    mocks.readAtom.mockReturnValue(Option.some({ httpBaseUrl: "https://environment.example/" }));
+    mocks.readAtom.mockImplementation((atom) =>
+      atom === mocks.serverConfig
+        ? {
+            environment: {
+              capabilities: {
+                fileAttachments: {
+                  maxUploadBytes: 50 * MiB,
+                  chunkedUpload: { maxUploadBytes: 2048 * MiB, chunkBytes: 32 * MiB },
+                },
+              },
+            },
+          }
+        : Option.some({ httpBaseUrl: "https://environment.example/" }),
+    );
     mocks.runAtomCommand.mockImplementation(async (_registry: unknown, command: unknown) =>
       command === mocks.createUploadUrl
         ? {
@@ -568,6 +593,38 @@ describe("prepareTurnAttachments", () => {
         expect.anything(),
         expect.anything(),
       );
+    }),
+  );
+
+  it.effect("sends a large file as temporary copies of its chunks", () =>
+    Effect.gen(function* () {
+      const progress: number[] = [];
+      mocks.upload.mockImplementation(
+        async (_uri, _url, options: { onProgress: (sent: object) => void }) => {
+          options.onProgress({ bytesSent: 1n, totalBytes: 1n });
+          return { status: 204, body: "", headers: {} };
+        },
+      );
+      yield* prepare({
+        environmentId,
+        attachments: [{ ...file, sizeBytes: 60 * MiB }],
+        onUploadProgress: (_id, value) => progress.push(value),
+      });
+
+      const url = "https://environment.example/api/attachments/upload/signed";
+      expect(mocks.writeFile.mock.calls.map(([, bytes]) => bytes)).toEqual([
+        `0+${32 * MiB}`,
+        `${32 * MiB}+${28 * MiB}`,
+      ]);
+      expect(mocks.upload.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+        ["file:///cache/t3-upload-uuid", `${url}?offset=0`],
+        ["file:///cache/t3-upload-uuid", `${url}?offset=${32 * MiB}`],
+      ]);
+      expect(mocks.deleteFile.mock.calls).toEqual([
+        ["file:///cache/t3-upload-uuid"],
+        ["file:///cache/t3-upload-uuid"],
+      ]);
+      expect(progress).toEqual([32 / 60, 1]);
     }),
   );
 });
