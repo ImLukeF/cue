@@ -530,7 +530,8 @@ const config: ExpoConfig = {
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      projectId: repoEnv.T3CODE_EAS_PROJECT_ID,
+      // Observe refuses to start on Android without an ID. It only names the path crash reports go to.
+      projectId: repoEnv.T3CODE_EAS_PROJECT_ID ?? "cue",
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
@@ -540,4 +541,12 @@ const config: ExpoConfig = {
   },
 };
 
-export default config;
+// Android orders releases by this number alone, so it follows the version: 2.6.4 becomes 20604.
+const androidVersionCode = config
+  .version!.split(".")
+  .reduce((code, part) => code * 100 + Number.parseInt(part, 10), 0);
+
+export default {
+  ...config,
+  android: { ...config.android, versionCode: androidVersionCode },
+} satisfies ExpoConfig;
