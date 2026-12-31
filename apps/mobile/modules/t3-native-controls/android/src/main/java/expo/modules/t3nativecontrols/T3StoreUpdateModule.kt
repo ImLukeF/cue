@@ -10,6 +10,13 @@ class T3StoreUpdateModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3StoreUpdate")
 
+    // False for the APK from the website, which Google Play knows nothing about.
+    @Suppress("DEPRECATION")
+    Constant("installedByPlay") {
+      val context = appContext.reactContext ?: error("The app is not active.")
+      context.packageManager.getInstallerPackageName(context.packageName) == "com.android.vending"
+    }
+
     // The newer version code Google Play offers, or null. Rejects when Play did not install the app.
     AsyncFunction("readVersionCode") { promise: Promise ->
       val context = appContext.reactContext ?: error("The app is not active.")

@@ -89,7 +89,7 @@ Cue's deploy pipeline is built for solo builders shipping continuously from para
 
 ## Mobile app
 
-Cue for iPhone and iPad is coming soon to the App Store. Pair it over local Wi-Fi or Tailscale from **Settings → Cue Connect**.
+Get Cue for iPhone and iPad on the [App Store](https://apps.apple.com/app/id6841194614), or [download it for Android](https://heyparley.app/download/Cue.apk). Pair it over local Wi-Fi or Tailscale from **Settings → Cue Connect**.
 
 ## How Cue is different from T3 Code
 

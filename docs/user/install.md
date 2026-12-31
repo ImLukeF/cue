@@ -75,7 +75,7 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-Install Cue on your iPhone or iPad from the [App Store](https://apps.apple.com/app/id6841194614). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
+Install Cue on your iPhone or iPad from the [App Store](https://apps.apple.com/app/id6841194614), or on Android from the [download](https://heyparley.app/download/Cue.apk). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
 
 - Store builds work with both Stable and Nightly servers.
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
