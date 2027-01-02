@@ -604,12 +604,14 @@ describe("DesktopBackendManager", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("lets the Windows backend flush before releasing the child process", () =>
+  it.effect("lets a Windows backend without a telemetry pipe flush through stdin", () =>
     Effect.gen(function* () {
       const ready = yield* Deferred.make<void>();
       const exited = yield* Deferred.make<void>();
       const log: string[] = [];
+      const { desktopTelemetryFd: _telemetryFd, ...bootstrap } = baseConfig.bootstrap;
       const instance = yield* makeTestInstance({
+        config: { ...baseConfig, bootstrap },
         onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
         spawnerLayer: Layer.succeed(
           ChildProcessSpawner.ChildProcessSpawner,

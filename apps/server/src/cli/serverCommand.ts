@@ -76,7 +76,7 @@ const runServerCommand = Effect.fnUntraced(
       awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
     );
     if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-    if (platform === "win32") {
+    if (platform === "win32" && config.desktopTelemetryFd === undefined) {
       // Only the desktop parent owns the write end of this otherwise unused pipe.
       const shutdown = () => {
         process.emit("SIGTERM");

@@ -590,10 +590,11 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
     }
   }
-  // On Windows kill("SIGTERM") terminates the process immediately. Native desktop
-  // backends have a private stdin pipe available (WSL already uses it for bootstrap).
+  // Native Windows backends without the desktop control stream use stdin for graceful shutdown.
   const shutdownPipe =
-    options.bootstrapDelivery === "fd3" && (yield* HostProcess.Platform) === "win32";
+    options.bootstrapDelivery === "fd3" &&
+    options.bootstrap.desktopTelemetryFd === undefined &&
+    (yield* HostProcess.Platform) === "win32";
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
     env: options.env,
