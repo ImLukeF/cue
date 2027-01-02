@@ -26,7 +26,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       Effect.provideService(HostProcess.Environment, { PATH: input.path ?? "", ...input.env }),
     );
 
-  const pathWithUp = Effect.gen(function* () {
+  const pathWithCue = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped();
@@ -47,13 +47,13 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",
           entry: "/home/theo/.local/lib/node_modules/t3/dist/bin.mjs",
-          path: yield* pathWithUp,
+          path: yield* pathWithCue,
         }),
       ).toBe('sudo env "PATH=$PATH" cue browser setup');
     }),
   );
 
-  it.effect("names this install's launcher when t3 is not on PATH", () =>
+  it.effect("names this install's launcher when cue is not on PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -70,7 +70,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       expect(yield* rootCommand(desktop)).toBe(`sudo '${shim}' browser setup`);
 
       // An unrelated `cue` on PATH is another install's CLI.
-      expect(yield* rootCommand({ ...desktop, path: yield* pathWithUp })).toBe(
+      expect(yield* rootCommand({ ...desktop, path: yield* pathWithCue })).toBe(
         `sudo '${shim}' browser setup`,
       );
 
@@ -95,7 +95,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           node: "/opt/t3/t3",
           entry: "/opt/t3/t3",
           executable: true,
-          path: yield* pathWithUp,
+          path: yield* pathWithCue,
         }),
       ).toBe("sudo /opt/t3/t3 browser setup");
 
@@ -110,7 +110,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.writeFileString(runtime, "", { mode: 0o755 });
       yield* fs.writeFileString(otherRuntime, "", { mode: 0o755 });
       yield* fs.symlink(path.join(home, "data"), path.join(home, ".t3"));
-      const installLauncher = path.join(installBin, "t3");
+      const installLauncher = path.join(installBin, "cue");
       const installed = { node: runtime, entry: runtime, executable: true, path: installBin };
       yield* fs.writeFileString(installLauncher, posixLauncherScript(runtimeAlias), {
         mode: 0o755,
@@ -118,7 +118,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       expect(yield* rootCommand(installed)).toBe('sudo env "PATH=$PATH" cue browser setup');
       const launcherAlias = path.join(home, "launcher-alias");
       yield* fs.makeDirectory(launcherAlias, { recursive: true });
-      yield* fs.symlink(installLauncher, path.join(launcherAlias, "t3"));
+      yield* fs.symlink(installLauncher, path.join(launcherAlias, "cue"));
       expect(yield* rootCommand({ ...installed, path: launcherAlias })).toBe(
         'sudo env "PATH=$PATH" cue browser setup',
       );

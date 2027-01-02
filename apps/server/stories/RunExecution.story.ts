@@ -784,11 +784,11 @@ describe("Regressions: Run Execution", () => {
         Story.fail(Provider.interruptTurn, Provider.interruptError("provider already exited")),
         Story.runs(t1, ["failed"]),
         Story.projection(t1, (p) => {
-          assert.isTrue(
-            errorText(p).some((message) =>
-              message.includes("provider event stream closed unexpectedly"),
-            ),
-          );
+          const failure = p.turnItems.findLast((item) => item.type === "error")?.failure;
+          assert.isDefined(failure);
+          assert.equal(failure.code, "connection_lost");
+          assert.include(failure.message, "The connection to Codex dropped while it was working");
+          assert.include(failure.detail ?? "", "provider process exited");
           assert.notEqual(p.turnItems.find((item) => item.id === "cmd:tests")?.status, "running");
           assert.equal(p.providerTurns[0]?.tokenUsage?.usedTokens, 125);
           assert.equal(p.providerTurns[0]?.status, "running");

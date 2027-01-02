@@ -1849,7 +1849,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
-  it.effect("leaves a branch checked out here alone and detaches the moved work", () =>
+  it.effect("leaves a checked-out branch alone and gives the moved work a fresh branch", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -1886,9 +1886,9 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           tip: packed.tip,
           snapshot: packed.snapshot,
         });
-        assert.isNull(applied.branch);
+        assert.match(applied.branch ?? "", /^cue\/[0-9a-f]{8}$/);
         assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
-        assert.equal(yield* sh(worktree, ["branch", "--show-current"]), "");
+        assert.equal(yield* sh(worktree, ["branch", "--show-current"]), applied.branch);
         assert.deepEqual(yield* status(worktree), [" M app.ts"]);
         assert.equal(
           yield* fileSystem.readFileString(path.join(worktree, "app.ts")),
@@ -1909,6 +1909,8 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           snapshot: packed.snapshot,
         });
         assert.equal(next.worktreePath, `${worktree}-h-main`);
+        assert.notEqual(next.branch, applied.branch);
+        yield* next.undo;
         yield* fileSystem.rename(`${worktree}-away`, worktree);
         assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
         assert.deepEqual(yield* status(worktree), [" M app.ts"]);
@@ -2303,13 +2305,15 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const beside = yield* again;
         assert.equal(applied.worktreePath, worktree);
         assert.equal(beside.worktreePath, `${worktree}-h6`);
-        assert.isNull(beside.branch);
+        assert.match(beside.branch ?? "", /^cue\/[0-9a-f]{8}$/);
+        assert.equal(yield* sh(beside.worktreePath, ["branch", "--show-current"]), beside.branch);
         const occupied = yield* again.pipe(Effect.flip);
         assert.equal(occupied._tag, "HandoffGitStepError");
         assert.include(occupied.message, "already sits");
         assert.equal(yield* sh(beside.worktreePath, ["rev-parse", "HEAD"]), packed.tip);
         yield* beside.undo;
         assert.isFalse(yield* fileSystem.exists(beside.worktreePath));
+        assert.equal(yield* sh(box, ["for-each-ref", `refs/heads/${beside.branch}`]), "");
         assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
 
         // A caller whose own next step fails leaves neither the checkout nor the branch.

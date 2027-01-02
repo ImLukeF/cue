@@ -221,17 +221,7 @@ describe("Spec: Provider turn startup", () => {
         Story.call(Provider.openSession, { threadId: thread }),
         openError,
       ]),
-      Story.projection(thread, ({ attempts, nodes, runs, turnItems }) => {
-        assert.equal(runs.at(-1)?.status, "failed");
-        assert.isNull(runs.at(-1)?.startedAt);
-        assert.equal(attempts.at(-1)?.status, "failed");
-        assert.isNull(attempts.at(-1)?.startedAt);
-        assert.equal(nodes.find((node) => node.id === runs.at(-1)?.rootNodeId)?.status, "failed");
-        assert.equal(
-          turnItems.findLast((item) => item.type === "error")?.title,
-          "Provider session failed to open",
-        );
-      }),
+      assertStartupFailure(thread),
     );
   });
 
@@ -290,14 +280,16 @@ const openError = (requiresSignIn = false) =>
       }),
   );
 
-const assertStartupFailure = (thread: ThreadId, title: string) =>
+const assertStartupFailure = (thread: ThreadId) =>
   Story.projection(thread, ({ attempts, nodes, runs, turnItems }) => {
     assert.equal(runs.at(-1)?.status, "failed");
     assert.isNull(runs.at(-1)?.startedAt);
     assert.equal(attempts.at(-1)?.status, "failed");
     assert.isNull(attempts.at(-1)?.startedAt);
     assert.equal(nodes.find((node) => node.id === runs.at(-1)?.rootNodeId)?.status, "failed");
-    assert.equal(turnItems.findLast((item) => item.type === "error")?.title, title);
+    const error = turnItems.findLast((item) => item.type === "error");
+    assert.equal(error?.title, "Couldn't start Codex");
+    assert.equal(error?.failure.code, "session_open_failed");
   });
 
 NodeV8.setFlagsFromString("--expose-gc");
@@ -507,7 +499,7 @@ describe("Regressions: Provider turn startup", () => {
         Story.call(Provider.openSession, { threadId: thread }),
         openError(true),
         Story.advance("2 seconds"),
-        assertStartupFailure(thread, "Provider session failed to open"),
+        assertStartupFailure(thread),
       );
     },
   );

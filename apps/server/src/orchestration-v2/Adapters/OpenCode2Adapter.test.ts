@@ -4102,7 +4102,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         harness
           .eventsOf("turn_item.updated")
           .flatMap(({ turnItem }) => (turnItem.type === "error" ? [turnItem.failure.message] : [])),
-        ["Execution failed"],
+        [openCodeFailureMessage("provider_error", "Execution failed")],
       );
     }),
   );
@@ -4151,7 +4151,12 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             ? [e.turnItem.text]
             : [];
         }),
-        ["steer pending", "Execution failed", "steer completed", "Steer processed"],
+        [
+          "steer pending",
+          openCodeFailureMessage("provider_error", "Execution failed"),
+          "steer completed",
+          "Steer processed",
+        ],
       );
     }),
   );
@@ -4186,7 +4191,10 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       yield* TestClock.adjust("100 millis");
       const terminal = yield* turn.awaitTerminal();
       assert.equal(terminal.status, "failed");
-      assert.equal(terminal.failure?.message, "Execution failed");
+      assert.equal(
+        terminal.failure?.message,
+        openCodeFailureMessage("provider_error", "Execution failed"),
+      );
       assert.deepEqual(
         harness.eventsOf("steer.updated").map((e) => e.status),
         ["pending"],
@@ -4296,7 +4304,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         assert.equal(terminal.status, "failed");
         assert.deepInclude(terminal.failure, {
           class: "usage_limit",
-          message: error.message,
+          message: openCodeFailureMessage("usage_limit", error.message),
           code: error.type,
           resetAt: "2026-10-27T15:25:41.000Z",
         });
@@ -6228,8 +6236,10 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...opening,
           ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
           ...openRequests(),
+          ...activeSeq(),
           out("mcp.add", "<any>"),
           reply("mcp.add", null),
+          ...listMcp(yield* t3McpServerName(threadId), "connected"),
           ...req("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "t3-code",
@@ -6268,6 +6278,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...opening,
           ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
           ...openRequests(),
+          ...activeSeq(),
           ...req("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "t3-code",

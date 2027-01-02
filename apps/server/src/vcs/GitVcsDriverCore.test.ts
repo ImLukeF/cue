@@ -3643,19 +3643,19 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         label: "a refused key",
         sshMessage: "git@example.invalid: Permission denied (publickey).",
         expectedReason: "authentication_failed" as const,
-        expectedText:
-          "Git could not authenticate with the remote. Check Git credentials or SSH access on the server, then retry. (authentication_failed)",
+        expectedText: "Check your Git credentials or SSH key",
+        expectedDetail: "Git could not authenticate with the remote.",
       },
       {
         label: "an untrusted host key",
         sshMessage: "Host key verification failed.",
         expectedReason: "host_key_unverified" as const,
-        expectedText:
-          "Git could not verify the remote host's SSH key. Connect with ssh on the server to check the key, then retry. (host_key_unverified)",
+        expectedText: "This computer doesn't trust the Git host yet.",
+        expectedDetail: "Git could not verify the remote host's SSH key.",
       },
     ])(
       "names $label rather than an unreachable remote",
-      ({ sshMessage, expectedReason, expectedText }) =>
+      ({ sshMessage, expectedReason, expectedText, expectedDetail }) =>
         Effect.gen(function* () {
           const parent = yield* makeTmpDir();
           const pathService = yield* Path.Path;
@@ -3684,6 +3684,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
           assert.deepInclude(error, { reason: expectedReason });
           assert.include(error.message, expectedText);
+          assert.include(error.detail, expectedDetail);
         }),
     );
 
@@ -13025,7 +13026,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         ];
         for (const error of failures) {
           assert.deepInclude(error, { reason: "push_hook_failed" });
-          assert.include(error.message, "pre-push hook exited with status 1");
+          assert.include(error.message, "pre-push hook stopped the push");
+          assert.include(error.detail, "pre-push hook exited with status 1");
+          assert.notInclude(error.detail, "script");
           assert.notInclude(error.message, "script");
         }
       }),
@@ -13093,7 +13096,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           .pushCurrentBranch(repo.cwd, null)
           .pipe(wrappedGit, Effect.flip);
         assert.deepInclude(error, { reason: "push_hook_failed" });
-        assert.include(error.message, "pre-push hook exited with status 1");
+        assert.include(error.message, "pre-push hook stopped the push");
+        assert.include(error.detail, "pre-push hook exited with status 1");
       }),
     );
 

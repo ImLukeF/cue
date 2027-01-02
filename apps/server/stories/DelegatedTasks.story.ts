@@ -1283,6 +1283,8 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     const parent = Thread.ref("terminal-retry-parent");
     const child = Thread.ref("terminal-retry-child");
     const childError = "Failed to initialize session: No space left on device";
+    const childMessage =
+      "Codex couldn't reopen this conversation. Send the message again, or start a new thread.";
     let failNextRead = false;
     const retryStory = Story.make({
       name: "delegated-terminal-retry",
@@ -1323,12 +1325,17 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
 
       Story.turnStarts(parent),
       Story.emit(Provider.turnCompleted(parent)),
+      Story.projection(child, ({ turnItems }) => {
+        const failure = turnItems.findLast((item) => item.type === "error")?.failure;
+        assert.equal(failure?.detail, childError);
+        assert.equal(failure?.message, childMessage);
+      }),
       Story.projection(parent, (p) => {
         assert.isFalse(failNextRead, "the injected read failed once");
         const task = p.subagents[0];
         assert.isDefined(task);
         assert.equal(task.status, "failed");
-        assert.equal(task.result, childError);
+        assert.equal(task.result, childMessage);
         assert.isTrue(
           p.messages.some((message) => message.delegatedCompletion?.taskIds.includes(task.id)),
         );

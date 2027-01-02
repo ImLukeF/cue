@@ -56,6 +56,7 @@ import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import { consumeCloudReplayGuards } from "./CloudLink.ts";
 import { managedTunnelStartupAction } from "./managedTunnelStartup.ts";
+import { makeRelayClock, RelayClock } from "./RelayClock.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -268,7 +269,11 @@ describe("releaseManagedTunnelOnShutdown", () => {
         ),
         Layer.provideMerge(layerHarnessDeps),
       );
-      return effect.pipe(Effect.provide(layerCloudLink), Effect.scoped);
+      return effect.pipe(
+        Effect.provide(layerCloudLink),
+        Effect.provideService(RelayClock, makeRelayClock()),
+        Effect.scoped,
+      );
     };
     return { store, values, applyConfigCalls, requests, run };
   }
