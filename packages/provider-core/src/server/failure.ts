@@ -245,6 +245,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
   const seen = new Set<unknown>();
   let wrapper: CauseWrapper | undefined;
   let reason: string | undefined;
+  let processExited = false;
   const raw: Array<string> = [];
   for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
     seen.add(cause);
@@ -406,6 +407,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         }
         case "AcpProcessExitedError":
         case "CodexAppServerProcessExitedError": {
+          processExited = true;
           // Only the EPERM refusal is recognized in the output; the output stays in the detail.
           if (PERMISSION_DENIED_OUTPUT.test(stringField(record, "stderr") ?? "")) {
             return {
@@ -581,7 +583,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         return detail === undefined ? undefined : unexplained(provider, detail);
       return {
         message: `${provider} stopped before finishing: ${plain}. Send the message again; if it keeps happening, check ${midSentence(provider)} in Settings.`,
-        code: undefined,
+        code: processExited ? "process_exited" : undefined,
         retryable: undefined,
         detail,
       };

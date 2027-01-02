@@ -2984,6 +2984,7 @@ describe("PiAdapter", () => {
       assert.equal(failed.status, "failed");
       assert.include(failed.failure?.message ?? "", "Pi extension");
       assert.notInclude(failed.failure?.message ?? "", "super-secret");
+      assert.notInclude(failed.failure?.detail ?? "", "super-secret");
     }),
   );
 

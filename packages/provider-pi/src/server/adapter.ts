@@ -3347,14 +3347,17 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               pendingWake = null;
               const interrupted = state?.activeTurn?.interrupted === true;
               const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-              const exitMessage =
-                error?._tag === "PiRpcError" && error.exitHint !== undefined
-                  ? error.exitHint
-                  : "Pi process exited unexpectedly.";
+              const exitHint = error?._tag === "PiRpcError" ? error.exitHint : undefined;
+              const exitMessage = exitHint ?? "Pi process exited unexpectedly.";
               if (state?.activeTurn != null) {
                 state.activeTurn.failure = interrupted
                   ? null
-                  : makeProviderCrashFailure({ driver: PI_PROVIDER, cause, detail: exitMessage });
+                  : makeProviderCrashFailure({
+                      driver: PI_PROVIDER,
+                      cause,
+                      reason: exitHint,
+                      detail: exitMessage,
+                    });
                 yield* finalizeTurn(state, false);
               } else {
                 yield* cancelPendingPrompts(yield* DateTime.now);
