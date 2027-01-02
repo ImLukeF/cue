@@ -617,12 +617,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     syncLayout();
   };
   const isReasoning = workEntry.itemType === "reasoning";
+  const thinking = workEntry.toolLifecycleStatus === "inProgress" && !ctx.stale;
   const questionHeading = workEntry.questionAnswer
     ? getQuestionTextPreview(workEntry.questionAnswer)
     : "";
   const previewText =
     isReasoning && expanded
-      ? workEntry.toolLifecycleStatus === "inProgress"
+      ? thinking
         ? gt`Thinking`
         : gt`Thought`
       : questionHeading || (displayLabel ?? workEntryDisplayLabel(workEntry, workspaceRoot, m));
@@ -871,7 +872,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           )
       : null;
   const plainBody = expandedBody ? (
-    <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+    <pre aria-keyshortcuts="Space Shift+Space" className={toolCallExpandedBodyClassName}>
+      {expandedBody}
+    </pre>
   ) : null;
   const showsPlainToolOutput =
     plainOutput !== undefined &&
@@ -1033,7 +1036,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   cwd={ctx.markdownCwd}
                   parseRawHtml={false}
                   extensions={
-                    workEntry.toolLifecycleStatus === "inProgress"
+                    thinking
                       ? thoughtPreviewMarkdown(gt`Thinking`)
                       : thoughtPreviewMarkdown(gt`Thought`)
                   }
@@ -1107,7 +1110,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               className="leading-6"
             />
           ) : null}
-          {createdThread ? (
+          {createdThread && canOpenThreads ? (
             <button
               type="button"
               className="shrink-0 rounded-md text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -1125,7 +1128,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               <T>Open chat</T>
             </button>
           ) : null}
-          {notifiedSubagentThreadId ? (
+          {notifiedSubagentThreadId && canOpenThreads ? (
             <NotifiedSubagentOpenButton
               threadId={notifiedSubagentThreadId}
               onOpenThread={ctx.onOpenThread}

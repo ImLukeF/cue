@@ -13,9 +13,9 @@ import {
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { useCloseOnBack } from "../ui/open-popups";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
-import { useAssetSrcRecovery } from "../../assets/assetSrcRecovery";
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { OpenMediaLink } from "../media/OpenMediaLink";
 import { MediaActions, type MediaActionSource, useMediaActions } from "../media/MediaActions";
@@ -38,7 +38,7 @@ import { composerFloatingLayerProps } from "./composerEventScope";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { expandedImageKey } from "./ExpandedImagePreview";
+import { expandedImageKey, renewExpandedImageSrc } from "./ExpandedImagePreview";
 import { registerChatOverlay } from "./threadOverlayRetention";
 import { mediaReferenceFileName } from "@t3tools/client-runtime/media-reference";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
@@ -55,10 +55,12 @@ function AttachPreviewFileButton(props: {
   readonly source: MediaActionSource;
   readonly disabled: boolean;
   readonly onAttach: AttachPreviewFile;
+  readonly itemKey: number;
 }) {
   const gt = useGT();
   const { readAttachmentFile, canReadMedia } = useMediaActions(props.source);
-  const [attaching, setAttaching] = useState(false);
+  const [attachingKeys, setAttachingKeys] = useState<ReadonlySet<number>>(() => new Set());
+  const attaching = attachingKeys.has(props.itemKey);
   const disabled = props.disabled || !canReadMedia || attaching;
   const label = gt`Add to chat`;
   return (
@@ -70,8 +72,14 @@ function AttachPreviewFileButton(props: {
           aria-disabled={disabled}
           onClick={() => {
             if (disabled) return;
-            setAttaching(true);
-            void props.onAttach(readAttachmentFile).finally(() => setAttaching(false));
+            setAttachingKeys((current) => new Set(current).add(props.itemKey));
+            void props.onAttach(readAttachmentFile).finally(() => {
+              setAttachingKeys((current) => {
+                const next = new Set(current);
+                next.delete(props.itemKey);
+                return next;
+              });
+            });
           }}
           size="icon"
           variant="media-action"
@@ -103,12 +111,6 @@ function itemMimeType(item: ExpandedImageItem): string | undefined {
     return mediaMimeTypeFromExtension(fileName.slice(fileName.lastIndexOf("."))) ?? undefined;
   }
   return mediaMimeType(item.src ?? "") ?? undefined;
-}
-
-// Gallery items carry the fragment inside `src`, so a re-minted URL takes it from there.
-function srcFragment(src: string | null): string {
-  const hash = src?.indexOf("#") ?? -1;
-  return src === null || hash < 0 ? "" : src.slice(hash);
 }
 
 function ExpandedVideo({ item }: { readonly item: ExpandedImageItem }) {
@@ -154,6 +156,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   });
   // A saved edit replaces the draft's bytes; show them here without reopening the preview.
   const [editedImages, setEditedImages] = useState<Readonly<Record<number, EditedImage>>>({});
+  const [renewedSrcs, setRenewedSrcs] = useState<Readonly<Record<number, string>>>({});
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const ownerWindow = useOwnerWindow();
   const [returnFocus] = useState(() => {
@@ -174,7 +177,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const imageCount = preview.images.length;
   const index =
     imageCount > 0 ? (((preview.index + imageOffset) % imageCount) + imageCount) % imageCount : 0;
-  const previewItem = preview.images[index];
+  const originalItem = preview.images[index];
+  const renewedSrc = renewedSrcs[index];
+  const previewItem =
+    originalItem && renewedSrc ? { ...originalItem, src: renewedSrc } : originalItem;
+  const asset = previewItem?.actionsSource?.asset;
+  const refreshAssetUrl = useAssetUrlRefresh(asset?.environmentId ?? null, asset?.resource ?? null);
   const editedImage = editedImages[index];
   const item =
     previewItem && editedImage
@@ -195,22 +203,6 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
             : {}),
         }
       : previewItem;
-  const imageAsset = item?.type === "video" ? undefined : item?.actionsSource?.asset;
-  const refreshImageUrl = useAssetUrlRefresh(
-    imageAsset?.environmentId ?? null,
-    imageAsset?.resource ?? null,
-  );
-  const image = useAssetSrcRecovery(
-    item?.src ?? null,
-    imageAsset
-      ? async (signal) => {
-          const url = await refreshImageUrl(signal);
-          return url === null ? null : url + srcFragment(item?.src ?? null);
-        }
-      : undefined,
-    String(index),
-  );
-  const imageSrc = image.src;
   const source: MediaActionSource = item?.actionsSource ?? {
     kind: item?.type === "video" ? "video" : "image",
     name: item?.name ?? gt`Media`,
@@ -227,6 +219,20 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
       }
     : source;
 
+  const onImageError = async (failedSrc: string) => {
+    setEditing(false);
+    setEditStatus({ dirty: false, saving: false });
+    // A gallery signs every image when it opens, so one reached later may have expired.
+    if (originalItem && !editedImage && !renewedSrc) {
+      const src = await renewExpandedImageSrc(originalItem, refreshAssetUrl);
+      if (src) {
+        setRenewedSrcs((current) => ({ ...current, [index]: src }));
+        return;
+      }
+    }
+    setFailedImageSrc(failedSrc);
+  };
+
   const exitEdit = () => {
     // Commit the exit before focusing so the hidden header and its draw button show again.
     flushSync(() => {
@@ -238,6 +244,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const cancelEdit = () => {
     if (!editStatus.saving) exitEdit();
   };
+  // Drawing is a layer of its own: Back leaves it first, then closes the preview.
+  useCloseOnBack(editing && !editStatus.saving, exitEdit);
+  // A save cannot be cancelled. Its own watcher takes that Back, so drawing watches again if it fails.
+  useCloseOnBack(editStatus.saving, () => {});
 
   const navigateImage = (direction: -1 | 1) => {
     if (editing) {
@@ -271,7 +281,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   if (!item) return null;
   const isVideo = item.type === "video";
   const editTarget = editing && !isVideo ? item.edit : undefined;
-  const imageUnavailable = item.src === null || image.failed || failedImageSrc === item.src;
+  const imageUnavailable = item.src === null || failedImageSrc === item.src;
   const openOriginalLink =
     item.originalUrl && resolveExternalWebLinkHost(item.originalUrl) !== null ? (
       <OpenMediaLink originalUrl={item.originalUrl} />
@@ -298,7 +308,11 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         // While drawing, Escape cancels the drawing and nothing else closes the preview.
         if (editing) {
           eventDetails.cancel();
-          if (eventDetails.reason === "escape-key") cancelEdit();
+          if (eventDetails.reason === "escape-key") {
+            // Base UI skips preventDefault on a cancelled close. Chromium would also fire the preview's CloseWatcher.
+            eventDetails.event.preventDefault();
+            cancelEdit();
+          }
           return;
         }
         close();
@@ -401,6 +415,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               {onAttachFile ? (
                 <AttachPreviewFileButton
                   source={actionsSource}
+                  itemKey={index}
                   disabled={
                     (item.src === null && actionsSource.asset === undefined) ||
                     (!isVideo && failedImageSrc === item.src)
@@ -415,7 +430,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                       ref={editButtonRef}
                       aria-label={gt`Draw on image`}
                       disabled={showingAccessibilityDetails || imageUnavailable}
-                      onClick={() => setEditing(true)}
+                      onClick={() => {
+                        zoomableImageRef.current?.rememberPan();
+                        setEditing(true);
+                      }}
                       size="icon"
                       variant="media-action"
                     />
@@ -445,7 +463,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   className="h-[min(var(--media-height),40rem)] w-[min(var(--media-width),42rem)] transition-opacity duration-140 ease-out starting:opacity-0 rounded-lg border border-border/70 bg-background p-4 text-xs leading-5 shadow-2xl motion-reduce:transition-none"
                 />
               ) : null
-            ) : item.src === null || image.failed ? (
+            ) : item.src === null || failedImageSrc === item.src ? (
               <ExpandedMediaFailure>
                 <p>
                   {openOriginalLink
@@ -454,28 +472,15 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 </p>
                 {openOriginalLink}
               </ExpandedMediaFailure>
-            ) : imageSrc === null ? (
-              <div
-                role="status"
-                aria-label={gt`Loading image`}
-                className={EXPANDED_MEDIA_STATE_CLASS_NAME}
-              />
             ) : (
               <ZoomableImage
                 ref={zoomableImageRef}
-                key={`${index}:${imageSrc}`}
-                src={imageSrc}
+                key={`${index}:${item.src}`}
+                src={item.src}
                 name={item.name}
                 mimeType={itemMimeType(item)}
                 onError={() => {
-                  image.onError(imageSrc);
-                  if (!imageAsset) setFailedImageSrc(item.src);
-                  setEditing(false);
-                  setEditStatus({ dirty: false, saving: false });
-                }}
-                onLoad={() => {
-                  image.onLoad();
-                  setFailedImageSrc(null);
+                  if (item.src !== null) void onImageError(item.src);
                 }}
                 overlay={
                   editTarget ? (

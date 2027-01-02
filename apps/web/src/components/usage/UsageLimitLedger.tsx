@@ -16,7 +16,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { type LimitPool, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import { limitPageWindows, type LimitPool, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import {
   moveKeyInOrder,
   orderBySavedKeys,
@@ -33,7 +33,8 @@ import {
   ledgerTable,
 } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
-import { AlertTriangleIcon, GripVerticalIcon, LockKeyholeIcon, TrendingUpIcon } from "lucide-react";
+import * as Schema from "effect/Schema";
+import { AlertTriangleIcon, EllipsisIcon, GripVerticalIcon, LockKeyholeIcon, TrendingUpIcon } from "lucide-react";
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 
 import {
@@ -44,6 +45,9 @@ import {
 import { cn } from "../../lib/utils";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
+import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import { Button } from "../ui/button";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ResetCredits, barColor } from "./UsageLimits";
 
@@ -352,6 +356,14 @@ function SortableAccountRow({
   );
 }
 
+const SHOW_OTHER_MODELS_KEY = "t3code:usage-limits:show-other-models";
+
+// A choice storage rejects still applies for this session.
+const saveShowOtherModels = (show: boolean) =>
+  writeLocalStorageValue(SHOW_OTHER_MODELS_KEY, show, false, Schema.Boolean, {
+    keepRejected: true,
+  });
+
 export function UsageLimitLedger({
   pool,
   now,
@@ -375,7 +387,13 @@ export function UsageLimitLedger({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const { rows: defaultRows, fields, names } = ledgerTable(pool, now, m);
+  const [showOtherModels] = useLocalStorage(SHOW_OTHER_MODELS_KEY, false, Schema.Boolean);
+  const { windows, hasOtherModels } = limitPageWindows(pool, showOtherModels);
+  const { rows: defaultRows, fields, names } = ledgerTable(
+    hasOtherModels ? { ...pool, windows } : pool,
+    now,
+    m,
+  );
   const rows = orderBySavedKeys(defaultRows, (row) => row.account.key, savedAccountOrder);
   const rowKeys = rows.map((row) => row.account.key);
   const sortableRows = rows.length > 1;
@@ -450,6 +468,31 @@ export function UsageLimitLedger({
             </span>
           )}
         </div>
+        {hasOtherModels ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  className="-my-0.5 ms-auto"
+                  aria-label={gt`More actions for ${{ label }}`}
+                />
+              }
+            >
+              <EllipsisIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuCheckboxItem
+                variant="switch"
+                checked={showOtherModels}
+                onCheckedChange={saveShowOtherModels}
+              >
+                {gt`Other models`}
+              </MenuCheckboxItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
         {nextResetLabel && (
           <span className="text-xs text-muted-foreground tabular-nums">{nextResetLabel}</span>
         )}

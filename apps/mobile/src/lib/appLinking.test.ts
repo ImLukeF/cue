@@ -38,7 +38,7 @@ describe("shouldHandleAppLink", () => {
 
 describe("consumeInitialAppURL", () => {
   it("clears a handled Android launch URL once consumed so a later reload does not reopen it", async () => {
-    let activityUrl: string | null = "t3code://threads/env-1/settled-thread";
+    let activityUrl: string | null = "cue://threads/env-1/settled-thread";
     const clearInitialURL = vi.fn();
     const consumeNativeLaunchIntent = vi.fn(async () => {
       if (activityUrl === null) return false;
@@ -54,7 +54,7 @@ describe("consumeInitialAppURL", () => {
         isAndroid: true,
       });
 
-    await expect(read()).resolves.toBe("t3code://threads/env-1/settled-thread");
+    await expect(read()).resolves.toBe("cue://threads/env-1/settled-thread");
     expect(clearInitialURL).toHaveBeenCalledTimes(1);
     expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
 
@@ -63,40 +63,66 @@ describe("consumeInitialAppURL", () => {
     expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves non-Android, dev-client, and expo-sharing launch URLs untouched", async () => {
+  it("does not reopen a handled iOS launch URL after a JS reload", async () => {
+    let launchUrl: string | null = "cue://threads/env-1/launch-thread";
+    const read = () =>
+      consumeInitialAppURL({
+        getInitialURL: async () => launchUrl,
+        consumeNativeLaunchIntent: async () => {
+          launchUrl = null;
+          return true;
+        },
+        cloudConfigured: true,
+        isAndroid: false,
+      });
+
+    await expect(read()).resolves.toBe("cue://threads/env-1/launch-thread");
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it("drops an iOS launch URL that an earlier JS instance consumed", async () => {
+    const url = "cue://threads/env-1/launch-thread";
+    let consumedUrl: string | null = null;
+    const read = () =>
+      consumeInitialAppURL({
+        getInitialURL: async () => url,
+        consumeNativeLaunchIntent: (launchUrl) => {
+          if (consumedUrl === launchUrl) return false;
+          consumedUrl = launchUrl;
+          return true;
+        },
+        cloudConfigured: true,
+        isAndroid: false,
+      });
+
+    await expect(read()).resolves.toBe(url);
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it("leaves dev-client and expo-sharing launch URLs untouched", async () => {
     const clearInitialURL = vi.fn();
     const consumeNativeLaunchIntent = vi.fn(async () => true);
 
     await expect(
       consumeInitialAppURL({
         getInitialURL: async () =>
-          "t3code-dev://expo-development-client/?url=http%3A%2F%2F127.0.0.1",
+          "cue-dev://expo-development-client/?url=http%3A%2F%2F127.0.0.1",
         clearInitialURL,
         consumeNativeLaunchIntent,
         cloudConfigured: true,
         isAndroid: true,
       }),
-    ).resolves.toBe("t3code-dev://expo-development-client/?url=http%3A%2F%2F127.0.0.1");
+    ).resolves.toBe("cue-dev://expo-development-client/?url=http%3A%2F%2F127.0.0.1");
 
     await expect(
       consumeInitialAppURL({
-        getInitialURL: async () => "t3code://expo-sharing/anything",
+        getInitialURL: async () => "cue://expo-sharing/anything",
         clearInitialURL,
         consumeNativeLaunchIntent,
         cloudConfigured: true,
         isAndroid: true,
       }),
-    ).resolves.toBe("t3code://expo-sharing/anything");
-
-    await expect(
-      consumeInitialAppURL({
-        getInitialURL: async () => "t3code://threads/env-1/thread-1",
-        clearInitialURL,
-        consumeNativeLaunchIntent,
-        cloudConfigured: true,
-        isAndroid: false,
-      }),
-    ).resolves.toBe("t3code://threads/env-1/thread-1");
+    ).resolves.toBe("cue://expo-sharing/anything");
 
     expect(clearInitialURL).not.toHaveBeenCalled();
     expect(consumeNativeLaunchIntent).not.toHaveBeenCalled();
@@ -114,13 +140,13 @@ describe("consumeInitialAppURL", () => {
     try {
       await expect(
         consumeInitialAppURL({
-          getInitialURL: async () => "t3code://threads/env-1/thread-1",
+          getInitialURL: async () => "cue://threads/env-1/thread-1",
           clearInitialURL,
           consumeNativeLaunchIntent,
           cloudConfigured: true,
           isAndroid: true,
         }),
-      ).resolves.toBe("t3code://threads/env-1/thread-1");
+      ).resolves.toBe("cue://threads/env-1/thread-1");
 
       expect(clearInitialURL).toHaveBeenCalledTimes(1);
       expect(consumeNativeLaunchIntent).toHaveBeenCalledTimes(1);
@@ -144,7 +170,7 @@ describe("takeCachedAndroidNotificationPath", () => {
   }
 
   it("opens a notification tap that arrived before navigation was ready, once", () => {
-    const linking = cachedLinking("t3code-preview://threads/env-1/thread-1");
+    const linking = cachedLinking("cue-preview://threads/env-1/thread-1");
 
     expect(takeCachedAndroidNotificationPath(linking)).toBe("/threads/env-1/thread-1");
     expect(takeCachedAndroidNotificationPath(linking)).toBeUndefined();
@@ -152,12 +178,12 @@ describe("takeCachedAndroidNotificationPath", () => {
   });
 
   it("leaves other cached links and a newer cached tap alone", () => {
-    const other = cachedLinking("t3code://pair?pairingUrl=x");
+    const other = cachedLinking("cue://pair?pairingUrl=x");
     expect(takeCachedAndroidNotificationPath(other)).toBeUndefined();
 
-    const newer = cachedLinking("t3code://threads/env-1/thread-2");
+    const newer = cachedLinking("cue://threads/env-1/thread-2");
     expect(
-      takeCachedAndroidNotificationPath(newer, "t3code://threads/env-1/thread-1"),
+      takeCachedAndroidNotificationPath(newer, "cue://threads/env-1/thread-1"),
     ).toBeUndefined();
     expect(other.clearInitialURL).not.toHaveBeenCalled();
     expect(newer.clearInitialURL).not.toHaveBeenCalled();

@@ -34,6 +34,8 @@ export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
   readonly canOperateThread: boolean;
   readonly approval: PendingApproval;
+  /** What to do about an approval nobody can answer any more. */
+  readonly staleNote?: string | undefined;
   readonly respondingApprovalId: RuntimeRequestId | null;
   readonly voiceOwnerKey?: string;
   readonly onRespond: (
@@ -184,10 +186,8 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       ) : null}
       {!canRespond ? (
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
-          <T>
-            The provider process for this request is no longer available. Interrupt or restart the
-            run to continue.
-          </T>
+          {props.staleNote ??
+            gt`The provider process for this request is no longer available. Interrupt or restart the run to continue.`}
         </Text>
       ) : null}
       {warning ? (

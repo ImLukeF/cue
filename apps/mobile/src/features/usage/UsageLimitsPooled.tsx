@@ -1,5 +1,5 @@
 import { useAtomCommand } from "../../state/use-atom-command";
-import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
+import { saveMobilePreferences, usageLimitsShowOtherModelsAtom, usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -9,6 +9,7 @@ import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  limitPageWindows,
   remainingPercent,
   usageLimitDisplayPercent,
   type LimitPool,
@@ -161,7 +162,15 @@ function ProviderLedger({
   const [query, setQuery] = useState("");
   const [low, setLow] = useState(false);
   const [all, setAll] = useState(false);
-  const { rows, fields, scheduled, names, next, summary } = ledgerDisplay(pool, now, reveal, m);
+  const showOtherModels = useAtomValue(usageLimitsShowOtherModelsAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const { windows, hasOtherModels } = limitPageWindows(pool, showOtherModels);
+  const { rows, fields, scheduled, names, next, summary } = ledgerDisplay(
+    hasOtherModels ? { ...pool, windows } : pool,
+    now,
+    reveal,
+    m,
+  );
   const selected = scheduled.find((s) => s.window.id === windowId) ?? next;
   const large = rows.length > 8;
   const shown = filterLedgerRows(rows, large ? query : "", large && low);
@@ -179,6 +188,22 @@ function ProviderLedger({
         <ProviderIcon provider={pool.driver} size={18} />
         <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
         {count > 1 && <Text className="text-xs text-foreground-muted">{summary}</Text>}
+        {hasOtherModels && (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: showOtherModels }}
+            onPress={() => void savePreferences({ usageLimitsShowOtherModels: !showOtherModels })}
+            className="min-h-[46px] flex-row items-center gap-1 active:opacity-60"
+          >
+            <SymbolView
+              accessibilityLabel=""
+              name={showOtherModels ? "checkmark.circle.fill" : "circle"}
+              size={14}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <Text className="text-xs text-foreground-muted">{gt`Other models`}</Text>
+          </Pressable>
+        )}
         {first && (
           <Pressable
             accessibilityRole="button"
@@ -549,7 +574,7 @@ export function UsageLimitsSection({
             className="min-h-[46px] justify-center"
             onPress={() => void tryOpenExternalUrl(link.url)}
           >
-            <Text className="text-sm font-t3-medium text-primary">
+            <Text className="text-sm font-t3-medium text-primary-text">
               <T>Manage usage</T>
             </Text>
           </Pressable>

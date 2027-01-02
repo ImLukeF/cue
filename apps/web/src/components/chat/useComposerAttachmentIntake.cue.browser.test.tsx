@@ -46,6 +46,7 @@ it("removes a referenced image and its references without asking", async () => {
   const draft = () => useComposerDraftStore.getState().getComposerDraft(target);
 
   const input = {
+    isPasteAsTextShortcutTaken: () => false,
     activeThreadId: ThreadId.make("thread"),
     activePendingProgress: null,
     activePendingIsResponding: false,

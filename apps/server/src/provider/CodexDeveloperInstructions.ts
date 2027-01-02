@@ -37,6 +37,8 @@ export interface T3CodeToolAvailability {
   readonly toolCallHints?: ReadonlyArray<ToolCallHint>;
   readonly nativeSubagents?: boolean;
   readonly homeWidgets?: boolean;
+  /** Its brief comes with its messages, so it gets none of the general sections. */
+  readonly captain?: boolean;
 }
 
 const normalizeAvailability = (
@@ -112,9 +114,10 @@ export function buildCodexAdditionalContext(
   toolsAvailable: boolean | T3CodeToolAvailability = true,
 ): Record<string, V2AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
-  const tools = toolInstructions(availability);
-  const orchestration = availability.orchestration !== false;
-  const toolCallHints = availability.toolCallHints ?? [];
+  const captain = availability.captain === true;
+  const tools = captain ? "" : toolInstructions(availability);
+  const orchestration = !captain && availability.orchestration !== false;
+  const toolCallHints = captain ? [] : (availability.toolCallHints ?? []);
   const userInstructions = currentUserInstructionsBlock();
   const userInstructionEntries = (() => {
     if (!userInstructions) return {};
@@ -144,7 +147,12 @@ export function buildCodexAdditionalContext(
       : {}),
     t3_code_runtime: {
       kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime, omitUserInstructions: true }),
+      value: buildRuntimeInstructions({
+        harness: "Codex",
+        ...runtime,
+        omitUserInstructions: true,
+        pullRequestLinking: !captain,
+      }),
     },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
     ...(toolCallHints.length > 0

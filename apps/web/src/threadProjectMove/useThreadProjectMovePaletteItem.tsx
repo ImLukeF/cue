@@ -1,3 +1,4 @@
+import { findOwningStudio } from "@t3tools/client-runtime/studio-threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
@@ -32,6 +33,7 @@ export function useThreadProjectMovePaletteItem(
     AuthOrchestrationOperateScope,
   );
   if (threadRef === null || thread === null || thread.archivedAt !== null) return null;
+  if (findOwningStudio(projects, thread) !== null) return null;
   const targets = threadProjectMoveTargets(projects, thread);
   const unavailableReason = canOperate
     ? m(threadProjectMoveUnavailableReason(thread, targets))

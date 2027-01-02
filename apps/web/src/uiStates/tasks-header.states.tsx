@@ -29,12 +29,6 @@ vi.mock("../../../../packages/tasks-web/src/environmentApi.ts", async (importOri
   usePlannerAvailability: () => null,
 }));
 
-// A second computer, asleep, named as the sidebar's Computers section names it.
-vi.mock("../sidebarComputers/useSidebarComputers.ts", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useComputerName: () => "DESKTOP-UPI195K",
-}));
-
 const ENVIRONMENT_ID = EnvironmentId.make("environment-ui-states");
 const ASLEEP_ENVIRONMENT_ID = EnvironmentId.make("environment-ui-states-asleep");
 const PROJECT: TasksViewProps["projects"][number] = {

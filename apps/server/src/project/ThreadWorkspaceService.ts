@@ -21,6 +21,7 @@ import {
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import { isUnreachableFolder } from "../workspace/WorkspacePaths.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -128,7 +129,16 @@ const make = Effect.gen(function* () {
       }
     }
 
+    // Promotion moves scheduled tasks first. Check every chat's Studio ownership before that write.
+    const sourceProjects = new Set<ProjectId>();
     for (const candidate of moveSet.values()) {
+      sourceProjects.add(candidate.projectId);
+      if (candidate.lineage.rootThreadId !== candidate.id) {
+        const root = yield* threads
+          .getThreadRecords(candidate.lineage.rootThreadId, [])
+          .pipe(Effect.mapError(fail("Could not read the parent chat.")));
+        sourceProjects.add(root.thread.projectId);
+      }
       const records = yield* threads
         .getThreadRecords(candidate.id, ["runs", "runtimeRequests"], UNFINISHED_WORK_RECORD_FILTER)
         .pipe(Effect.mapError(fail(`Could not read "${candidate.title}".`)));
@@ -139,9 +149,23 @@ const make = Effect.gen(function* () {
       }
     }
 
+    const checkProject = Effect.fn("ThreadWorkspaceService.checkPromotionProject")(function* (
+      id: ProjectId,
+    ) {
+      const row = yield* projects
+        .getById(id, { includeDeleted: true })
+        .pipe(Effect.mapError(fail("Could not read the project's Studio settings.")));
+      if (Option.getOrUndefined(row)?.studioMainThreadId != null) {
+        return yield* new ThreadWorkspaceError({
+          reason: "Chats cannot move into or out of a Studio.",
+        });
+      }
+    });
+    for (const id of sourceProjects) yield* checkProject(id);
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
         const projectId = yield* createProject(thread.title, folder);
+        if (moveSet.size > 0) yield* checkProject(projectId);
         yield* scheduledTasks
           .moveThreadTasks({ threadIds: [...moveSet.keys()], projectId })
           .pipe(Effect.mapError(fail("Could not move the thread's scheduled tasks.")));
@@ -186,6 +210,21 @@ const make = Effect.gen(function* () {
       );
   });
 
+  const folderExists = (folder: string) =>
+    fileSystem.stat(folder).pipe(
+      Effect.map((stat) => stat.type === "Directory"),
+      Effect.catch((error) =>
+        isUnreachableFolder(error)
+          ? Effect.succeed(false)
+          : Effect.fail(
+              new ThreadWorkspaceError({
+                reason: `Could not check the thread's folder: ${folder}`,
+                cause: error,
+              }),
+            ),
+      ),
+    );
+
   const moves = yield* KeyedLock.make<ThreadId>();
   const moveWorkspace: ThreadWorkspaceService["Service"]["moveWorkspace"] = Effect.fn(
     "ThreadWorkspaceService.moveWorkspace",
@@ -207,8 +246,25 @@ const make = Effect.gen(function* () {
           reason: "This thread cannot change workspace.",
         });
       }
-      if (thread.lineage.sideChat && (target.type === "project" || target.type === "scratch")) {
+      if (thread.lineage.sideChat && target.type === "project") {
         return yield* new ThreadWorkspaceError({ reason: "Side chats cannot change projects." });
+      }
+      // A retry after a failed task update is already in No project. Reuse its folder below.
+      const recoverToScratch =
+        thread.lineage.sideChat &&
+        target.type === "scratch" &&
+        !(yield* managedFolders.isScratchProject(thread.projectId));
+      if (recoverToScratch) {
+        const folder =
+          thread.worktreePath ??
+          Option.getOrUndefined(
+            yield* projects
+              .getById(thread.projectId)
+              .pipe(Effect.mapError(fail("Could not read the thread's project."))),
+          )?.workspaceRoot;
+        if (folder === undefined || (yield* folderExists(folder))) {
+          return yield* new ThreadWorkspaceError({ reason: "Side chats cannot change projects." });
+        }
       }
       const blocker = yield* threads
         .getThreadRecords(threadId, ["runs", "runtimeRequests"], UNFINISHED_WORK_RECORD_FILTER)
@@ -339,19 +395,7 @@ const make = Effect.gen(function* () {
       } else if (isScratch) {
         if (thread.projectId === projectId && thread.worktreePath !== null) {
           const existingPath = thread.worktreePath;
-          const exists = yield* fileSystem.stat(existingPath).pipe(
-            Effect.map((stat) => stat.type === "Directory"),
-            Effect.catch((error) =>
-              error.reason._tag === "NotFound"
-                ? Effect.succeed(false)
-                : Effect.fail(
-                    new ThreadWorkspaceError({
-                      reason: `Could not check the thread's folder: ${existingPath}`,
-                      cause: error,
-                    }),
-                  ),
-            ),
-          );
+          const exists = yield* folderExists(existingPath);
           if (exists) worktreePath = existingPath;
         }
         worktreePath ??= yield* managedFolders
@@ -377,17 +421,30 @@ const make = Effect.gen(function* () {
               worktreePath,
               expectedProjectId: thread.projectId,
               expectedWorktreePath: thread.worktreePath,
+              ...(recoverToScratch ? { recoverToScratch: true } : {}),
             })
             .pipe(Effect.mapError(workspaceFailure("Could not change the thread's workspace.")));
-          yield* scheduledTasks
-            .moveThreadTasks({ threadIds: [threadId], projectId })
-            .pipe(
-              Effect.mapError(
-                fail(
-                  "The thread moved, but its scheduled tasks could not be updated. Retry the move.",
-                ),
+          // Read after the commit, which a retry no longer repeats for the threads that followed.
+          // A folder change moved the thread alone, and a child can be in another project.
+          const followed =
+            directoryTarget === null
+              ? threads.getThreadIdsMovingWith(threadId).pipe(
+                  Effect.flatMap(Effect.forEach((id) => threads.getThreadShell(id))),
+                  Effect.map((shells) =>
+                    shells.flatMap((shell) => (shell?.projectId === projectId ? [shell.id] : [])),
+                  ),
+                )
+              : Effect.succeed([]);
+          yield* followed.pipe(
+            Effect.flatMap((nested) =>
+              scheduledTasks.moveThreadTasks({ threadIds: [threadId, ...nested], projectId }),
+            ),
+            Effect.mapError(
+              fail(
+                "The thread moved, but its scheduled tasks could not be updated. Retry the move.",
               ),
-            );
+            ),
+          );
         }),
       );
       return { projectId, cwd: worktreePath ?? project.workspaceRoot };

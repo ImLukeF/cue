@@ -298,6 +298,7 @@ describe("task output", () => {
     };
     const quote = (
       <AssistantCitationEmbed
+        threadRef={null}
         citation={{
           version: 1,
           environmentId,

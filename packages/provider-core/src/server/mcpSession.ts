@@ -1,4 +1,4 @@
-import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import type { ResolvedMcpServer, ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -105,7 +105,11 @@ export interface McpProviderSessionConfig {
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   readonly mcpProject?:
-    | { readonly id: ProjectId; readonly servers: ReadonlySet<string> }
+    | {
+        readonly id: ProjectId;
+        readonly servers: ReadonlySet<string>;
+        readonly toolOverrides?: ThreadToolOverrides | undefined;
+      }
     | undefined;
   /**
    * MCP gateway: whether T3 must sign this routed server in again before it can serve it.
@@ -114,11 +118,18 @@ export interface McpProviderSessionConfig {
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
 }
 
+/**
+ * A captain only talks and coordinates. Its brief is all it hears from T3 Code, so adapters leave
+ * the general instructions out, and the agent's own tools too where the provider can.
+ */
+export const isCaptainSession = (
+  session: Pick<McpProviderSessionConfig, "capabilities"> | undefined,
+): boolean => session?.capabilities?.has("captain") === true;
 /** Whether a session with this MCP config gets the orchestration block. */
 export function wantsOrchestrationInstructions(
-  config: Pick<McpProviderSessionConfig, "orchestrationInstructions"> | undefined,
+  config: Pick<McpProviderSessionConfig, "orchestrationInstructions" | "capabilities"> | undefined,
 ): boolean {
-  return config !== undefined && config.orchestrationInstructions !== false;
+  return config !== undefined && !isCaptainSession(config) && config.orchestrationInstructions !== false;
 }
 
 export function withAgentDeviceEnvironment(

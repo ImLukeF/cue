@@ -42,6 +42,7 @@ export function SubagentPeekHost() {
     target && threadRef
       ? {
           hostRef: target.parentRef ?? threadRef,
+          focusComposer: noop,
           openToolDiff: noop,
           runShellCommand: noop,
         }

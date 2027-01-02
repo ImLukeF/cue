@@ -13,7 +13,7 @@ import {
 } from "../commandPaletteStore";
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { projectEnvironment } from "./projects";
+import { environmentProjects, projectEnvironment } from "./projects";
 import { serverEnvironment } from "./server";
 
 export const canMoveThreadWorkspaceAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -29,7 +29,7 @@ export interface ThreadWorkspaceDialogRequest {
   readonly id: number;
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
-  /** Preselected destination, set when the thread was dropped on a project folder. */
+  /** Listed first, set when the thread was dropped on a project folder. */
   readonly projectId?: ProjectId;
 }
 
@@ -82,10 +82,10 @@ export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest
 
 /** The limits "Move to project" in the thread menu and a drop on a project folder share. */
 export function canMoveThreadWorkspace(
-  thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
+  thread: Pick<EnvironmentThreadShell, "id" | "projectId" | "environmentId" | "lineage" | "handoff">,
 ) {
   return (
-    threadCanChangeProject(thread) &&
-    appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId))
+    appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId)) &&
+    threadCanChangeProject(thread, appAtomRegistry.get(environmentProjects.projectsAtom))
   );
 }

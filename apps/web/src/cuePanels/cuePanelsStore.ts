@@ -165,7 +165,7 @@ export function getCuePanelsState(): CuePanelsState {
   return state;
 }
 
-export function subscribeCuePanels(listener: () => void): () => void {
+function subscribeCuePanels(listener: () => void): () => void {
   listeners.add(listener);
   subscriberCount += 1;
   if (subscriberCount === 1 && typeof window !== "undefined") {

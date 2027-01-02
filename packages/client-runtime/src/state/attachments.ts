@@ -33,6 +33,7 @@ import {
   translatableMessage,
 } from "../errors/translatable.ts";
 import { isLostTransportCause } from "../rpc/client.ts";
+import { attachmentUploadAdvice } from "./attachmentUploads.ts";
 import { createCheckHttpOriginCommand } from "./connections.ts";
 import {
   createEnvironmentRpcCommand,
@@ -171,7 +172,7 @@ export function attachmentUploadStatusError(
         httpStatus: status,
         ...translatableDetail(detail),
       })
-    : new AttachmentUploadRejectedError({ status, ...translatableMessage(detail) });
+    : new AttachmentUploadRejectedError({ status, ...translatableMessage(attachmentUploadAdvice(status) ?? detail) });
 }
 
 const isRejectedUpload = (error: unknown): boolean =>
@@ -344,6 +345,21 @@ export type FileAttachmentCapability = NonNullable<
   ExecutionEnvironmentCapabilities["fileAttachments"]
 >;
 
+/** The largest file a server takes: null when it takes none, the contract's cap until its config is known. */
+export function serverFileAttachmentLimit(
+  config:
+    | {
+        readonly environment: {
+          readonly capabilities: { readonly fileAttachments?: FileAttachmentCapability };
+        };
+      }
+    | null
+    | undefined,
+): number | null {
+  if (!config) return PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;
+  return fileAttachmentUploadBytes(config.environment.capabilities.fileAttachments) ?? null;
+}
+
 /**
  * The largest file a client may upload. A server that takes chunks takes a large file on any route;
  * an older one offers more than the usual cap only to a client whose own route is direct.
@@ -478,6 +494,23 @@ export function previewFileMimeType(input: {
       ? imageMimeTypeFromBytes(input.head)
       : null;
   return sniffed ?? reported;
+}
+
+interface AttachmentSource {
+  /** The client's own handle on the bytes, compared by identity. */
+  readonly file?: object | null | undefined;
+  readonly uploadedAttachmentId?: string | undefined;
+  readonly uploadEnvironmentId?: EnvironmentId | undefined;
+}
+
+/** Name, type and size can match an edited copy; only these prove two attachments are one file. */
+export function isSameAttachmentFile(a: AttachmentSource, b: AttachmentSource): boolean {
+  return (
+    (a.file != null && a.file === b.file) ||
+    (a.uploadedAttachmentId !== undefined &&
+      a.uploadedAttachmentId === b.uploadedAttachmentId &&
+      a.uploadEnvironmentId === b.uploadEnvironmentId)
+  );
 }
 
 /**

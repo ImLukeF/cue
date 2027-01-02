@@ -77,6 +77,7 @@ export function useStudioActions() {
       const plan = planProjectRemoval(
         {
           members: [studio],
+          checkouts: [studio],
           groupMemberCount: 1,
           hasOtherMembers: false,
           displayName: studio.title,

@@ -270,7 +270,7 @@ function renderSidebarHeader() {
           searchQuery=""
           onSearchQueryChange={() => undefined}
           onSearchKeyDown={() => undefined}
-          onSearchFocus={() => undefined}
+          onSearchClick={() => undefined}
           isSearching={false}
           searchResultKeys={[]}
           searchHighlight={createSearchHighlight()}

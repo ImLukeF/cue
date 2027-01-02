@@ -373,6 +373,7 @@ function ContextPage(props: PageProps) {
     const removal = planProjectRemoval(
       {
         members: [studio],
+        checkouts: [studio],
         groupMemberCount: 1,
         hasOtherMembers: false,
         displayName: studio.title,

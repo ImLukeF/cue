@@ -237,7 +237,7 @@ function ThreadSidebarUnderTest() {
             searchQuery=""
             onSearchQueryChange={noop}
             onSearchKeyDown={noop}
-            onSearchFocus={noop}
+            onSearchClick={noop}
             isSearching={false}
             searchResultKeys={[]}
             searchHighlight={createSearchHighlight()}
@@ -298,7 +298,7 @@ function SearchRowUnderTest() {
         searchQuery=""
         onSearchQueryChange={noop}
         onSearchKeyDown={noop}
-        onSearchFocus={noop}
+        onSearchClick={noop}
         isSearching={false}
         searchResultKeys={[]}
         searchHighlight={createSearchHighlight()}

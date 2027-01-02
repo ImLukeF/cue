@@ -2,6 +2,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { isMoveThreadTarget } from "@t3tools/client-runtime/state/project-grouping";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ShellThreadStatus } from "@t3tools/contracts/orchestrationV2";
 import { msg } from "gt-react";
@@ -52,10 +53,10 @@ function threadProjectMoveBlocker(thread: ThreadProjectMoveSubject): string | nu
 /** The other projects on the thread's own computer, by name, with Scratch last as "No project". */
 export function threadProjectMoveTargets(
   projects: ReadonlyArray<EnvironmentProject>,
-  thread: Pick<ThreadProjectMoveSubject, "environmentId" | "projectId">,
+  thread: Pick<ThreadProjectMoveSubject, "environmentId" | "projectId" | "worktreePath">,
 ): ReadonlyArray<ThreadProjectMoveTarget> {
-  const candidates = projects.filter(
-    (project) => project.environmentId === thread.environmentId && project.id !== thread.projectId,
+  const candidates = projects.filter((project) =>
+    isMoveThreadTarget(project, thread.environmentId, thread),
   );
   const named = candidates
     .filter((project) => project.isScratch !== true)

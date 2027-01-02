@@ -37,7 +37,6 @@ import {
   parseThemeCollection,
   parseThemeFile as parseSharedThemeFile,
   parseThemeSyntax,
-  renameTheme as renameSharedTheme,
   THEME_FILE_VERSION,
   type ThemeFile,
 } from "@t3tools/shared/themeFile";
@@ -87,8 +86,6 @@ export {
   THEME_COLOR_ROLES,
   CUE_THEME,
   CUE_BRAND_THEMES,
-  CUE_DARK_THEME_ID,
-  CUE_LIGHT_THEME_ID,
 };
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 export {
@@ -124,7 +121,7 @@ export const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
 export const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
 export const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
 export const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
-export const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
+const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
 
 const LEGACY_T3_CHAT_DARK_THEME_ID = "t3-chat-dark";
 
@@ -821,11 +818,6 @@ export function removeCustomThemes(themeIds: ReadonlyArray<string>): void {
 
 export function parseThemeFile(value: unknown, resolve?: MessageResolver): ThemeDefinition {
   return parseSharedThemeFile(value, resolve);
-}
-
-/** A copy of `theme` under `name` and the id it derives. The collection stays behind. */
-export function renameTheme(theme: ThemeDefinition, name: string): ThemeDefinition {
-  return renameSharedTheme(theme, name);
 }
 
 function canonicalizeThemeDefinition(theme: ThemeDefinition): ThemeDefinition {

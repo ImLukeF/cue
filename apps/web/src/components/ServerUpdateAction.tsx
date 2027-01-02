@@ -15,6 +15,7 @@ import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
 import {
+  refusedUpdateReason,
   serverUpdateFailureText,
   splitMoreInfoLink,
   type ServerUpdateStage,
@@ -263,6 +264,7 @@ export function ServerUpdatesAction({
         releaseAvailability(target.targetVersion) !== "pending") &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
+      refusedUpdateReason(serverConfigs.get(target.environmentId), target.targetVersion) === null &&
       !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
   );
   const handleUpdate = async () => {
@@ -361,7 +363,9 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
+  const serverConfig = useServerConfigs().get(environmentId);
+  const serverVersion = serverConfig?.environment.serverVersion;
+  const refusal = refusedUpdateReason(serverConfig, targetVersion);
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
@@ -470,6 +474,21 @@ export function ServerUpdateAction({
       </SharedTooltipTrigger>
     ) : (
       <span className="text-muted-foreground text-xs">{buildingNote}</span>
+    );
+  }
+
+  if (refusal !== null) {
+    const { text } = splitMoreInfoLink(refusal);
+    return appearance === "icon" ? (
+      <ManagedControl reason={text}>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={text} disabled>
+          <CircleArrowUpIcon className="size-3.5" />
+        </Button>
+      </ManagedControl>
+    ) : (
+      <span className="text-muted-foreground text-xs">
+        <ServerUpdateErrorText message={refusal} />
+      </span>
     );
   }
 

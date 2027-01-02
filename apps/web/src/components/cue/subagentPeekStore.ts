@@ -27,11 +27,11 @@ export function closeSubagentPeek(): void {
   emit();
 }
 
-export function getSubagentPeekTarget(): SubagentPeekTarget | null {
+function getSubagentPeekTarget(): SubagentPeekTarget | null {
   return currentTarget;
 }
 
-export function subscribeSubagentPeek(listener: () => void): () => void {
+function subscribeSubagentPeek(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

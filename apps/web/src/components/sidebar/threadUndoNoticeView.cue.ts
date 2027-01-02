@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { part, plural, useGT } from "gt-react";
-import { AlarmClockIcon, ArchiveIcon, CircleCheckIcon, PinOffIcon, Trash2Icon } from "lucide-react";
+import { AlarmClockIcon, ArchiveIcon, CircleCheckIcon, PinOffIcon, ShipWheelIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
@@ -15,6 +15,8 @@ const UNDO_ICONS = {
   Snoozed: AlarmClockIcon,
   Settled: CircleCheckIcon,
   Unpinned: PinOffIcon,
+  MovedToCaptain: ShipWheelIcon,
+  RemovedFromCaptain: ShipWheelIcon,
   Discarded: Trash2Icon,
 } as const;
 
@@ -59,6 +61,22 @@ function undoNoticeLabel(
           "=1": "Unpinned",
           one: part`Unpinned ${{ count }}`,
           other: part`Unpinned ${{ count }}`,
+        },
+      )}`;
+    case "MovedToCaptain":
+      return gt`${plural(
+        { count },
+        {
+          "=1": "Moved",
+          other: part`Moved ${{ count }}`,
+        },
+      )}`;
+    case "RemovedFromCaptain":
+      return gt`${plural(
+        { count },
+        {
+          "=1": "Removed",
+          other: part`Removed ${{ count }}`,
         },
       )}`;
     case "Discarded":

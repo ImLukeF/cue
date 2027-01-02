@@ -139,14 +139,3 @@ export function useSidebarComputers(
     ];
   });
 }
-
-/** The name the sidebar uses for a computer, for labels outside the Computers section. */
-export function useComputerName(environmentId: EnvironmentId): string | null {
-  const gt = useGT();
-  const { environments } = useEnvironments();
-  const primaryId = usePrimaryEnvironmentId();
-  const presentation = environments.find(
-    (environment) => environment.environmentId === environmentId,
-  );
-  return presentation === undefined ? null : computerName(presentation, primaryId, gt);
-}

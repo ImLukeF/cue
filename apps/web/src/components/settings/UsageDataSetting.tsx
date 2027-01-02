@@ -14,7 +14,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow } from "./settingsLayout";
 
 /** The server's usage data choice, with what locks it; null until it is read. */
-export function useTelemetryPreference(environmentId: EnvironmentId) {
+function useTelemetryPreference(environmentId: EnvironmentId) {
   const [preference, setPreference] = useState<TelemetryPreference | null>(null);
   const getPreference = useAtomCommand(serverEnvironment.getTelemetryPreference, {
     reportFailure: false,

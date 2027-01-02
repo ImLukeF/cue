@@ -1,3 +1,4 @@
+import { updateNewChat } from "../../state/newChat.ts";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -13,16 +14,26 @@ import {
   isProviderSkillUserInvocable,
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
+  skillReloadRefresh,
 } from "@t3tools/client-runtime/providerSkills";
-import { atomCommandFailureMessage, executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import {
+  readDraftSelection,
+  saveDraftSelection,
+} from "@t3tools/client-runtime/composer-editor/selection";
+import {
+  atomCommandFailureMessage,
+  executeAtomQuery,
+  runAtomCommand,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
   composerRunsDraftLocally,
   FORK_UNAVAILABLE,
 } from "@t3tools/client-runtime/state/composer-dispatch";
-import type {
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
+import {
+  hasNewApproval,
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { fileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { isBackgroundWorkRefusal } from "@t3tools/client-runtime/state/thread-execution";
@@ -44,6 +55,7 @@ import type {
   OrchestrationMessageContext,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2PromptSuggestion } from "@t3tools/contracts/orchestrationV2";
 import {
   collectAssistantCitations,
@@ -65,9 +77,14 @@ import {
   isClearComposerCommand,
   isForkComposerCommand,
   isTriggerAtPromptStart,
+  parseCaptainCommand,
   parseSideChatCommand,
   replaceTextRange,
 } from "@t3tools/shared/composerTrigger";
+import {
+  codexArtifactTemplatePromptToAppend,
+  type CodexArtifactTemplate,
+} from "@t3tools/shared/codexArtifactTemplates";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { trimMessageText } from "@t3tools/shared/model";
@@ -92,15 +109,12 @@ import { Text, View, type ViewRef } from "nitro-ui-renderer";
 
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { Button } from "../../ui/Button.tsx";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
-import {
-  buildModelOptions,
-  findModelOption,
-  isModelSelectionUnavailable,
-} from "../modelPicker/modelOptions.ts";
-import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
+import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
+import { ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   addPastedImages,
@@ -147,6 +161,7 @@ import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
+  clearQueuedEditExitNotice,
   composerDraftKey,
   endQueuedRunEdit,
   isCurrentQueuedRunEdit,
@@ -155,6 +170,7 @@ import {
   removeQueuedRunEditAttachment,
   saveQueuedRunEdit,
   type ThreadRunControls,
+  useQueuedEditExitNotice,
   useQueuedRunEdit,
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
@@ -180,6 +196,7 @@ import { fillPendingSecretRequest } from "./AgentRequestCards.tsx";
 import {
   pastedSecretReferenceFiles,
   pastedSecretsInEdit,
+  removePastedSecrets,
   secretRequestPrivacyNote,
 } from "@t3tools/client-runtime/secret-request";
 import {
@@ -212,7 +229,7 @@ import {
   FOLLOW_UP_ACTION_SUBTITLE,
 } from "./sendPresentation.ts";
 import { resolveComposerSendPresentation } from "./sendPresentation.ts";
-import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { m as mNow, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 import { useBarLineBeside } from "../../ui/bottomInsets.ts";
@@ -230,6 +247,7 @@ const MIN_MEASURABLE_WIDTH = 3 * FONT_SIZE;
 // An expanded draft's text clears the pill's rounded edge.
 const EXPANDED_TEXT_INSET = 14;
 const EDITOR_FILL_LAYOUT = { flex: 1 } as const;
+const ANDROID_EXPANDED_LAYOUT = { flex: 1, paddingTop: TEXT_INSET } as const;
 
 type Selection = { readonly start: number; readonly end: number };
 
@@ -252,46 +270,45 @@ function RoundButton(props: {
   readonly enabled?: boolean;
   /** A spinner in place of the icon; presses do nothing. */
   readonly busy?: boolean;
-  readonly tone?: "danger";
-  /** A native menu over the button, opened by a long press. */
+  readonly tone?: "danger" | "secondary";
+  /** A native menu over the button, opened by a long press. It takes the taps: give it `onPress`. */
   readonly menu?: React.ReactNode;
 }) {
   const theme = useTheme();
   const busy = props.busy === true;
   const enabled = (props.enabled ?? true) && !busy;
   const danger = props.tone === "danger";
+  const secondary = props.tone === "secondary";
   const sendSize = props.large ? 42 : 30;
   const sendIconSize = props.large ? 19 : 15;
   const iconSize = props.large ? 20 : 18;
-  return (
-    <Pressable
-      onPress={() => {
-        if (enabled) props.onPress();
-      }}
-      // The menu over the button brings its own title.
-      accessibilityTitle={props.menu ? undefined : props.title}
-      layout={{
-        width: props.filled && props.large ? 52 : BUTTON,
-        height: BUTTON,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      {props.filled ? (
+  const layout = {
+    width: props.filled && props.large ? 52 : BUTTON,
+    height: BUTTON,
+    justifyContent: "center",
+    alignItems: "center",
+  } as const;
+  const content = (
+    <>
+      {props.filled || (secondary && !busy) ? (
         <View
           layout={{
             width: sendSize,
             height: sendSize,
             justifyContent: "center",
             alignItems: "center",
+            ...(secondary ? { borderWidth: 1 } : {}),
           }}
           style={{
+            ...(secondary ? { borderColor: theme.secondaryFillBorder } : {}),
             background:
               !enabled && !busy
                 ? theme.composerSendDisabled
                 : danger
                   ? theme.dangerBackground
-                  : theme.primary,
+                  : secondary
+                    ? theme.secondaryFill
+                    : theme.primary,
             cornerRadius: sendSize / 2,
           }}
         >
@@ -301,7 +318,15 @@ function RoundButton(props: {
             <Icon
               name={props.icon}
               size={sendIconSize}
-              color={!enabled ? theme.tertiary : danger ? theme.danger : theme.primaryForeground}
+              color={
+                !enabled
+                  ? theme.tertiary
+                  : danger
+                    ? theme.danger
+                    : secondary
+                      ? theme.secondaryFillForeground
+                      : theme.primaryForeground
+              }
             />
           )}
         </View>
@@ -314,7 +339,27 @@ function RoundButton(props: {
           color={enabled ? theme.foreground : theme.tertiary}
         />
       )}
-      {props.menu}
+    </>
+  );
+  // The menu's native button covers this one and takes its taps. Android shows a parent's
+  // recognizer every touch its children take, so a Pressable here would press a second time.
+  if (props.menu) {
+    return (
+      <View layout={layout}>
+        {content}
+        {props.menu}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={() => {
+        if (enabled) props.onPress();
+      }}
+      accessibilityTitle={props.title}
+      layout={layout}
+    >
+      {content}
     </Pressable>
   );
 }
@@ -459,6 +504,7 @@ function ComposerNotice(props: {
   readonly text: string;
   readonly detail?: string;
   readonly tone?: "danger";
+  readonly onRetry?: (() => void) | undefined;
   readonly onDismiss?: () => void;
 }) {
   const theme = useTheme();
@@ -485,6 +531,11 @@ function ComposerNotice(props: {
           </Text>
         ) : null}
       </View>
+      {props.onRetry ? (
+        <View>
+          <Button label={m(msg("Retry"))} compact onPress={props.onRetry} />
+        </View>
+      ) : null}
       {props.onDismiss ? (
         <Pressable
           onPress={props.onDismiss}
@@ -498,15 +549,24 @@ function ComposerNotice(props: {
   );
 }
 
-/** The model the next message runs on; opens the picker. Spelled out only on a multi-line draft. */
-function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compact: boolean }) {
+function ModelChip(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly compact: boolean;
+  readonly summary: ReturnType<typeof useModelSummary>;
+}) {
   const theme = useTheme();
-  const summary = useModelSummary(props.threadRef);
+  const { summary } = props;
   const title = summary.effortLabel ? `${summary.label} · ${summary.effortLabel}` : summary.label;
   return (
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
-      accessibilityTitle={props.compact ? title : undefined}
+      accessibilityTitle={
+        !props.compact
+          ? undefined
+          : summary.badge?.showBadge
+            ? `${title}, ${summary.badge.displayName}`
+            : title
+      }
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -520,7 +580,16 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
       }}
     >
       {summary.driver === null ? null : (
-        <ProviderIcon driver={summary.driver} iconUrl={summary.iconUrl} size={16} />
+        <ProviderInstanceIcon
+          driver={summary.driver}
+          iconUrl={summary.iconUrl}
+          displayName={summary.badge?.displayName ?? ""}
+          accentColor={summary.badge?.accentColor}
+          badgeText={summary.badge?.initials}
+          showBadge={summary.badge?.showBadge === true}
+          surfaceColor={theme.composerSurface}
+          size={16}
+        />
       )}
       {props.compact ? null : (
         <Text
@@ -545,6 +614,7 @@ const draftLoaders = new Map<
   {
     /** The draft in the editor: the thread's, or that of a queued message being edited. */
     readonly draftKey: string;
+    readonly editable: boolean;
     readonly replace: (text: string, start?: number, end?: number) => void;
     readonly selection: RefObject<Selection | null>;
     readonly editor: RefObject<ComposerEditorHandle | null>;
@@ -598,6 +668,37 @@ export function insertComposerCitation(ref: ScopedThreadRef, citation: Assistant
   if (!assistantCitationDraftWithinLimit(next)) return false;
   setComposerDraftText(key, next);
   return true;
+}
+
+/** Adds a template's use prompt to the end of the draft the composer shows, and focuses it there. */
+export function appendComposerTemplate(
+  ref: ScopedThreadRef,
+  template: CodexArtifactTemplate,
+): void {
+  const loader = draftLoaders.get(draftKeyOf(ref));
+  if (loader?.editable === false) {
+    void showAlert(mNow(msg("Try again in a moment.")), "");
+    return;
+  }
+  const draftKey = loader?.draftKey ?? composerDraftKey(ref);
+  const editor = loader?.editor.current;
+  // Typed text can be in the editor before its change event reaches the draft.
+  const current = editor?.readDocument().text ?? readComposerDraft(draftKey).text;
+  const prompt = codexArtifactTemplatePromptToAppend(current, template);
+  if (prompt !== null) {
+    const next = `${current}${leadingBoundary(current, current.length)}${prompt}`;
+    if (!assistantCitationDraftWithinLimit(next)) {
+      void showAlert(
+        mNow(msg("Could not add template")),
+        mNow(msg("This template would make the message too long to send. Shorten the draft.")),
+      );
+      return;
+    }
+    if (loader) loader.replace(next);
+    else setComposerDraftText(draftKey, next);
+  }
+  editor?.focus();
+  if (prompt === null) editor?.setSelection(current.length, current.length);
 }
 
 /** The thread's glass composer: a growing multi-line draft, dictation and send. */
@@ -712,6 +813,7 @@ export const Composer = memo(function Composer(props: {
     inlineWidth: 0,
   });
   const savingEdit = useQueuedRunEditSaving(props.threadRef);
+  const editExitNotice = useQueuedEditExitNotice(props.run ? props.threadRef : null);
   // Resolved once and shared, so the command menu and its hooks don't each subscribe again.
   const picks = useThreadPicks(props.threadRef);
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined, picks);
@@ -778,6 +880,7 @@ export const Composer = memo(function Composer(props: {
 
   const track = (text: string, range: Selection | null) => {
     selection.current = range;
+    if (range) saveDraftSelection(draftKey, text, range);
     const previous =
       trackedTrigger.current?.draftKey === draftKey ? trackedTrigger.current.snapshot : null;
     const next = triggerAt(text, range, previous);
@@ -824,12 +927,14 @@ export const Composer = memo(function Composer(props: {
     replaceDraft(readComposerDraft(draftKey).text);
   };
 
+  const loadingPasteRef = useRef(false);
   const latestMenuEdit = useRef<ComposerMenuEdit>(() => false);
   useLayoutEffect(() => {
     latestMenuEdit.current = (menuTrigger, replacement, expectedDraftKey) => {
       if (
         expectedDraftKey !== undefined &&
         (draftKey !== expectedDraftKey ||
+          loadingPasteRef.current ||
           !navigation.isFocused() ||
           menuTrigger !== trigger ||
           !sameComposerTrigger(
@@ -901,7 +1006,6 @@ export const Composer = memo(function Composer(props: {
     connected && isModelSelectionUnavailable(picks.config, picks.selection, picks.projectId);
   const attachments = useDraftAttachments(draftKey);
   const [loadingPaste, setLoadingPaste] = useState(false);
-  const loadingPasteRef = useRef(false);
   const importsPending = useDraftImportsPending(draftKey) || loadingPaste;
   // A keyboard submit can arrive before React sees an import start or the new attachments.
   const attachmentsCurrent = () =>
@@ -954,6 +1058,19 @@ export const Composer = memo(function Composer(props: {
     const paste = pastedSecretsInEdit(previous, next);
     if (paste === null) return;
     const key = draftKey;
+    const takePasteOut = () => {
+      // A transcript can land while the alert is up, or another draft can open.
+      const taken =
+        latestDraftKey.current === key ? removePastedSecrets(draftRef.current, next, paste) : null;
+      if (taken !== null) latestReplaceDraft.current(taken.text, taken.caret);
+      else {
+        void showAlert(
+          m(msg("Could not save the secret. Try again.")),
+          m(msg("Your edit is still in the composer.")),
+        );
+      }
+      return taken;
+    };
     const [only] = paste.secrets;
     // A lone key answers the agent's pending request, as on web, and leaves the draft as it was.
     if (
@@ -961,11 +1078,12 @@ export const Composer = memo(function Composer(props: {
       only !== undefined &&
       paste.secrets.length === 1 &&
       paste.text === "" &&
-      fillPendingSecretRequest(environmentId, props.threadRef.threadId, only.value, () => {
-        // Taken only once the request is confirmed; a cancelled one leaves the paste as typed.
-        if (latestDraftKey.current !== key || draftRef.current !== next) return;
-        latestReplaceDraft.current(next.slice(0, paste.start) + next.slice(paste.end), paste.start);
-      })
+      fillPendingSecretRequest(
+        environmentId,
+        props.threadRef.threadId,
+        only.value,
+        () => takePasteOut() !== null,
+      )
     ) {
       return;
     }
@@ -973,11 +1091,9 @@ export const Composer = memo(function Composer(props: {
     securingPaste.current = true;
     void confirmSecurePaste(paste)
       .then(async (confirmed) => {
-        // An edit made while the alert was up leaves the paste as typed.
-        if (!confirmed || latestDraftKey.current !== key || draftRef.current !== next) return;
-        const removed = next.slice(0, paste.start) + paste.text + next.slice(paste.end);
-        const caret = paste.start + paste.text.length;
-        latestReplaceDraft.current(removed, caret);
+        const taken = confirmed ? takePasteOut() : null;
+        if (taken === null) return;
+        const { text: removed, caret } = taken;
         setSavingPaste(true);
         const references = await storePastedKeys({
           environmentId,
@@ -1003,19 +1119,12 @@ export const Composer = memo(function Composer(props: {
   const maxAudioBytes = fileAttachmentUploadBytes(
     picks.config?.environment.capabilities.fileAttachments,
   );
-  const audioModel =
-    queuedEdit && !queuedEdit.followsThreadSelection
-      ? findModelOption(
-          picks.config,
-          buildModelOptions(picks.config, queuedEdit.modelSelection, picks.projectId),
-          queuedEdit.modelSelection,
-        )
-      : picks.current;
+  const summary = useModelSummary(picks.current, picks.selection);
   const acceptsAudio =
-    dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
+    dictationEnabled && maxAudioBytes !== undefined && picks.current?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
   const dictation = useDictation({
-    disabled: !canEdit,
+    disabled: !canEdit || savingPaste,
     ownerKey: composerKey,
     recordingHandler:
       acceptsAudio && rawAudioEnabled
@@ -1024,7 +1133,7 @@ export const Composer = memo(function Composer(props: {
               key: composerDraftKey(props.threadRef),
               environmentId,
               path,
-              driver: audioModel?.driver,
+              driver: picks.current?.driver,
               durationMillis,
               capabilities: picks.config?.environment.capabilities,
               selectableModels: picks.options,
@@ -1174,6 +1283,7 @@ export const Composer = memo(function Composer(props: {
     environmentId,
     [...keptAttachments.map(({ id }) => ({ id })), ...attachments],
     uploadStatuses,
+    m,
   );
   const reviewCommentCount = useAtomValue(pendingReviewCommentsAtom(props.threadRef), (comments) =>
     props.run === undefined ? 0 : comments.length,
@@ -1202,6 +1312,7 @@ export const Composer = memo(function Composer(props: {
     codexFeedback: local.codexFeedback && !redirectsApproval,
     fork: local.handlesFork,
     freshSession: local.offersFreshSession && !redirectsApproval,
+    captain: local.becomeCaptain !== undefined,
   });
   const presentation = resolveComposerSendPresentation(
     {
@@ -1241,6 +1352,7 @@ export const Composer = memo(function Composer(props: {
     sendingReviewCommentIds: NonNullable<Parameters<typeof takeReviewComments>[2]>,
   ) => {
     setError(null);
+    clearQueuedEditExitNotice(props.threadRef);
     const approvals = props.run?.approvals ?? [];
     // A redirect's text answers its approval, so a command there is that text.
     const threadCommand =
@@ -1367,6 +1479,22 @@ export const Composer = memo(function Composer(props: {
       setError(failure);
       restoreDraft(text, records, sending, restoreReviewComments);
     };
+    const refreshReloadedSkills = (sentText: string) => {
+      const refresh = skillReloadRefresh({
+        prompt: sentText,
+        environmentId,
+        // A loaded thread can have no shell row, and then no pick; it sends with its stored model.
+        instanceId:
+          picks.selection?.instanceId ??
+          appAtomRegistry.get(environmentThreadDetails.threadAtom(props.threadRef))?.projection
+            .thread.modelSelection.instanceId,
+        cwd,
+      });
+      if (!refresh) return;
+      void runAtomCommand(appAtomRegistry, serverEnvironment.refreshProviders, refresh, {
+        reportFailure: false,
+      });
+    };
     const context: OrchestrationMessageContext | undefined =
       records.length > 0 ? { version: 1, records } : undefined;
     if (props.onSend) {
@@ -1384,6 +1512,13 @@ export const Composer = memo(function Composer(props: {
       if (failure === undefined) return;
       if (failure === null) {
         release();
+        if (
+          sendingReviewCommentIds.size === 0 &&
+          appAtomRegistry.get(environmentPresentations.presentationAtom(environmentId))?.connection
+            .phase === "connected"
+        ) {
+          refreshReloadedSkills(text);
+        }
         return true;
       }
       setHandingOff(false);
@@ -1493,6 +1628,7 @@ export const Composer = memo(function Composer(props: {
       if (freshContext) setFreshSessionPending(composerKey, false);
       // A toggle made while this send was in flight belongs to the next message.
       if (keptFullHistory) setKeepFullHistory(composerKey, false);
+      refreshReloadedSkills(reviewComments.text);
       armLiveActivityForThread(
         props.threadRef,
         reviewComments.text.split("\n")[0]?.slice(0, 60) ?? "",
@@ -1503,8 +1639,8 @@ export const Composer = memo(function Composer(props: {
   const send = async (followUp?: ActiveTurnComposerAction) => {
     if (!canSend || sendInFlightRef.current || !attachmentsCurrent()) return;
     const sending = attachments;
-    const typed = draftRef.current;
-    const text = trimMessageText(typed);
+    let typed = draftRef.current;
+    let text = trimMessageText(typed);
     const records = composerDraftContext(draftKey, text);
     const sendingReviewCommentIds = new Set(
       appAtomRegistry
@@ -1523,6 +1659,23 @@ export const Composer = memo(function Composer(props: {
     setSendInFlight(true);
     let handOffSucceeded = false;
     try {
+      const captainCommand = local.becomeCaptain ? parseCaptainCommand(text) : null;
+      if (captainCommand && local.becomeCaptain) {
+        const became = await local.becomeCaptain();
+        if (!became || draftRef.current !== typed || !attachmentsCurrent()) return;
+        // The role is set, so only the words after the command are left to send, now or on a retry.
+        typed = captainCommand.prompt;
+        text = captainCommand.prompt;
+        replaceDraft(text);
+        if (
+          text === "" &&
+          sending.length === 0 &&
+          records.length === 0 &&
+          sendingReviewCommentIds.size === 0
+        ) {
+          return;
+        }
+      }
       handOffSucceeded =
         (await performSend(followUp, sending, typed, text, records, sendingReviewCommentIds)) ===
         true;
@@ -1537,10 +1690,11 @@ export const Composer = memo(function Composer(props: {
   const queuedFollowUp = useRef<{
     readonly draftKey: string;
     readonly followUp: ActiveTurnComposerAction | undefined;
+    readonly approvals: ReadonlyArray<ThreadPendingApproval>;
   } | null>(null);
   const sendDictation = (followUp?: ActiveTurnComposerAction) => {
     if (canSendDictation && attachmentsCurrent() && dictation.queueSend()) {
-      queuedFollowUp.current = { draftKey, followUp };
+      queuedFollowUp.current = { draftKey, followUp, approvals: props.run?.approvals ?? [] };
     }
   };
   // Cancel only the queued send so the transcript can still reach the editable draft.
@@ -1556,6 +1710,8 @@ export const Composer = memo(function Composer(props: {
     if (!dictation.takeQueuedSend()) return;
     queuedFollowUp.current = null;
     if (queued !== null && queued.draftKey !== draftKey) return;
+    if (queuedEdit === null && hasNewApproval(queued?.approvals ?? [], props.run?.approvals ?? []))
+      return;
     void send(queued?.followUp);
   });
   // Wait until the render includes both the voice result and any late imports.
@@ -1582,31 +1738,47 @@ export const Composer = memo(function Composer(props: {
       ? m(msg("Send feedback to decline this request"))
       : m(msg("Send a message to decline and redirect the agent"))
     : (props.placeholder ?? m(msg("Ask anything")));
-  const message = error ?? attachmentBlock;
+  // What blocks sending comes before the notice, which only a send clears.
+  const message = error ?? attachmentBlock ?? editExitNotice;
   const compatibility = local.provider?.compatibilityAdvisory;
   const advisory =
     compatibility?.message &&
     (compatibility.status === "unsupported" || compatibility.status === "broken")
       ? { message: compatibility.message, broken: compatibility.status === "broken" }
       : null;
-  const offeredPromptSuggestion =
-    draft.length === 0 &&
+  const promptSuggestion =
     editable &&
     controls?.busy !== true &&
     queuedEdit === null &&
     !freshSession &&
     props.run?.promptSuggestion?.runId !== sentOverSuggestionRunId
-      ? (props.run?.promptSuggestion?.text ?? null)
+      ? (props.run?.promptSuggestion ?? null)
       : null;
+  const offerId = promptSuggestion?.runId ?? null;
+  const offeredPromptSuggestion = draft === "" ? (promptSuggestion?.text ?? null) : null;
+  const [suggestionSize, setSuggestionSize] = useState<{
+    runId: RunId;
+    height: number;
+    expanded: boolean;
+  } | null>(null);
+  const measuredRowWidth = useRef(0);
+  // Native won't report the same draft size again when the suggestion goes away.
+  const suggestion = suggestionSize?.runId === offerId ? suggestionSize : null;
+  const expandedForSuggestion = suggestion?.expanded === true;
   // apps/mobile's expanded editor: a multi-line draft takes the row and the controls move below.
-  const expanded = textSize.expanded && (draft !== "" || offeredPromptSuggestion !== null);
+  const expanded = expandedForSuggestion || (draft !== "" && textSize.expanded);
+  const textHeight =
+    draft === ""
+      ? (suggestion?.height ?? textSize.height)
+      : Math.max(textSize.height, expandedForSuggestion ? suggestion.height : 0);
   const suggestionHint = m(msg("Space to use"));
   // A new offer is sized from a native measure before it draws. The editor's own report lands
   // frames later, so the offer would wrap in the one-row composer, then grow and shrink.
   useLayoutEffect(() => {
     const handle = editor.current;
     const row = pillRow.current;
-    if (offeredPromptSuggestion === null || handle === null || row === null) return;
+    if (offeredPromptSuggestion === null || offerId === null) return;
+    if (handle === null || row === null) return;
     if (textSize.inlineWidth === 0) return;
     const inline = handle.measurePlaceholder(
       offeredPromptSuggestion,
@@ -1622,21 +1794,14 @@ export const Composer = memo(function Composer(props: {
           suggestionHint,
           row.getFrame().width - 2 * EXPANDED_TEXT_INSET,
         );
-    setTextSize((size) =>
-      size.height === measured.height && size.expanded === !fitsInline
-        ? size
-        : { height: measured.height, expanded: !fitsInline, inlineWidth: size.inlineWidth },
-    );
-  }, [offeredPromptSuggestion, suggestionHint, textSize.inlineWidth]);
+    setSuggestionSize({ runId: offerId, height: measured.height, expanded: !fitsInline });
+  }, [offeredPromptSuggestion, offerId, suggestionHint, textSize.inlineWidth]);
   const showAttachmentStrip =
     keptAttachments.length > 0 ||
     (expanded && attachments.length > 0) ||
     attachments.some((attachment) => voiceMessageDuration(attachment) !== null);
-  const editorHeight = Math.min(
-    MAX_INPUT_HEIGHT,
-    Math.max(BUTTON, textSize.height + 2 * TEXT_INSET),
-  );
-  const editorScrolls = textSize.height + 2 * TEXT_INSET > MAX_INPUT_HEIGHT;
+  const editorHeight = Math.min(MAX_INPUT_HEIGHT, Math.max(BUTTON, textHeight + 2 * TEXT_INSET));
+  const editorScrolls = textHeight + 2 * TEXT_INSET > MAX_INPUT_HEIGHT;
 
   // apps/mobile's onPasteText: a paste too long for the draft becomes a text attachment.
   const pasteText = async (text: string, state: ComposerEditorState) => {
@@ -1806,7 +1971,7 @@ export const Composer = memo(function Composer(props: {
     <>
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
-      <ModelChip threadRef={props.threadRef} compact={!expanded} />
+      <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton
@@ -1816,10 +1981,13 @@ export const Composer = memo(function Composer(props: {
               ? m(msg("Preparing voice input"))
               : phase === "recording"
                 ? m(msg("Stop voice input"))
-                : m(msg("Start dictation"))
+                : dictation.state.hasRetainedRetry
+                  ? m(msg("Retry dictation"))
+                  : m(msg("Start dictation"))
           }
           onPress={phase === "recording" ? dictation.stop : () => void startVoiceInput()}
           filled={false}
+          {...(phase === "recording" ? { tone: "secondary" as const } : {})}
           large={usesLargeControls}
           enabled={!dictation.sendQueued && (recording || editable)}
           busy={dictationBusy}
@@ -1902,7 +2070,13 @@ export const Composer = memo(function Composer(props: {
     <View
       ref={(view) => {
         if (view === null) return;
-        draftLoaders.set(composerKey, { draftKey, replace: showDraft, selection, editor });
+        draftLoaders.set(composerKey, {
+          draftKey,
+          editable,
+          replace: showDraft,
+          selection,
+          editor,
+        });
         citationInserters.set(composerKey, (citation) => latestInsertCitation.current(citation));
         return () => {
           draftLoaders.delete(composerKey);
@@ -2007,6 +2181,17 @@ export const Composer = memo(function Composer(props: {
           onDismiss={() => setFreshSessionPending(composerKey, false)}
         />
       ) : null}
+      {local.startsAsCaptain ? (
+        <ComposerNotice
+          icon="square.stack.3d.up"
+          text={m(
+            msg(
+              "This thread starts as a captain. It runs other threads for you and messages you when it matters.",
+            ),
+          )}
+          onDismiss={() => updateNewChat({ captain: false })}
+        />
+      ) : null}
       {usageOpenedAt === null ? null : (
         <ComposerUsageLimits
           threadRef={props.threadRef}
@@ -2024,6 +2209,7 @@ export const Composer = memo(function Composer(props: {
             icon="exclamationmark.circle"
             text={dictation.state.error}
             tone="danger"
+            onRetry={dictation.canRetry ? dictation.start : undefined}
             onDismiss={dictation.cancel}
           />
         )
@@ -2073,7 +2259,7 @@ export const Composer = memo(function Composer(props: {
                 fontSize={FONT_SIZE}
                 font={uiFonts.regular}
                 lineHeight={LINE_HEIGHT}
-                contentInsetVertical={TEXT_INSET}
+                contentInsetVertical={Platform.OS === "android" && !expanded ? 0 : TEXT_INSET}
                 editable={editable}
                 scrollEnabled={editorScrolls}
                 enterBehavior={composerEnterBehavior}
@@ -2091,6 +2277,7 @@ export const Composer = memo(function Composer(props: {
                 onAttach={(handle) => {
                   editor.current = handle;
                   const text = draftRef.current;
+                  selection.current ??= readDraftSelection(draftKey, text);
                   handle.setDocument(
                     {
                       text,
@@ -2110,10 +2297,7 @@ export const Composer = memo(function Composer(props: {
                     offeredPromptSuggestion !== null &&
                     (state.text === " " || state.text === "\u3000")
                   ) {
-                    const end = offeredPromptSuggestion.length;
                     replaceDraft(offeredPromptSuggestion);
-                    // UIKit places its caret after the typed space once this edit returns.
-                    requestAnimationFrame(() => editor.current?.setSelection(end, end));
                     return;
                   }
                   const previous = draftRef.current;
@@ -2155,9 +2339,17 @@ export const Composer = memo(function Composer(props: {
                 onPasteText={(text, state) => void pasteText(text, state)}
                 onChipPress={openChip}
                 onContentSizeChange={(width, height, viewWidth) => {
+                  // The editor changes width when it expands. Only a resize of the whole row
+                  // invalidates both the suggestion and the saved inline width.
+                  const rowWidth = pillRow.current?.getFrame().width ?? 0;
+                  const resized = Math.abs(measuredRowWidth.current - rowWidth) > 1;
+                  if (resized) {
+                    measuredRowWidth.current = rowWidth;
+                    setSuggestionSize(null);
+                  }
                   setTextSize((size) =>
                     nextComposerTextSize(
-                      size,
+                      { ...size, expanded, inlineWidth: resized ? 0 : size.inlineWidth },
                       { width, height, viewWidth },
                       draftRef.current || (offeredPromptSuggestion ?? ""),
                       {
@@ -2167,7 +2359,11 @@ export const Composer = memo(function Composer(props: {
                     ),
                   );
                 }}
-                layout={EDITOR_FILL_LAYOUT}
+                layout={
+                  Platform.OS === "android" && expanded && !editorScrolls
+                    ? ANDROID_EXPANDED_LAYOUT
+                    : EDITOR_FILL_LAYOUT
+                }
               />
             </View>
             {expanded ? null : (

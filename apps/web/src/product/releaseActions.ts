@@ -69,6 +69,7 @@ export function registerReleaseTrigger(trigger: ReleaseTrigger): () => void {
   };
 }
 
+/** @public Observe changes to the tasks-web release bridge. */
 export function subscribeReleaseTrigger(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -76,6 +77,7 @@ export function subscribeReleaseTrigger(listener: () => void): () => void {
   };
 }
 
+/** @public The release action registered by tasks-web while mounted. */
 export function readReleaseTrigger(): ReleaseTrigger | null {
   return activeReleaseTrigger;
 }

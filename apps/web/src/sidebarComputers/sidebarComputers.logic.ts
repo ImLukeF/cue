@@ -76,13 +76,6 @@ export function filterIdsToComputerScope(
   return scope === null ? ids : ids.filter((id) => scope.has(id));
 }
 
-export function filterMapToComputerScope<V>(
-  map: ReadonlyMap<EnvironmentId, V>,
-  scope: ReadonlySet<EnvironmentId> | null,
-): ReadonlyMap<EnvironmentId, V> {
-  return scope === null ? map : new Map([...map].filter(([id]) => scope.has(id)));
-}
-
 /**
  * Project keys (`${environmentId}:${projectId}`) a project-keyed list (drafts)
  * shows: the project scope, narrowed to the selected computer.
