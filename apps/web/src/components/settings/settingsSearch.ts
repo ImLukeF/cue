@@ -148,6 +148,9 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
 export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
+  get "/settings/diffs"() {
+    return SETTINGS_SECTION_LABELS["/settings/diffs"];
+  },
   "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
   "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
@@ -284,7 +287,7 @@ function pullRequestSearchTerms(withPullRequests: string, withoutPullRequests: s
   return [isProductFeatureShown("pullRequests") ? withPullRequests : withoutPullRequests];
 }
 
-const SETTINGS_ROWS = [
+const SETTINGS_SEARCH_ITEMS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -1978,7 +1981,7 @@ const SETTINGS_ROWS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
-export type SettingsSearchItemId = (typeof SETTINGS_ROWS)[number]["id"];
+export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 
 // Panels take their section headings from here, so search finds each row by the heading shown above it.
 const SETTINGS_SUBSECTIONS = {
@@ -2211,12 +2214,9 @@ const headingByRow = new Map<string, string | Msg>(
   ),
 );
 
-const SETTINGS_SEARCH_ITEMS = SETTINGS_ROWS.map((item: SettingsSearchItem) => {
-  const heading = headingByRow.get(item.id);
-  return heading ? { ...item, searchTerms: [heading, ...(item.searchTerms ?? [])] } : item;
-});
-
-const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));
+const SEARCH_ITEMS_BY_ID = new Map<string, SettingsSearchItem>(
+  SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const),
+);
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
   "/settings/diagnostics": "environment",
@@ -2428,14 +2428,20 @@ export function searchSettings(
       const displayedTitle = normalizeSearchText(translate(item.title));
       const navLabel = SETTINGS_NAV_LABELS[item.to];
       const displayedNavLabel = translate(navLabel);
+      // Spreading a row while building the index freezes its product-specific labels and terms.
+      const heading = headingByRow.get(item.id);
+      const terms = item.searchTerms ?? [];
       const fields = [
         title,
         normalizeSearchText(mSource(SETTINGS_SECTION_LABELS[item.to])),
         displayedTitle,
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
         normalizeSearchText(displayedNavLabel),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
+        ...(heading
+          ? [normalizeSearchText(mSource(heading)), normalizeSearchText(translate(heading))]
+          : []),
+        ...terms.map((term) => normalizeSearchText(mSource(term))),
+        ...terms.map((term) => normalizeSearchText(translate(term))),
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
