@@ -854,7 +854,7 @@ describe("DesktopUpdates", () => {
   // regression: #20103 Squirrel.Mac renamed the app on a channel switch and could not relaunch it
   it.effect("keeps the installed macOS app name when installing an update", () => {
     const harness = makeHarness();
-    const statePath = `/tmp/t3-desktop-updates-home-${process.pid}/Library/Caches/com.t3tools.t3code.ShipIt/ShipItState.plist`;
+    const statePath = `/tmp/t3-desktop-updates-home-${process.pid}/Library/Caches/app.cue.desktop.ShipIt/ShipItState.plist`;
     const staged = {
       targetBundleURL: "file:///Applications/Cue%20(Nightly).app/",
       launchAfterInstallation: false,
@@ -966,7 +966,7 @@ describe("DesktopUpdates", () => {
         assert.equal(failed.errorContext, "install");
         assert.equal(
           failed.message,
-          "Desktop updater install operation reported an error. Error: native installer refused",
+          "Cue couldn't install the update. You're still on this version, so try again. Error: native installer refused",
         );
 
         assert.deepEqual(starts, [wsl.id]);

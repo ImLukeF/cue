@@ -201,7 +201,7 @@ describe("DesktopClerk", () => {
       name: "packaged Linux",
       isDevelopment: false,
       platform: "linux" as const,
-      userData: "/tmp/app-data/t3code-v2",
+      userData: "/tmp/app-data/Cue",
       linux: {
         isDevelopment: false,
         linuxDesktopEntryName: "com.t3tools.T3Code.desktop",
@@ -490,14 +490,14 @@ describe("DesktopClerk", () => {
     return Effect.gen(function* () {
       const clerk = yield* DesktopClerk.DesktopClerk;
       assert.deepEqual(requestSingleInstanceLockMock.mock.calls, [
-        [{ stageLabel: "Beta", execPath: "/opt/T3-Beta.AppImage" }],
+        [{ stageLabel: "Alpha", execPath: "/opt/Cue-Alpha.AppImage" }],
       ]);
       yield* clerk.configure({ relaunch });
 
       // Clerk OAuth callbacks on the app scheme never trigger a channel-switch prompt.
       listeners.get("second-instance")!(
         {},
-        ["nightly", "t3code://app/?__clerk_oauth_attempt=abc"],
+        ["nightly", "cue://app/?__clerk_oauth_attempt=abc"],
         "/tmp",
         nightly,
       );
@@ -539,7 +539,7 @@ describe("DesktopClerk", () => {
           NodePathLayer.layer,
         ),
       ),
-      Effect.provideService(HostProcess.Environment, { APPIMAGE: "/opt/T3-Beta.AppImage" }),
+      Effect.provideService(HostProcess.Environment, { APPIMAGE: "/opt/Cue-Alpha.AppImage" }),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronDialog.ElectronDialog, electronDialog),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
