@@ -481,7 +481,12 @@ describe("Spec: Environment Shell Synchronization", () => {
         Shell.releaseConfig(relay, { awaitPhase: "connected" }),
         Shell.acceptSub(relay, {
           match: { afterSequence: HTTP_SEQUENCE + 1, knownProjectIdentities: "identities-2" },
-          without: ["omitIdleSubagents", "omitOlderSettled"],
+          without: [
+            "omitIdleSubagents",
+            "omitOlderSettled",
+            "omitIdleHidden",
+            "omitOlderDelegatedTasks",
+          ],
         }),
         Shell.push(relay, Shell.synced()),
         Shell.expectLive(relay, { sequence: HTTP_SEQUENCE + 1 }),

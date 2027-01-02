@@ -74,6 +74,7 @@ const FAMILY_ORIGIN: Persistence.ShellCacheOrigin = {
 const FAMILY_FLAGS = {
   omitIdleSubagents: true,
   omitOlderSettled: true,
+  omitIdleHidden: true,
   omitOlderDelegatedTasks: true,
 } as const;
 const FAMILY_CAPABILITIES = {
@@ -98,6 +99,7 @@ type RecordedShellSub = RecordedRpcSubscription<OrchestrationV2ShellStreamItemTy
 interface RecordedHttpShellQuery {
   readonly omitIdleSubagents: boolean;
   readonly omitOlderSettled: boolean;
+  readonly omitIdleHidden?: true;
   readonly omitOlderDelegatedTasks?: true;
   readonly resumeFrom: number | undefined;
 }
@@ -228,6 +230,7 @@ const requireSub = (state: ClientStoryState, box: HostRef, name?: string): Recor
 const parseHttpShellQuery = (url: URL): RecordedHttpShellQuery => ({
   omitIdleSubagents: url.searchParams.get("omitIdleSubagents") === "1",
   omitOlderSettled: url.searchParams.get("omitOlderSettled") === "1",
+  ...(url.searchParams.get("omitIdleHidden") === "1" ? { omitIdleHidden: true as const } : {}),
   ...(url.searchParams.get("omitOlderDelegatedTasks") === "1"
     ? { omitOlderDelegatedTasks: true as const }
     : {}),
