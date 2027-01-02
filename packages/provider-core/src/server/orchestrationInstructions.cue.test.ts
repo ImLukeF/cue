@@ -25,7 +25,7 @@ describe("T3 orchestration provider instructions", () => {
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "never mean one");
     assert.include(
       T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "Every new delegate review or re-check is a new",
+      "Reviews and re-checks: a new `delegate_task` by default",
     );
   });
 
