@@ -106,6 +106,10 @@ try {
   const page =
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   try {
+    const welcome = page.getByRole("dialog", { name: "Welcome to Cue" });
+    await page.addLocatorHandler(welcome, async () => {
+      await welcome.getByRole("button", { name: "Skip", exact: true }).click();
+    });
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
     await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
