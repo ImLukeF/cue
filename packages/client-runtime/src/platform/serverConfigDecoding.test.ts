@@ -132,6 +132,7 @@ it.effect("reads stored providers as the server config contract does", () =>
         skills: [{ name: "review", path: "/skills/review", enabled: true }],
       },
       storedProvider,
+      { ...storedProvider, instanceId: "future", statusReason: "future-reason" },
     ]);
 
     const config = Option.getOrThrow(yield* decodeStoredServerConfig(raw, ENVIRONMENT_ID));
@@ -140,7 +141,12 @@ it.effect("reads stored providers as the server config contract does", () =>
       "codex",
       "claude",
       "stored",
+      "future",
     ]);
+    expect(config.providers.at(-1)).not.toHaveProperty("statusReason");
+    expect(readStoredProvider({ ...storedProvider, statusReason: "auth" })?.statusReason).toBe(
+      "auth",
+    );
     expect(readStoredProvider(storedProvider)).toBeDefined();
   }),
 );

@@ -6,6 +6,7 @@ import {
   ServerProvider,
   ServerProviderSkill,
   ServerProviderSlashCommand,
+  ServerProviderStatusReason,
 } from "@t3tools/contracts/server";
 import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "@t3tools/contracts/settings";
 import { KEYBINDINGS_DEFAULTS_DIGEST } from "@t3tools/shared/keybindings";
@@ -158,14 +159,21 @@ const codecFields = {
 const CODEC_FIELDS = Object.keys(codecFields) as ReadonlyArray<keyof typeof codecFields>;
 const readModels = makeJsonRowReader(ServerProvider.fields.models);
 /** Undefined for a provider that is not in the form this app stores. */
-export const readStoredProvider = makeJsonRowReader(ServerProvider, {
-  // Their default only fills in a missing key, which goes to the codec.
-  slashCommands: makeJsonRowReader(Schema.Array(ServerProviderSlashCommand)),
-  skills: makeJsonRowReader(Schema.Array(ServerProviderSkill)),
-  // Machines with the same version of an agent have the same list.
-  models: oncePerValue(readModels),
-  ...codecFields,
-});
+export const readStoredProvider = makeJsonRowReader(
+  Schema.Struct({
+    ...ServerProvider.fields,
+    // Stored rows omit unknown reasons. Leave future values to the forward-compatible codec.
+    statusReason: Schema.optionalKey(ServerProviderStatusReason),
+  }),
+  {
+    // Their default only fills in a missing key, which goes to the codec.
+    slashCommands: makeJsonRowReader(Schema.Array(ServerProviderSlashCommand)),
+    skills: makeJsonRowReader(Schema.Array(ServerProviderSkill)),
+    // Machines with the same version of an agent have the same list.
+    models: oncePerValue(readModels),
+    ...codecFields,
+  },
+);
 
 /**
  * Whether `decoded` still holds all of `json`, at every depth. Lenient fields drop an entry or fall
