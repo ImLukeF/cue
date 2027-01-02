@@ -41,7 +41,7 @@ export function WorktreeLocationRow(props: {
       placeholder={
         props.field.mixed
           ? gt({ context: "values differ across targets" })`Mixed`
-          : gt({ context: "worktrees go in the T3 home folder" })`Default`
+          : gt({ context: "worktrees go in the Cue home folder" })`Default`
       }
       disabled={props.disabled}
     />

@@ -205,7 +205,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
             return yield* errorEnvelope !== null
               ? rpcBridgeError(errorEnvelope.error, errorEnvelope)
               : new AcpMcpOverAcpError({
-                  message: `T3 Code MCP endpoint responded with HTTP ${response.status}.`,
+                  message: `Cue MCP endpoint responded with HTTP ${response.status}.`,
                 });
           }
           const payloads = [...(yield* Stream.runCollect(responsePayloads(response, bridgeError)))];

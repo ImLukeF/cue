@@ -1,6 +1,6 @@
 # Antigravity
 
-Choose **Set up** on Welcome or enable **Settings → Providers → Antigravity**. Use `agy` 1.5.1+ on the host or install the managed runtime (allow 1.25 GiB free). Choose **Sign in** and complete browser sign-in. For a remote host paste Google's completion code or full URL into T3 Code. Use **Command** to pin an executable and update custom installations manually.
+Choose **Set up** on Welcome or enable **Settings → Providers → Antigravity**. Use `agy` 1.5.1+ on the host or install the managed runtime (allow 1.25 GiB free). Choose **Sign in** and complete browser sign-in. For a remote host paste Google's completion code or full URL into Cue. Use **Command** to pin an executable and update custom installations manually.
 
 ## Sign-in methods
 

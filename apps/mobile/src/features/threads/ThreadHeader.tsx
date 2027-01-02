@@ -264,9 +264,10 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const terminalActions = terminalMenu && serversMenu
-    ? { ...terminalMenu, items: [...terminalMenu.items, serversMenu] }
-    : terminalMenu;
+  const terminalActions =
+    terminalMenu && serversMenu
+      ? { ...terminalMenu, items: [...terminalMenu.items, serversMenu] }
+      : terminalMenu;
   menuItems.push(...(props.activityMenu?.items ?? []));
   const isStudioMain = studio?.kind === "main";
   if (isStudioMain && terminalActions) {

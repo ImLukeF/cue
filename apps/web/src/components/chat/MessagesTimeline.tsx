@@ -1337,7 +1337,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     if (restoringThreadPosition || state?.data !== rows) return;
     // A thread left scrolled up can reopen on an old copy too short to scroll. Its end is not
     // one the reader reached, so it must not re-arm follow or replace the remembered position.
-    if (!((syncing || awaitingSync) && !liveFollowEnabled && timelineEndBandCoversScrollRange(state))) {
+    if (!(
+      (syncing || awaitingSync) &&
+      !liveFollowEnabled &&
+      timelineEndBandCoversScrollRange(state)
+    )) {
       const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
       if (isAtEnd !== undefined && !citationPositioning) {
         onIsAtEndChange(isAtEnd);

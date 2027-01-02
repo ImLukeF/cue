@@ -98,7 +98,7 @@ export function SettingsEnvironmentsRouteScreen() {
   const showListError = () => {
     if (listError === null) return;
     const traceId = relayDiscovery.errorTraceId;
-    Dialog.alert(gt`Could not load ${{ product: "T3 Connect" }} environments`, listError, [
+    Dialog.alert(gt`Could not load ${{ product: "Cue Connect" }} environments`, listError, [
       { text: gt`Close`, style: "cancel" },
       { text: gt`Try again`, onPress: () => void controller.refreshRelayEnvironments() },
       ...(traceId === null
@@ -157,7 +157,7 @@ export function SettingsEnvironmentsRouteScreen() {
             </SettingsSection>
           )}
           {available.length === 0 && listError === null && !loading ? null : (
-            <SettingsSection separated title={gt`On your ${{ product: "T3 Connect" }} account`}>
+            <SettingsSection separated title={gt`On your ${{ product: "Cue Connect" }} account`}>
               {available.map((entry) => (
                 <AvailableEnvironmentRow
                   key={entry.environment.environmentId}

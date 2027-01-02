@@ -840,7 +840,8 @@ const executionFailure = (error: EventOf<"session.execution.failed">["data"]["er
         message: usageLimitMessage("OpenCode", readable),
         code: error.type,
         class: "usage_limit",
-        resetAt: claudeUsageLimit(error.message)?.resetAt ?? usageLimitResetAt(error.response?.body),
+        resetAt:
+          claudeUsageLimit(error.message)?.resetAt ?? usageLimitResetAt(error.response?.body),
         detail: readable,
       })
     : makeNativeProviderFailure({ driver: OPENCODE_PROVIDER, text: readable, code: error.type });
@@ -3042,7 +3043,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           Effect.catch((cause) => {
             instructions.sessions.delete(sessionId);
             return Effect.logWarning(
-              "Could not give an OpenCode subagent T3 Code's instructions.",
+              "Could not give an OpenCode subagent Cue's instructions.",
               cause,
             );
           }),
@@ -5751,7 +5752,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                         ended.error === undefined
                           ? makeProviderFailure({
                               message:
-                                "OpenCode ended the turn with an error while T3 Code was reconnecting.",
+                                "OpenCode ended the turn with an error while Cue was reconnecting.",
                               class: "provider_error",
                             })
                           : executionFailure(ended.error),
@@ -6343,7 +6344,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       const missing = new ProviderAdapter.ProviderAdapterProtocolError({
         driver: OPENCODE_PROVIDER,
-        detail: "T3 Code could not locate the exact turn boundary in this OpenCode conversation.",
+        detail: "Cue could not locate the exact turn boundary in this OpenCode conversation.",
       });
       // OpenCode puts finished wakes before the foreground prompt. T3 replays them after it.
       // Only the last replay includes the whole group in both histories.
@@ -6887,12 +6888,19 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (forSubagents !== state.subagentInstructions?.value) {
         state.subagentInstructions = { value: forSubagents, sessions: new Set() };
       }
-      const instructions = [withGuidance(
-        buildRuntimeInstructions({
-          ...runtime,
-          model: turnInput.modelSelection.model,
-          reasoningEffort: variant,
-        })), currentFreeAgentSetupBlock(turnInput.modelSelection.model), turnInput.turnInstructions].filter(Boolean).join("\n\n");
+      const instructions = [
+        withGuidance(
+          buildRuntimeInstructions({
+            ...runtime,
+            model: turnInput.modelSelection.model,
+            reasoningEffort: variant,
+          }),
+        ),
+        currentFreeAgentSetupBlock(turnInput.modelSelection.model),
+        turnInput.turnInstructions,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       if (instructions !== state.instructions) {
         yield* client.session.instructions.entry.put({
           sessionID: Session.ID.make(sessionId),

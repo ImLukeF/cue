@@ -4023,7 +4023,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     code: error?.name ?? null,
                   });
               if (state === undefined) return;
-              if (!isMessageAbortedError(event) && !state.activeTurn?.stoppedByDecline && state.parentSubagent === null) {
+              if (
+                !isMessageAbortedError(event) &&
+                !state.activeTurn?.stoppedByDecline &&
+                state.parentSubagent === null
+              ) {
                 yield* updateProviderSession("error", failure.message);
               }
               if (state.activeTurn !== null) {

@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { threadCanChangeProject, threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
 import {
   isMoveThreadTarget,
   sortProjectsByGroupOrder,

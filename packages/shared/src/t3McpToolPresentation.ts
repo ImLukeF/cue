@@ -476,11 +476,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "thread-create",
   ),
   t3_thread_delegation_claims: tool(
-    ["Update", "Updating", "Updated", "T3 thread metadata"],
+    ["Update", "Updating", "Updated", "Cue thread metadata"],
     "thread-update",
   ),
   t3_thread_captain_claim: tool(
-    ["Update", "Updating", "Updated", "T3 thread metadata"],
+    ["Update", "Updating", "Updated", "Cue thread metadata"],
     "thread-update",
   ),
   t3_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),

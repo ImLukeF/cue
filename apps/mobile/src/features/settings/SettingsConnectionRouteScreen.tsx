@@ -184,7 +184,7 @@ function Route(props: {
           separated
           footer={
             isPairedOverConnect(route)
-              ? gt`Removed when you sign out of T3 Connect or switch accounts.`
+              ? gt`Removed when you sign out of Cue Connect or switch accounts.`
               : undefined
           }
         >
@@ -207,7 +207,7 @@ function Route(props: {
             oneLine
             detail={
               route.target._tag === "RelayConnectionTarget"
-                ? gt`By ${{ product: "T3 Connect" }}`
+                ? gt`By ${{ product: "Cue Connect" }}`
                 : isLearned(route)
                   ? gt({ context: "how a route was added" })`Automatically`
                   : isPairedOverConnect(route)
@@ -218,7 +218,7 @@ function Route(props: {
         </SettingsSection>
         {canPair ? (
           <SettingsSection
-            footer={gt`Pair directly to keep working on this route when T3 Connect is down.`}
+            footer={gt`Pair directly to keep working on this route when Cue Connect is down.`}
           >
             <ListActionRow
               icon="link"

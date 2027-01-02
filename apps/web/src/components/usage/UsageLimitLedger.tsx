@@ -16,7 +16,11 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { limitPageWindows, type LimitPool, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import {
+  limitPageWindows,
+  type LimitPool,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import {
   moveKeyInOrder,
   orderBySavedKeys,
@@ -34,7 +38,13 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import * as Schema from "effect/Schema";
-import { AlertTriangleIcon, EllipsisIcon, GripVerticalIcon, LockKeyholeIcon, TrendingUpIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  EllipsisIcon,
+  GripVerticalIcon,
+  LockKeyholeIcon,
+  TrendingUpIcon,
+} from "lucide-react";
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 
 import {
@@ -389,11 +399,11 @@ export function UsageLimitLedger({
   );
   const [showOtherModels] = useLocalStorage(SHOW_OTHER_MODELS_KEY, false, Schema.Boolean);
   const { windows, hasOtherModels } = limitPageWindows(pool, showOtherModels);
-  const { rows: defaultRows, fields, names } = ledgerTable(
-    hasOtherModels ? { ...pool, windows } : pool,
-    now,
-    m,
-  );
+  const {
+    rows: defaultRows,
+    fields,
+    names,
+  } = ledgerTable(hasOtherModels ? { ...pool, windows } : pool, now, m);
   const rows = orderBySavedKeys(defaultRows, (row) => row.account.key, savedAccountOrder);
   const rowKeys = rows.map((row) => row.account.key);
   const sortableRows = rows.length > 1;

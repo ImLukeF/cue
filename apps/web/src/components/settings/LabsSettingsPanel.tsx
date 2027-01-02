@@ -159,7 +159,7 @@ function CaptainsRow() {
           settingKeys={["captainsEnabled"]}
           checked={settings.captainsEnabled}
           onCheckedChange={(checked) => updateSettings({ captainsEnabled: Boolean(checked) })}
-          aria-label={gt`T3 Captains`}
+          aria-label={gt`Cue Captains`}
         />
       }
     />
@@ -199,8 +199,8 @@ function KeepRunningInTrayRow() {
       devicePreference
       description={
         navigator.platform.toLowerCase().includes("linux")
-          ? gt`Keep T3 Code in the system tray when closed. Quits normally if no tray exists.`
-          : gt`Keep T3 Code in the system tray when closed so agents stay active.`
+          ? gt`Keep Cue in the system tray when closed. Quits normally if no tray exists.`
+          : gt`Keep Cue in the system tray when closed so agents stay active.`
       }
       status={permissionMessage}
       control={
@@ -306,7 +306,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt`Let guests watch and suggest messages. Sign in to T3 Connect to enable.`}
+      description={gt`Let guests watch and suggest messages. Sign in to Cue Connect to enable.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>

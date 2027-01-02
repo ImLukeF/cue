@@ -1,5 +1,9 @@
 import { useAtomCommand } from "../../state/use-atom-command";
-import { saveMobilePreferences, usageLimitsShowOtherModelsAtom, usageLimitsShowUsedAtom } from "../../state/preferences";
+import {
+  saveMobilePreferences,
+  usageLimitsShowOtherModelsAtom,
+  usageLimitsShowUsedAtom,
+} from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";

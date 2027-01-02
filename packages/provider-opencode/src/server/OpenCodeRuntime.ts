@@ -137,7 +137,7 @@ export class OpenCodeRuntimeError extends Schema.TaggedError<OpenCodeRuntimeErro
 // Classify stderr database locks at exit so callers need not parse diagnostics.
 // Two first starts on a fresh opencode.db both migrate it, and the one that
 // loses fails on a schema statement the other already ran.
-export function classifyStartupExit(stderr: string): OpenCodeStartupFailureReason | undefined {
+function classifyStartupExit(stderr: string): OpenCodeStartupFailureReason | undefined {
   return /SQLITE_BUSY|database is locked|Failed query:\s*(?:CREATE|ALTER|DROP)\s/i.test(stderr)
     ? "databaseLocked"
     : undefined;

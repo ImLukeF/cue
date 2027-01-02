@@ -159,7 +159,7 @@ const layerCapabilities = Layer.succeedContext(
               Effect.fail(
                 new ConnectionTransientError({
                   reason: "timeout",
-                  detail: mNow(msg`The ${{ product: "T3 Connect" }} session is unavailable.`),
+                  detail: mNow(msg`The ${{ product: "Cue Connect" }} session is unavailable.`),
                   hop: "relay",
                 }),
               ),

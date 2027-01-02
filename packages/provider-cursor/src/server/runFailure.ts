@@ -4,11 +4,8 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 
-import {
-  cursorSdkFailureMessage,
-  isCursorAgentSdkRunnerError,
-  isCursorUsageLimitError,
-} from "./CursorAgentSdk.ts";
+import { cursorSdkFailureMessage, isCursorAgentSdkRunnerError } from "./CursorAgentSdk.ts";
+import { cursorLimitKind } from "./limitFailure.ts";
 import { isCursorSdkError } from "./sdk.ts";
 
 export interface CursorFailureReason {
@@ -118,7 +115,7 @@ export function cursorTransportFailure(
   return cursorRunFailure({
     reason,
     model,
-    class: isCursorUsageLimitError(cause) ? "usage_limit" : "transport_error",
+    class: cursorLimitKind(cause) === "usage" ? "usage_limit" : "transport_error",
     cause,
   });
 }

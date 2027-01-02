@@ -173,7 +173,7 @@ export function AccessSettingsSection() {
             linkFailure === null ? null : (
               <SettingsRow
                 key={environmentId}
-                title={gt`Couldn't check T3 Connect`}
+                title={gt`Couldn't check Cue Connect`}
                 description={label}
                 status={
                   <span className="block text-destructive">

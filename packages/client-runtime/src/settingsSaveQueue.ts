@@ -149,7 +149,7 @@ export function droppedSettingKeys(
 }
 
 const UNSUPPORTED_SETTING = msg(
-  "This environment does not support this setting. Update T3 Code on it.",
+  "This environment does not support this setting. Update Cue on it.",
 );
 
 /** Saves run independently, but a second alert must not replace one still on screen. */

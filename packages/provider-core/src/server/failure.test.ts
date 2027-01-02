@@ -72,7 +72,7 @@ it("reports an oversized provider request as not retryable instead of the gatewa
     assert.equal(failure.retryable, false);
     assert.equal(
       failure.message,
-      "This thread's request is too large for the provider (HTTP 413), so retrying fails the same way. Start a fresh session with /clear, or continue in a new thread.",
+      "This thread's request is too large for the agent (HTTP 413), so sending it again fails the same way. Start a fresh session with /clear, or continue in a new thread.",
     );
   }
   for (const message of [
@@ -96,7 +96,10 @@ it("does not expose arbitrary cause messages and preserves explicit messages", (
     "Session expired. Sign in again.",
     { message: "Session expired. Sign in again." },
   ]) {
-    assert.equal(makeProviderFailure({ cause: value }).message, "Provider turn failed.");
+    assert.equal(
+      makeProviderFailure({ cause: value }).message,
+      "The agent stopped with an error it didn't explain. Send the message again; if it repeats, check the agent in Settings.",
+    );
     assert.equal(
       makeProviderFailure({ cause: value, message: "Provider connection closed." }).message,
       "Provider connection closed.",
@@ -154,7 +157,7 @@ it("explains ACP sign-in and MCP startup failures without exposing agent details
 
   assert.equal(
     makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32000)) }).message,
-    "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
+    "The agent needs you to sign in. Sign in from Settings or with the agent's own app or CLI, then send the message again.",
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603, "fetch failed")));
@@ -273,7 +276,7 @@ it("does not expose defect text nested inside a known error category", () => {
       ),
     },
   });
-  assert.include(failure.message, "provider event stream closed unexpectedly");
+  assert.include(failure.message, "The connection to the agent dropped while it was working");
   assert.notInclude(failure.message, "Session rejected:");
   assert.notInclude(failure.message, "nested-secret");
   assert.notInclude(failure.message, "user:pass");

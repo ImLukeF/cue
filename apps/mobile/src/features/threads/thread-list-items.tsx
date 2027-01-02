@@ -1779,7 +1779,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     threadCanChangeProject(thread, projects),
   );
   const canMoveWorkspace =
-    useCanMoveThreadWorkspace(thread.environmentId) && canChangeProject && thread.archivedAt === null;
+    useCanMoveThreadWorkspace(thread.environmentId) &&
+    canChangeProject &&
+    thread.archivedAt === null;
   const navigation = useNavigation();
   const handleOpenIssues = useCallback(() => {
     const issues = thread.issues;

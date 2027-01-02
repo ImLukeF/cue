@@ -358,9 +358,11 @@ export function AssistantCitationChip({
       };
       reconnect();
       const timeline =
-        (isTaskOutputCitation(citation) ? null : view.document.querySelector(
-          `[data-thread-find-key="${CSS.escape(scopedThreadKey(citation))}"]`,
-        )) ??
+        (isTaskOutputCitation(citation)
+          ? null
+          : view.document.querySelector(
+              `[data-thread-find-key="${CSS.escape(scopedThreadKey(citation))}"]`,
+            )) ??
         trigger.closest("[data-chat-canvas]")?.querySelector("[data-timeline-loading]")
           ?.parentElement;
       if (!timeline) return;

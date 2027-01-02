@@ -484,7 +484,13 @@ function SidebarUpdateControl() {
     ]).finally(() => setIsCheckingProviders(false));
     void Promise.allSettled([appCheck, providersChecked]).then(() => {
       setIsActionPending(false);
-      if (!appCheckFailed && !appUpdateFound && !everything.hasUpdates && !everything.hasRefusedServer && everything.uncheckedProvidersNote === null) {
+      if (
+        !appCheckFailed &&
+        !appUpdateFound &&
+        !everything.hasUpdates &&
+        !everything.hasRefusedServer &&
+        everything.uncheckedProvidersNote === null
+      ) {
         toastManager.add(
           stackedThreadToast({
             type: "success",

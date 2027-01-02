@@ -1055,7 +1055,7 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
     Layer.provideMerge(
       Layer.mergeAll(hookInbox.layer, layerAccountEmails, layerQueues, layerSharedCache),
     ),
-      Layer.provideMerge(layerWebPushDeliveries),
+    Layer.provideMerge(layerWebPushDeliveries),
     Layer.provideMerge(identity.layer),
     Layer.provideMerge(http.layer),
     Layer.provideMerge(pglite.layer),

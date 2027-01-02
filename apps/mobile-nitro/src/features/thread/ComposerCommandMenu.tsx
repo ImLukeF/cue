@@ -140,14 +140,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command:
-        | "side"
-        | "btw"
-        | "clear"
-        | "fork"
-        | "captain"
-        | "usage-limits"
-        | "secret";
+      readonly command: "side" | "btw" | "clear" | "fork" | "captain" | "usage-limits" | "secret";
       readonly label: string;
       readonly description: string;
     }

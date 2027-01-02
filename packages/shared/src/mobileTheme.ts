@@ -120,7 +120,8 @@ function readSavedThemeColors(
 ): ThemeColors | null {
   if (typeof value !== "object" || value === null) return null;
   const saved = value as Partial<Record<ThemeColorRole, unknown>>;
-  const fallback = appearance === "dark" ? CUE_MOBILE_DARK_THEME_COLORS : CUE_MOBILE_LIGHT_THEME_COLORS;
+  const fallback =
+    appearance === "dark" ? CUE_MOBILE_DARK_THEME_COLORS : CUE_MOBILE_LIGHT_THEME_COLORS;
   return Object.fromEntries(
     THEME_COLOR_ROLES.map((role) => {
       const color = saved[role];

@@ -1900,7 +1900,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isThreadListSettingShown() && topStatus.icon !== "connection" ? (
       <ThreadStatusLabel status={resolveThreadStatusLabel({ status, isUnread, isWoke })} />
     ) : (
-      <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} workingSince={workingSince} />
+      <ThreadTopStatusLabel
+        topStatus={topStatus}
+        status={status}
+        thread={thread}
+        workingSince={workingSince}
+      />
     )
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {

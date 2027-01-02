@@ -3250,7 +3250,9 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           });
           const threadDisposition = input.threadDisposition ?? "reusable";
           const { keptModel } = input.context;
-          const reported = input.failure ?? makeProviderFailure({ class: "provider_error", driver: CURSOR_DRIVER_KIND });
+          const reported =
+            input.failure ??
+            makeProviderFailure({ class: "provider_error", driver: CURSOR_DRIVER_KIND });
           const resetAt =
             input.status === "failed" &&
             reported.class === "usage_limit" &&
@@ -3623,10 +3625,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             });
           }
           const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback:
-              mcpServers === undefined
-                ? "off"
-                : (turnInput.agentFeedback ?? "off"),
+            agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             reasoningEffort: cursorSdkReasoningEffort(
@@ -3816,7 +3815,8 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               // A captain gets its own instructions and only T3's tools.
               const { captain } = agent;
               const access =
-                mcpServers === undefined || !McpProviderSession.wantsOrchestrationInstructions(mcpSession)
+                mcpServers === undefined ||
+                !McpProviderSession.wantsOrchestrationInstructions(mcpSession)
                   ? undefined
                   : {
                       device: mcpSession?.capabilities?.has("device") === true,
@@ -4137,7 +4137,10 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                       status,
                       ...(status === "failed"
                         ? {
-                            ...(transportFailure === undefined && cursorLimitKind(result.error) === "rate" ? { rateLimited: true } : {}),
+                            ...(transportFailure === undefined &&
+                            cursorLimitKind(result.error) === "rate"
+                              ? { rateLimited: true }
+                              : {}),
                             failure: cursorRunFailure({
                               reason:
                                 transportFailure === undefined

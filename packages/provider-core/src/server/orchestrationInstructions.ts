@@ -28,7 +28,7 @@ export const t3CodeOrchestrationSections = (
 ): ReadonlyArray<string> => [
   `## Cue orchestration
 
-Ordinary coding tasks need no T3 tools. Asked about the running T3 Code app: T3 tools first (\`t3_environment_read\`), then files/web.
+Ordinary coding tasks need no T3 tools. Asked about the running Cue app: T3 tools first (\`t3_environment_read\`), then files/web.
 
 - ${
     nativeSubagents
@@ -221,7 +221,7 @@ const T3_INSTRUCTIONS_CLOSE = "\n</t3_code_instructions>";
  * edited, also after an update changes the guidance.
  */
 const signed = (guidance: string) =>
-  `${guidance}\n\n[T3 Code ${NodeCrypto.createHash("sha256").update(guidance).digest("hex").slice(0, 16)}]`;
+  `${guidance}\n\n[Cue ${NodeCrypto.createHash("sha256").update(guidance).digest("hex").slice(0, 16)}]`;
 
 /**
  * ACP lacks system/developer fields; inject context on first prompt and tool/mode changes.
@@ -252,7 +252,7 @@ const T3_PROMPT_START = /^<(?:user_request|t3_code(?:_orchestration)?_instructio
 // Instructions-first: Cursor's envelope, and ACP conversations from before the request went first.
 const T3_PROMPT_INSTRUCTIONS_ENVELOPE =
   /^<t3_code(?:_orchestration)?_instructions>[\s\S]*?<\/t3_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/d;
-const T3_RUNTIME_START = "<runtime_info>In case you're asked: you are running in T3 Code";
+const T3_RUNTIME_START = "<runtime_info>In case you're asked: you are running in Cue";
 const FEEDBACK_LINES = Object.values(AGENT_FEEDBACK_INSTRUCTIONS).filter((line) => line !== "");
 
 /** Skips an optional `open...close` section; indexOf keeps the scan linear. */
@@ -291,7 +291,7 @@ function requestFirstRange(text: string): readonly [start: number, end: number] 
   const block = text.slice(end + T3_REQUEST_CLOSE.length);
   const blockEnd = block.indexOf(T3_INSTRUCTIONS_CLOSE);
   if (blockEnd === -1) return undefined;
-  const guidanceEnd = block.lastIndexOf("\n\n[T3 Code ", blockEnd);
+  const guidanceEnd = block.lastIndexOf("\n\n[Cue ", blockEnd);
   if (guidanceEnd === -1 || block.slice(0, blockEnd) !== signed(block.slice(0, guidanceEnd))) {
     return undefined;
   }

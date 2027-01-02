@@ -644,9 +644,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.pendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
     (boringSidebarEnabled &&
-      (projects.some(
-        (project) => project.pinnedAt != null && project.archivedAt == null,
-      ) ||
+      (projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         scopedProjectGroup !== null ||
         (threadListLayout.projectFolders?.length ?? 0) > 0));
   const listPaddingBottom = Math.max(

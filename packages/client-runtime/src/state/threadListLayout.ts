@@ -454,9 +454,12 @@ export function getThreadListOrderedSection(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const visible = filterVisibleThreadListThreads(input.threads.filter((thread) => !isHiddenFromMobileThreadList(thread)), {
-    delegatedUnderParent: input.delegatedUnderParent,
-  });
+  const visible = filterVisibleThreadListThreads(
+    input.threads.filter((thread) => !isHiddenFromMobileThreadList(thread)),
+    {
+      delegatedUnderParent: input.delegatedUnderParent,
+    },
+  );
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
   for (const thread of visible) {

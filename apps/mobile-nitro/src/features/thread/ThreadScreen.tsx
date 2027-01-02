@@ -669,7 +669,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     (projects) => shell !== null && threadCanChangeProject(shell, projects),
   );
   const canMoveWorkspace =
-    useCanMoveThreadWorkspace(environmentId) && shell !== null && shell.archivedAt === null && canChangeProject;
+    useCanMoveThreadWorkspace(environmentId) &&
+    shell !== null &&
+    shell.archivedAt === null &&
+    canChangeProject;
   const hostPressure = useThreadHostPressureNote(environmentId, threadId);
   const threadStudio = useAtomValue(threadStudioAtom(threadRef));
   const studio = inspectorPreview === undefined ? threadStudio : null;

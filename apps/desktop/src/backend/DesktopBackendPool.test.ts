@@ -515,7 +515,7 @@ describe("DesktopBackendPool", () => {
                   return { response: buttons.indexOf(choice), checkboxChecked: false };
                 }),
               onErrorBox: (_title, content) => {
-                assert.include(content, `t3 service uninstall --base-dir "${homeDirectory}"`);
+                assert.include(content, `cue service uninstall --base-dir "${homeDirectory}"`);
                 return Deferred.succeed(ended, "uninstall advice").pipe(Effect.asVoid);
               },
               onQuit: Deferred.succeed(ended, "quit").pipe(Effect.asVoid),

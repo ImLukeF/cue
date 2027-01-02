@@ -4481,11 +4481,11 @@ export default function ChatView(props: ChatViewProps) {
           ? () =>
               useRightPanelStore.getState().openStudioWorkspace(activeThreadRef, "studio-threads")
           : activeCaptain !== null
-          ? // The captain's own list is the thread details, which closing the panel uncovers.
-            toggleRightPanelStable
-          : subagentsSurfaceAvailable
-            ? addSubagentsSurfaceStable
-            : undefined
+            ? // The captain's own list is the thread details, which closing the panel uncovers.
+              toggleRightPanelStable
+            : subagentsSurfaceAvailable
+              ? addSubagentsSurfaceStable
+              : undefined
       }
       onOpenInMainView={openSurfaceInMainView}
       terminal={{

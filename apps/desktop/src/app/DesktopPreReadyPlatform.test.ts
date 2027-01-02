@@ -182,10 +182,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.include(identity.desktopEntry ?? "", "Name=Cue");
         assert.include(identity.desktopEntry ?? "", "StartupNotify=true");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/cue;");
-        assert.include(
-          identity.desktopEntry ?? "",
-          "Icon=/xdg/icons/app.cue.desktop.desktop.png",
-        );
+        assert.include(identity.desktopEntry ?? "", "Icon=/xdg/icons/app.cue.desktop.desktop.png");
         assert.equal(
           copyFileSyncMock.mock.calls.length,
           0,

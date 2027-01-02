@@ -190,7 +190,9 @@ export function useComposerAttachmentActions(props: {
       ? m(msg("Could not attach file"))
       : m(msg("Could not paste images"));
     const maxFileBytes =
-      capabilities?.fileAttachments === undefined ? undefined : PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;
+      capabilities?.fileAttachments === undefined
+        ? undefined
+        : PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;
     return withDraftOperation(key, async (operation) => {
       const { signal } = operation;
       operation.startAttachmentImport();

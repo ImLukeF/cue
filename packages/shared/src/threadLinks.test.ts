@@ -536,7 +536,7 @@ describe("hosted thread links", () => {
       [`[[[ [old](${hosted})`, `[[[ ${relabeled}`],
       [`\\\\[old](${hosted})`, `\\\\${relabeled}`],
       [`\\\\\\\\[old](${hosted})`, `\\\\\\\\${relabeled}`],
-      [`\\[old](${hosted})`, `\\[old](${relabeled})`],
+      [`\\[old](${hosted})`],
       [`\\[ ${hosted} ](https://example.com)`, `\\[ ${relabeled} ](https://example.com)`],
       ["\\[old](t3-thread://v2/there/t1) \\<t3-thread://v2/there/t1>"],
     ] as const) {
@@ -550,8 +550,8 @@ describe("hosted thread links", () => {
   it("resolves thread links after script punctuation that ends another URL", () => {
     const title = titlesIn({ e1: { t1: "One", t2: "Two", "thread:_review_:0": "Review" } });
     const relabel = (markdown: string) => relabelThreadLinks(markdown, local, title);
-    const one = "https://app.t3.codes/threads/e1/t1";
-    const two = "https://app.t3.codes/threads/e1/t2";
+    const one = "https://cue.heyparley.app/threads/e1/t1";
+    const two = "https://cue.heyparley.app/threads/e1/t2";
     for (const [source, expected] of [
       [`请看${one}、${two}。`, "请看[One](t3-thread://v2/e1/t1)、[Two](t3-thread://v2/e1/t2)。"],
       [`见www.example.com/a.b（${two}）`, "见www.example.com/a.b（[Two](t3-thread://v2/e1/t2)）"],

@@ -172,7 +172,10 @@ export function attachmentUploadStatusError(
         httpStatus: status,
         ...translatableDetail(detail),
       })
-    : new AttachmentUploadRejectedError({ status, ...translatableMessage(attachmentUploadAdvice(status) ?? detail) });
+    : new AttachmentUploadRejectedError({
+        status,
+        ...translatableMessage(attachmentUploadAdvice(status) ?? detail),
+      });
 }
 
 const isRejectedUpload = (error: unknown): boolean =>

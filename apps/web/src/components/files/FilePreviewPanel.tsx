@@ -2462,37 +2462,38 @@ function FilePreviewPanelContent({
             keptDocuments.length > 0 && previewPath && "relative",
           )}
         >
-          {threadRef && keptDocuments.map((path) => {
-            const shown = path === previewPath;
-            const documentPath = resolveLiteralFilePath(path, cwd);
-            return (
-              <KeptWorkspaceDocument
-                key={path}
-                shown={shown}
-                workspaceMutationId={workspaceMutationId}
-                refreshRevision={fileRefreshRevision}
-              >
-                {(revision) => (
-                  <WorkspaceDocumentPreview
-                    key={`${environmentId}:${threadRef.threadId}:${documentPath}`}
-                    environmentId={environmentId}
-                    threadRef={threadRef}
-                    draft={draft}
-                    document
-                    sourceOnly={false}
-                    absolutePath={documentPath}
-                    workspaceRoot={cwd}
-                    name={path.split(/[\\/]/).at(-1) || path}
-                    workspaceMutationId={revision.workspaceMutationId}
-                    refreshRevision={revision.refreshRevision}
-                    // Only the shown document draws its actions in the panel's header.
-                    actionsTarget={showsHeader ? (shown ? documentActionsSlot : null) : undefined}
-                    hideSave={savesSelection}
-                  />
-                )}
-              </KeptWorkspaceDocument>
-            );
-          })}
+          {threadRef &&
+            keptDocuments.map((path) => {
+              const shown = path === previewPath;
+              const documentPath = resolveLiteralFilePath(path, cwd);
+              return (
+                <KeptWorkspaceDocument
+                  key={path}
+                  shown={shown}
+                  workspaceMutationId={workspaceMutationId}
+                  refreshRevision={fileRefreshRevision}
+                >
+                  {(revision) => (
+                    <WorkspaceDocumentPreview
+                      key={`${environmentId}:${threadRef.threadId}:${documentPath}`}
+                      environmentId={environmentId}
+                      threadRef={threadRef}
+                      draft={draft}
+                      document
+                      sourceOnly={false}
+                      absolutePath={documentPath}
+                      workspaceRoot={cwd}
+                      name={path.split(/[\\/]/).at(-1) || path}
+                      workspaceMutationId={revision.workspaceMutationId}
+                      refreshRevision={revision.refreshRevision}
+                      // Only the shown document draws its actions in the panel's header.
+                      actionsTarget={showsHeader ? (shown ? documentActionsSlot : null) : undefined}
+                      hideSave={savesSelection}
+                    />
+                  )}
+                </KeptWorkspaceDocument>
+              );
+            })}
           {mayOpenEditor ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
             // 1px box workspace focus needs, and clips it so clicks in the file never reach it.

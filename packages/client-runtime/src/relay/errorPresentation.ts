@@ -4,11 +4,6 @@ import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
-import * as Base64Url from "effect/encoding/Base64Url";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import { part, plural } from "gt-i18n";
 
 const DPOP_CLOCK_HINT = msg(
   "Hint: Check that automatic date and time is enabled on both devices, then try again.",
@@ -49,88 +44,6 @@ const LINK_PROOF_CLOCK_TEXT: MarkedText = [
 const RELAY_PROBLEM_MESSAGE = msg(
   "Cue Connect had a problem on our side. Try again in a few minutes, and if it keeps failing, copy the trace ID and contact us.",
 );
-
-// The relay tolerates a minute; past that, its checks fail.
-const RELAY_CLOCK_TOLERANCE_SECONDS = 60;
-
-const decodeJwtIssuedAt = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ iat: Schema.Finite })),
-);
-
-function jwtIssuedAt(token: string): Option.Option<number> {
-  const payload = token.split(".")[1];
-  if (payload === undefined) return Option.none();
-  return Option.flatMap(Result.getSuccess(Base64Url.decodeString(payload)), (json) =>
-    Option.map(decodeJwtIssuedAt(json), (claims) => claims.iat),
-  );
-}
-
-/**
- * How far the environment's clock was off when it signed a link proof: the
- * proof carries its time, the relay challenge inside it was issued moments
- * earlier in relay time. Null when within the relay's tolerance or unknown.
- */
-export function environmentLinkClockSkewSeconds(input: {
-  readonly challenge: string;
-  readonly proof: string;
-}): number | null {
-  const challengeIssuedAt = jwtIssuedAt(input.challenge);
-  const proofIssuedAt = jwtIssuedAt(input.proof);
-  if (Option.isNone(challengeIssuedAt) || Option.isNone(proofIssuedAt)) return null;
-  const skew = proofIssuedAt.value - challengeIssuedAt.value;
-  return Math.abs(skew) > RELAY_CLOCK_TOLERANCE_SECONDS ? skew : null;
-}
-
-function environmentClockSkewText(skewSeconds: number): MarkedText {
-  const minutes = Math.max(1, Math.round(Math.abs(skewSeconds) / 60));
-  return [
-    skewSeconds < 0
-      ? msg`${plural(
-          { minutes },
-          {
-            one: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minute behind.`,
-            other: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minutes behind.`,
-          },
-        )}`
-      : msg`${plural(
-          { minutes },
-          {
-            one: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minute ahead.`,
-            other: part`Relay rejected the environment link proof because the computer's clock is about ${{ minutes }} minutes ahead.`,
-          },
-        )}`,
-    CLOCK_SYNC_HINT,
-  ];
-}
-
-/**
- * An older environment signs link proofs in its own time, so a wrong clock
- * fails as expired (behind) or as an invalid signature (ahead).
- */
-function environmentLinkFailureText(
-  error: Parameters<typeof relayRequestFailureText>[0],
-  link: { readonly challenge: string; readonly proof: string },
-): MarkedText | null {
-  const relayError = error.relayError;
-  if (
-    relayError?._tag === "RelayEnvironmentLinkProofExpiredError" ||
-    (relayError?._tag === "RelayEnvironmentLinkProofInvalidError" &&
-      relayError.reason === "invalid_signature_or_scope")
-  ) {
-    const skew = environmentLinkClockSkewSeconds(link);
-    if (skew !== null) return environmentClockSkewText(skew);
-  }
-  return relayRequestFailureText(error);
-}
-
-export function environmentLinkFailureDetail(
-  error: Parameters<typeof relayRequestFailureText>[0],
-  link: { readonly challenge: string; readonly proof: string },
-  resolve: M = mSource,
-): string | null {
-  const text = environmentLinkFailureText(error, link);
-  return text === null ? null : resolveMarkedText(text, resolve);
-}
 
 /** The relay's refusal as marked sentences, for errors that carry `i18nMessage`. */
 export function relayProtectedErrorText(error: RelayProtectedError): MarkedText {
@@ -260,7 +173,7 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
 
 // The relay cuts off a request it cannot finish in time with a 504 that no
 // endpoint declares, so the client sees only the status.
-export const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
+const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
   "Cue Connect took too long to answer. Try again in a few minutes, and if it keeps failing, copy the trace ID and contact us.",
 );
 

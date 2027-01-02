@@ -142,9 +142,7 @@ import {
 import { composerPromptLink, copyPromptLink } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
-import {
-  claimDraftMoveForAddedProject,
-} from "../composerContextRow/draftIntoAddedProject";
+import { claimDraftMoveForAddedProject } from "../composerContextRow/draftIntoAddedProject";
 import { selectAddedProjectInSidebar } from "../sidebarProjects/sidebarProjectScope";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";

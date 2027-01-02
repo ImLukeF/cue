@@ -129,7 +129,9 @@ export const isCaptainSession = (
 export function wantsOrchestrationInstructions(
   config: Pick<McpProviderSessionConfig, "orchestrationInstructions" | "capabilities"> | undefined,
 ): boolean {
-  return config !== undefined && !isCaptainSession(config) && config.orchestrationInstructions !== false;
+  return (
+    config !== undefined && !isCaptainSession(config) && config.orchestrationInstructions !== false
+  );
 }
 
 export function withAgentDeviceEnvironment(

@@ -82,7 +82,10 @@ export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest
 
 /** The limits "Move to project" in the thread menu and a drop on a project folder share. */
 export function canMoveThreadWorkspace(
-  thread: Pick<EnvironmentThreadShell, "id" | "projectId" | "environmentId" | "lineage" | "handoff">,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "id" | "projectId" | "environmentId" | "lineage" | "handoff"
+  >,
 ) {
   return (
     appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId)) &&

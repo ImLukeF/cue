@@ -1325,7 +1325,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           // Rows cached without this hold more, never less, so they still resume.
           ...(omitOlderSettled
-            ? { omitOlderSettled: true as const, omitIdleHidden: true as const, omitOlderDelegatedTasks: true as const }
+            ? {
+                omitOlderSettled: true as const,
+                omitIdleHidden: true as const,
+                omitOlderDelegatedTasks: true as const,
+              }
             : {}),
           compactShell: true as const,
           compactIds: true as const,

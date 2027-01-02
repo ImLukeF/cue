@@ -106,7 +106,6 @@ export function V2LifecycleRow(props: {
 }) {
   const { item } = props;
   const gt = useGT();
-  const m = useMessages();
   const canOpenThreads = use(SideThreadsOpenContext);
   if (item.type === "run_interrupt_result") {
     return (

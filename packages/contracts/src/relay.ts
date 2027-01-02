@@ -81,7 +81,7 @@ const WEB_PUSH_SERVICE_HOSTS = [
   "*.notify.windows.com",
 ] as const;
 
-export const MAX_WEB_PUSH_ENDPOINT_LENGTH = 2048;
+const MAX_WEB_PUSH_ENDPOINT_LENGTH = 2048;
 
 /**
  * Whether the relay may send to this subscription endpoint: an https URL on a

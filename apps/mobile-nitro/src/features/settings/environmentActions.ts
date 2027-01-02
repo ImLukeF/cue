@@ -60,9 +60,9 @@ export function setEnvironmentPinned(environmentId: EnvironmentId, pinned: boole
 }
 
 const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
-  registered: msg`It stays on your ${{ connect: "T3 Connect" }} account and keeps its host space. Deregister it under ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }} to free it.`,
-  unregistered: msg`It's no longer on your ${{ connect: "T3 Connect" }} account.`,
-  unknown: msg`This doesn't change your ${{ connect: "T3 Connect" }} account. To deregister it there, use ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }}.`,
+  registered: msg`It stays on your ${{ connect: "Cue Connect" }} account and keeps its host space. Deregister it under ${{ account: "Cue Account" }} → ${{ connect: "Cue Connect" }} to free it.`,
+  unregistered: msg`It's no longer on your ${{ connect: "Cue Connect" }} account.`,
+  unknown: msg`This doesn't change your ${{ connect: "Cue Connect" }} account. To deregister it there, use ${{ account: "Cue Account" }} → ${{ connect: "Cue Connect" }}.`,
 };
 
 /** apps/mobile's onRemoveEnvironmentPress: confirms, and resolves whether it removed. */
@@ -86,7 +86,7 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
       `${m(msg`Forget ${{ name }} and its cached threads on this device.`)}\n\n${m(RELAY_REMOVAL_ACCOUNT_NOTE[registration])}`,
       [
         { title: m(msg("Cancel")), style: "cancel" },
-        ...(withAccount ? [{ title: m(msg`Open ${{ account: "T3 Account" }}`) }] : []),
+        ...(withAccount ? [{ title: m(msg`Open ${{ account: "Cue Account" }}`) }] : []),
         { title: m(msg("Remove")), style: "destructive" },
       ],
     );

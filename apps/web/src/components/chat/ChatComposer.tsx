@@ -3370,7 +3370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerDraftPrompt(composerDraftTarget, text);
       submitComposerRef.current();
     });
-  }, [composerDraftTarget, setComposerDraftPrompt, submitComposerRef]);
+  }, [composerDraftTarget, promptRef, setComposerDraftPrompt, submitComposerRef]);
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     onKeyDown: (event) => {
@@ -5396,7 +5396,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       isPreparingWorktree={isPreparingWorktree}
       hasSendableContent={hasMessageToSend || voiceInputActive}
       canResume={showResumeAction}
-      preserveComposerFocusOnPointerDown={isMobileViewport || (voiceInputActive && heldRequestIds.size > 0)}
+      preserveComposerFocusOnPointerDown={
+        isMobileViewport || (voiceInputActive && heldRequestIds.size > 0)
+      }
       isEditingQueuedMessage={isEditingQueuedMessage}
       onSubmitMessage={handleSubmitMessageStable}
       onResume={onResume}

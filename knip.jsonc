@@ -13,6 +13,7 @@
         ".coderabbit.config.ts",
         // scripts/i18n-untranslated.ts passes it to `vp lint --config`.
         "vite.i18n-audit.config.ts",
+        ".github/scripts/fork-archives.cjs",
         ".github/scripts/thread-transfer-report.cjs",
         ".github/scripts/pr-limits.cjs",
         ".github/scripts/test-delta.cjs",
@@ -49,6 +50,8 @@
         "scenarios/*.ts",
         "setup-worktree.ts",
         "apply-branding.ts",
+        "resolve-nightly-release.ts",
+        "update-homebrew-cask.ts",
         "cue-stats.ts",
         "sign-macos.ts",
         "prepare-server-compile-cache.cjs",
@@ -142,6 +145,7 @@
       "entry": ["blume.config.ts!", "components.ts!"],
     },
     "apps/marketing": {
+      "entry": ["src/scripts/story.ts"],
       // `astro check` runs from the typecheck task in vite.config.ts, which knip does not read.
       // The build task in vite.config.ts depends on @t3tools/docs#build and copies its output.
       "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],

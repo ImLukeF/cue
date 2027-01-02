@@ -1,6 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { part, plural, useGT } from "gt-react";
-import { AlarmClockIcon, ArchiveIcon, CircleCheckIcon, PinOffIcon, ShipWheelIcon, Trash2Icon } from "lucide-react";
+import {
+  AlarmClockIcon,
+  ArchiveIcon,
+  CircleCheckIcon,
+  PinOffIcon,
+  ShipWheelIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";

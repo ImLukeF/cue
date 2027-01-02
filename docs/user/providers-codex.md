@@ -32,11 +32,11 @@ On web or desktop finish work before **Switch to Codex CLI → Switch**. Switchi
 
 ## Features and options
 
-- **Persistent** reasoning can consume limits faster. T3 Code overrides `model_reasoning_effort` when you explicitly select a level.
+- **Persistent** reasoning can consume limits faster. Cue overrides `model_reasoning_effort` when you explicitly select a level.
 - For supported accounts enable image generation in new sessions with `-c features.image_generation=true` in **Launch arguments**. For audio install and enable Sound and type `$sound`.
 - For MCP OAuth select **Settings → Tools → Sign in**, approve in your browser and paste the redirect into **Finish sign-in**.
 - `/feedback <description>` uploads the conversation and Codex logs to OpenAI.
 
 ## OpenAI Chrome extension
 
-Using your signed-in Chrome profile via [OpenAI's Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) requires a browser connection for the Codex thread. For remote environments, forward the remote page's port or use a reachable URL—T3 Code's built-in preview browser uses its own separate session.
+Using your signed-in Chrome profile via [OpenAI's Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) requires a browser connection for the Codex thread. For remote environments, forward the remote page's port or use a reachable URL—Cue's built-in preview browser uses its own separate session.

@@ -300,7 +300,10 @@ export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined)
   handoff == null || handoff.state === "failed";
 
 export const threadCanChangeProject = (
-  thread: Pick<EnvironmentThreadShell, "id" | "projectId" | "environmentId" | "lineage" | "handoff">,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "id" | "projectId" | "environmentId" | "lineage" | "handoff"
+  >,
   projects: ReadonlyArray<StudioProjectLike>,
 ): boolean =>
   thread.lineage.sideChat !== true &&

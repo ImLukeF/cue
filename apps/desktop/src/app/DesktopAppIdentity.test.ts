@@ -195,10 +195,10 @@ describe("DesktopAppIdentity", () => {
         setName: [],
       };
 
-    return withIdentity(
-      Effect.gen(function* () {
-        const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
-        yield* identity.configure;
+      return withIdentity(
+        Effect.gen(function* () {
+          const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
+          yield* identity.configure;
 
           const runtimeName = calls.setName[0];
           assert.isDefined(runtimeName);

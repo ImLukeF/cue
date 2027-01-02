@@ -207,7 +207,7 @@ export function ThreadRouteView({
     serverThreadRef !== null && (needsVisibilityCheck || listedParentMissing)
       ? threadFamilies.familyAtom(serverThreadRef.environmentId, serverThreadRef.threadId)
       : NO_THREAD,
-    (family) => family === undefined ? "settled" : threadFamilyRead(family),
+    (family) => (family === undefined ? "settled" : threadFamilyRead(family)),
   );
   const checkingVisibility = familyRead === "pending";
   // An answer read before the shell is live, or kept from an earlier visit, is not in the rows yet.
@@ -243,7 +243,8 @@ export function ThreadRouteView({
     awaitingParent ||
     (offShellBlocked &&
       unlistedThread !== null &&
-      (!familyMerged || !shouldCloseOffShellThread({bootstrapComplete, detailLoaded: true, familyRead})));
+      (!familyMerged ||
+        !shouldCloseOffShellThread({ bootstrapComplete, detailLoaded: true, familyRead })));
   // An offline or silent server may never answer. The chat still opens if a late answer allows it.
   const parentWaitExpired =
     useDelayedStatus(key ?? "", awaitingFamily ? true : null, PARENT_WAIT_MS) !== null;

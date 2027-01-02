@@ -140,8 +140,7 @@ export function AboutScreen() {
                 {...(version !== undefined && !connected
                   ? { subtitle: m(msg`Last known host version ${{ version }}`) }
                   : {
-                      detail:
-                        version === undefined ? m(msg("Not connected")) : `T3 Code ${version}`,
+                      detail: version === undefined ? m(msg("Not connected")) : `Cue ${version}`,
                     })}
               />
             );

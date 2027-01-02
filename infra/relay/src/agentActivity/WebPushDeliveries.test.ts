@@ -128,11 +128,23 @@ function harness(configuration: RelayConfiguration.RelayConfiguration["Service"]
     }),
     Layer.succeed(EnvironmentLinks.EnvironmentLinks, {
       upsert: () => Effect.succeed(true),
-      listDeliveryPreferences: () => Effect.sync(() =>
-        new Map(current.linked ? [[state.environmentId, {
-          notificationsEnabled: current.notificationsEnabled,
-          liveActivitiesEnabled: false,
-        }]] : [])),
+      listDeliveryPreferences: () =>
+        Effect.sync(
+          () =>
+            new Map(
+              current.linked
+                ? [
+                    [
+                      state.environmentId,
+                      {
+                        notificationsEnabled: current.notificationsEnabled,
+                        liveActivitiesEnabled: false,
+                      },
+                    ],
+                  ]
+                : [],
+            ),
+        ),
       listForUser: () => Effect.succeed([]),
       findActiveManagedForEnvironment: () => Effect.succeed([]),
       setHoldWebhooksWhileOffline: () => Effect.void,

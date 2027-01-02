@@ -288,7 +288,10 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         case "ClaudeCodeLaunchQuotaError":
           return {
             message: stringField(cause, "message") ?? "Claude Code usage limit reached.",
-            known: true, code: undefined, retryable: undefined, detail: undefined,
+            known: true,
+            code: undefined,
+            retryable: undefined,
+            detail: undefined,
             class: "usage_limit",
             resetAt: stringField(cause, "resetAt"),
           };
@@ -343,7 +346,10 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
             return {
               message:
                 "Codex could not switch this thread to the selected model, so nothing was compacted. Try again or choose another model.",
-              known: true, code: undefined, retryable: undefined, detail: undefined,
+              known: true,
+              code: undefined,
+              retryable: undefined,
+              detail: undefined,
             };
           }
           const access =
@@ -443,8 +449,11 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
             ) {
               return {
                 message:
-                  "This agent does not accept the MCP servers T3 Code sends, so T3 Code cannot open a session with it. The agent has to add support for them.",
-                known: true, code: undefined, retryable: undefined, detail: undefined,
+                  "This agent does not accept the MCP servers Cue sends, so Cue cannot open a session with it. The agent has to add support for them.",
+                known: true,
+                code: undefined,
+                retryable: undefined,
+                detail: undefined,
               };
             }
           }
@@ -603,7 +612,15 @@ export function knownProviderFailureMessage(
 
 function stringField(
   value: unknown,
-  key: "message" | "code" | "cwd" | "instanceId" | "stderr" | "details" | "errorMessage" | "resetAt",
+  key:
+    | "message"
+    | "code"
+    | "cwd"
+    | "instanceId"
+    | "stderr"
+    | "details"
+    | "errorMessage"
+    | "resetAt",
 ): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
