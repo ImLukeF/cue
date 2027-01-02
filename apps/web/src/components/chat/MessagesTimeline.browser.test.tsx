@@ -2940,7 +2940,7 @@ describe("MessagesTimeline reopened thread", () => {
     },
   );
 
-  it("follows live growth smoothly after a sync that brought nothing new", async () => {
+  it("follows live growth immediately after a sync that brought nothing new", async () => {
     setup();
     const routeThreadKey = `environment-local:thread-resync-${Math.random().toString(36).slice(2)}`;
     const entries = [
@@ -2975,7 +2975,7 @@ describe("MessagesTimeline reopened thread", () => {
     rows[rows.length - 1]!.style.paddingBottom = "180px";
 
     await vi.waitFor(() => {
-      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: "smooth" }));
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: "instant" }));
       expect(distanceFromEnd()).toBeLessThan(2);
     });
   });

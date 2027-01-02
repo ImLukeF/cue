@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
+import { GTProvider } from "gt-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -807,10 +808,14 @@ describe("scoped settings writes", () => {
       });
       let update: ReturnType<typeof useUpdateScopedSettings> | undefined;
       renderToStaticMarkup(
-        createElement(() => {
-          update = useUpdateScopedSettings();
-          return null;
-        }),
+        createElement(
+          GTProvider,
+          { locale: "en", translations: {} },
+          createElement(() => {
+            update = useUpdateScopedSettings();
+            return null;
+          }),
+        ),
       );
       const shown = () =>
         applyPendingScopedWrites(

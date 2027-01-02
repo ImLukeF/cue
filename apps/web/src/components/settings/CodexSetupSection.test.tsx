@@ -131,7 +131,10 @@ it("treats a cancelled sign-in as cancelled, not as a failure", async () => {
   state.auth = { phase: "cancelled", flowId: "flow-1", message: "Sign-in cancelled." };
   render();
   await act(async () => state.rejectCallback?.(new Error("cancelled")));
-  expect(container.textContent).toContain("Sign-in cancelled.");
+  const retry = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Continue with ChatGPT",
+  );
+  expect(retry?.disabled).toBe(false);
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 

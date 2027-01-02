@@ -269,6 +269,7 @@ export interface FakeThread {
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly checkpoints?: OrchestrationV2ThreadProjection["checkpoints"];
   /** An item of another thread shows as inherited, as in a fork of that thread. */
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
@@ -403,7 +404,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     plans: [],
     turnItems: [...thread.items],
     checkpointScopes: [],
-    checkpoints: [],
+    checkpoints: thread.checkpoints ?? [],
     contextHandoffs: [],
     contextTransfers: [],
     visibleTurnItems,

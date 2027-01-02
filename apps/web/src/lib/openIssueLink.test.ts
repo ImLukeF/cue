@@ -12,6 +12,7 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("../components/issue/issueListPreferences", () => ({
   readIssueListPreferences: () => ({}),
 }));
+vi.mock("../issuesSetting/issuesShown", () => ({ useIssuesShown: () => true }));
 vi.mock("../rightPanelStore", () => ({
   ISSUES_PANEL_REF: { environmentId: "issues", threadId: "issues" },
   PULL_REQUESTS_PANEL_REF: { environmentId: "pulls", threadId: "pulls" },

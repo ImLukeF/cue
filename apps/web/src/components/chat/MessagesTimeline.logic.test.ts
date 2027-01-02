@@ -665,8 +665,8 @@ describe("deriveMessagesTimelineRows", () => {
         supportsConversationRollback: false,
       }),
     );
-    expect(settled).toBe("Worked for 9.3s");
-    // The QA saw "Worked for 9.3s" become "Worked for 11s" once the next message was sent.
+    expect(settled).toBe("Worked for 9s");
+    // A later send must not replace the run's own time with the 11s since the prompt.
     const later = foldLabel(
       deriveMessagesTimelineRows({
         timelineEntries: [...firstTurn, message("prompt-2", "user", 20, null)],

@@ -314,7 +314,7 @@ describe("ScheduledTasksSettings", () => {
   it("keeps model options when the same model is reselected on a new task", async () => {
     const selection = setupEffortTask();
     await using screen = await render(<ScheduledTasksSettings />);
-    await screen.getByRole("button", { name: "New task" }).click();
+    await screen.getByRole("button", { name: "New prompt" }).click();
     await page.getByRole("combobox", { name: "Workspace" }).click();
     await page.getByRole("option", { name: "Use the project checkout" }).click();
     await fillTitleAndPrompt();

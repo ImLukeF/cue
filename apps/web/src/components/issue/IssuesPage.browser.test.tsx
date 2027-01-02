@@ -127,7 +127,6 @@ vi.mock(import("~/state/issues"), async (original) => {
 });
 vi.mock(import("~/state/use-atom-command"), async (original) => {
   const { useAtomCommand } = await original();
-  const { issueEnvironment } = await import("~/state/issues");
   return {
     useAtomCommand: (command, options) =>
       Object.is(command, issueEnvironment.listPage)
@@ -142,6 +141,7 @@ import {
   useRightPanelStore,
 } from "~/rightPanelStore";
 import { LIVE_REFRESH_MIN_INTERVAL_MS } from "~/hooks/useLiveRefresh";
+import { issueEnvironment } from "~/state/issues";
 import { IssuesPage } from "./IssuesPage";
 
 function setup() {

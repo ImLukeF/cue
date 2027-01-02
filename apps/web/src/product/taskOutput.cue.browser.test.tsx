@@ -49,7 +49,7 @@ vi.mock(import("~/state/assets"), async (original) => {
 vi.mock(import("~/assets/longLivedAssetUrls"), () => ({
   useLongLivedAssetUrl: () => ({
     _tag: "Success",
-    url: "about:blank",
+    url: "data:text/html,%3Cp%3EFunnel%3C%2Fp%3E",
     expiresAt: Number.MAX_SAFE_INTEGER,
   }),
 }));

@@ -228,7 +228,8 @@ describe("useThreadContextDrop", () => {
           clientY: composerRect.top + 20,
         }),
       );
-      card.click();
+      // A pointer release has a click count. Keyboard activation has none and must still work.
+      card.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     });
 
     expect(dropped).toEqual(["working-drag"]);
