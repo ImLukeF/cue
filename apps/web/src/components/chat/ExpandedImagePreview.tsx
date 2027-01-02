@@ -58,7 +58,10 @@ export async function renewExpandedImageSrc(
 ): Promise<string | null> {
   if (!item.actionsSource?.asset) return null;
   const url = await refresh().catch(() => null);
-  const src = url && url + (item.srcFragment ?? "");
+  // Gallery items can carry the fragment only in the original signed URL.
+  const hash = item.src?.indexOf("#") ?? -1;
+  const fragment = item.srcFragment ?? (item.src && hash >= 0 ? item.src.slice(hash) : "");
+  const src = url && url + fragment;
   return src === item.src ? null : src;
 }
 
