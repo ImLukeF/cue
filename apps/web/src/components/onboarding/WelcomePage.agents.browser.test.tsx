@@ -336,8 +336,12 @@ it("starts with three closed rows, then installs every agent at once and opens t
   await using _screen = await mountWelcome();
 
   expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
-  const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
-  expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
+  const setupButtons = [...document.querySelectorAll('button[aria-label^="Set up "]')];
+  expect(setupButtons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Set up Claude Code",
+    "Set up Codex",
+    "Set up Antigravity",
+  ]);
   // Projects wait for an agent.
   expect(pageText()).toContain("Projects · after your first agent is ready");
   expect(pageText()).not.toContain("Bring in your projects");
