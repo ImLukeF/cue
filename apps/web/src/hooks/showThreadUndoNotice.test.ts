@@ -1,4 +1,5 @@
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { getMessages } from "gt-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { toastManager } from "../components/ui/toast";
@@ -75,13 +76,16 @@ describe("thread undo notice", () => {
     vi.mocked(announce).mockClear();
     vi.mocked(cancelAnnouncement).mockClear();
     showThreadUndoNotice(options);
+    await getMessages();
     expect(announce).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^Unpinned 1 thread, /),
       "thread-undo-notice",
     );
     ThreadUndo.invalidate("pin", "env/other");
+    await getMessages();
     expect(announce).toHaveBeenCalledOnce();
     showThreadUndoNotice({ ...options, claim: ThreadUndo.begin("pin", "env/second") });
+    await getMessages();
     expect(announce).toHaveBeenLastCalledWith(
       expect.stringMatching(/^Unpinned 2 threads, /),
       "thread-undo-notice",
@@ -110,12 +114,13 @@ describe("thread undo notice", () => {
     expect(announce).not.toHaveBeenCalled();
   });
 
-  it("announces a plain Undo on a touch screen, which has no key to press", () => {
+  it("announces a plain Undo on a touch screen, which has no key to press", async () => {
     const { options } = setup();
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
     using _touch = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
     vi.mocked(announce).mockClear();
     showThreadUndoNotice(options);
+    await getMessages();
     expect(announce).toHaveBeenCalledExactlyOnceWith(
       "Unpinned 1 thread, Undo",
       "thread-undo-notice",

@@ -2,7 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
+import { isMoveThreadTarget } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -23,6 +27,7 @@ import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import { useCanMoveThreadWorkspace, type useMissingWorkspace } from "./useThreadWorkspace";
 
 type WorkspaceTarget = {
@@ -73,9 +78,7 @@ export function MissingWorkspaceCard({
               )
             }
           />
-          {thread.lineage.sideChat !== true ? (
-            <Button label={gt`Continue without project`} onPress={() => open("scratch")} />
-          ) : null}
+          <Button label={gt`Continue without project`} onPress={() => open("scratch")} />
         </View>
       ) : null}
       <Button
@@ -98,18 +101,25 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
     environmentThreadShells.threadWorkspaceAtom({ environmentId, threadId }),
   );
   const current = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
-  const projects = useProjects().filter(
-    (project) =>
-      project.environmentId === environmentId &&
-      project.archivedAt == null &&
-      !project.isScratch &&
-      (project.id !== thread?.projectId || thread.worktreePath !== null),
+  const allProjects = useProjects();
+  const projects = useProjectsInSidebarOrder(
+    allProjects.filter(
+      (project) => !project.isScratch && isMoveThreadTarget(project, environmentId, thread),
+    ),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
+  const canChangeProject = useAtomValue(
+    environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
+    (shell) => shell !== null && threadCanChangeProject(shell, allProjects),
+  );
+  const canSubmit =
+    mode === "scratch" ||
+    (canChangeProject &&
+      (selection === "scratch" ? !current?.isScratch : projects.some((p) => p.id === selection)));
   const close = () => navigation.goBack();
   const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
   const submit = async () => {
@@ -119,7 +129,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         : selection === null
           ? null
           : ({ type: "project", projectId: selection } as const);
-    if (target === null || pending) return;
+    if (!canSubmit || target === null || pending) return;
     setPending(true);
     setError(null);
     const result = await move({ environmentId, input: { threadId, target } });
@@ -222,7 +232,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         tone="primary"
         onPress={() => void submit()}
         loading={pending}
-        disabled={mode === "project" && selection === null}
+        disabled={!canSubmit}
         fullWidth
       />
     </ScrollView>

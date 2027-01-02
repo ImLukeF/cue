@@ -52,6 +52,8 @@ describe("threadProjectMoveTargets", () => {
         project(here, "zeta", "Zeta"),
         project(there, "remote", "Alpha"),
         project(here, "project-home", "Home"),
+        { ...project(here, "studio", "Studio"), studioMainThreadId: ThreadId.make("main") },
+        { ...project(here, "archived", "Archived"), archivedAt: "2026-11-04T00:00:00.000Z" },
         project(here, "beta", "Beta"),
       ],
       idle,

@@ -19,6 +19,7 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
   buildDesktopBundles,
+  bundleWindowsUndici,
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   readWorkspaceConfig,
@@ -26,12 +27,14 @@ import {
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
   pruneOnnxBindings,
+  pruneRuntimeDependencies,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   StagePackageMutationOutsideStageError,
+  stageWindowsServerDist,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -610,6 +613,56 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }
   });
 
+  it.effect("bundles the staged Windows dispatcher without changing its hard-linked source", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const stage = path.join(root, "server");
+        const dir = path.join(stage, "node_modules/undici");
+        const original = path.join(root, "store.js");
+        const source = 'module.exports = require("./proxy.js");';
+        yield* fs.makeDirectory(dir, { recursive: true });
+        yield* fs.writeFileString(original, source);
+        yield* fs.link(original, path.join(dir, "index.js"));
+        const proxy = path.join(dir, "proxy.js");
+        yield* fs.writeFileString(proxy, "module.exports = class EnvHttpProxyAgent {};");
+
+        yield* bundleWindowsUndici(stage, path.join(root, "server.asar"));
+        yield* fs.remove(proxy);
+        const requireFromStage = NodeModule.createRequire(path.join(stage, "server.cjs"));
+        assert.equal(requireFromStage("undici").name, "EnvHttpProxyAgent");
+        assert.equal(yield* fs.readFileString(original), source);
+      }),
+    ),
+  );
+
+  it.effect("copies an untrusted Windows preview without resolving its imports", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const source = path.join(root, "shared");
+        const stage = path.join(root, "stage");
+        const archive = path.join(root, "server.asar");
+        const code = 'import "../outside-the-bundle.mjs";';
+        yield* fs.makeDirectory(source);
+        yield* fs.writeFileString(path.join(source, "bin.mjs"), code);
+        yield* stageWindowsServerDist(source, stage, archive);
+        yield* bundleWindowsUndici(stage, archive);
+        assert.equal(yield* fs.readFileString(path.join(stage, "bin.mjs")), code);
+      }),
+    ).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true" } }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("unpacks target Windows natives while excluding the other architecture", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1108,17 +1161,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
-  it("signs only unsigned macOS local builds with the keychain identity", () => {
-    assert.isTrue(
-      usesLocalMacSigning({ platform: "mac", signed: false, version: "0.0.33-localtest.10" }),
-    );
-    assert.isFalse(
-      usesLocalMacSigning({ platform: "mac", signed: true, version: "0.0.33-localtest.10" }),
-    );
-    assert.isFalse(usesLocalMacSigning({ platform: "mac", signed: false, version: "0.0.33" }));
-    assert.isFalse(
-      usesLocalMacSigning({ platform: "linux", signed: false, version: "0.0.33-localtest.10" }),
-    );
+  it("uses the login keychain for local macOS builds without release signing", () => {
+    assert.isTrue(usesLocalMacSigning({ platform: "mac", signed: false }));
+    assert.isFalse(usesLocalMacSigning({ platform: "mac", signed: true }));
+    assert.isFalse(usesLocalMacSigning({ platform: "linux", signed: false }));
+    assert.isFalse(usesLocalMacSigning({ platform: "win", signed: false }));
   });
 
   it("finds the Developer ID Application identity in security find-identity output", () => {
@@ -1266,6 +1313,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.isFalse(
           yield* fs.exists(path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/darwin")),
         );
+      }),
+    ),
+  );
+
+  it.effect("keeps only the Linux x64 computer use helper in an x64 Linux bundle", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stage = yield* fs.makeTempDirectoryScoped();
+        const modules = path.join(stage, "node_modules");
+        const dist = path.join(modules, "open-computer-use/dist");
+        yield* fs.makeDirectory(path.join(modules, "onnxruntime-node/bin/napi-v6"), {
+          recursive: true,
+        });
+        yield* fs.makeDirectory(path.join(modules, "@cursor/sdk/dist"), { recursive: true });
+        for (const folder of ["Open Computer Use.app", "windows", "linux/amd64", "linux/arm64"]) {
+          yield* fs.makeDirectory(path.join(dist, folder), { recursive: true });
+        }
+
+        yield* pruneRuntimeDependencies(stage, "linux", "x64");
+
+        assert.deepStrictEqual(yield* fs.readDirectory(dist), ["linux"]);
+        assert.deepStrictEqual(yield* fs.readDirectory(path.join(dist, "linux")), ["amd64"]);
       }),
     ),
   );

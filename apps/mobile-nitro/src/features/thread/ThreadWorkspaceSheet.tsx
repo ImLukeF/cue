@@ -1,6 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
+import {
+  isMoveThreadTarget,
+  sortProjectsByGroupOrder,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -30,6 +37,7 @@ import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
+import { projectOrderFamily } from "../keyboard/CommandPalette.tsx";
 import { type MissingWorkspaceState, useCanMoveThreadWorkspace } from "./useThreadWorkspace.ts";
 
 export function MissingWorkspaceCard(props: {
@@ -77,19 +85,17 @@ export function MissingWorkspaceCard(props: {
               })
             }
           />
-          {thread.lineage.sideChat !== true ? (
-            <Button
-              label={m(msg("Continue without project"))}
-              fullWidth
-              onPress={() =>
-                navigation.push("ThreadWorkspace", {
-                  environmentId: thread.environmentId,
-                  threadId: thread.id,
-                  mode: "scratch",
-                })
-              }
-            />
-          ) : null}
+          <Button
+            label={m(msg("Continue without project"))}
+            fullWidth
+            onPress={() =>
+              navigation.push("ThreadWorkspace", {
+                environmentId: thread.environmentId,
+                threadId: thread.id,
+                mode: "scratch",
+              })
+            }
+          />
         </View>
       ) : null}
       <Button
@@ -114,17 +120,24 @@ export function ThreadWorkspaceSheet() {
   );
   const current = useAtomValue(projectAtomOrNone(environmentId, thread?.projectId));
   const allProjects = useAtomValue(environmentProjects.projectsAtom);
-  const projects = allProjects.filter(
-    (project) =>
-      project.environmentId === environmentId &&
-      project.archivedAt == null &&
-      !project.isScratch &&
-      (project.id !== thread?.projectId || thread.worktreePath !== null),
+  const projects = sortProjectsByGroupOrder(
+    allProjects.filter(
+      (project) => !project.isScratch && isMoveThreadTarget(project, environmentId, thread),
+    ),
+    useAtomValue(projectOrderFamily(m)),
   );
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
+  const canChangeProject = useAtomValue(
+    environmentThreadShells.quietThreadShellAtom({ environmentId, threadId }),
+    (shell) => shell !== null && threadCanChangeProject(shell, allProjects),
+  );
+  const canSubmit =
+    mode === "scratch" ||
+    (canChangeProject &&
+      (selection === "scratch" ? !current?.isScratch : projects.some((p) => p.id === selection)));
 
   const submit = async () => {
     const target =
@@ -133,7 +146,7 @@ export function ThreadWorkspaceSheet() {
         : selection === null
           ? null
           : ({ type: "project", projectId: selection } as const);
-    if (target === null || pending) return;
+    if (!canSubmit || target === null || pending) return;
     impactHaptic();
     setPending(true);
     setError(null);
@@ -282,7 +295,7 @@ export function ThreadWorkspaceSheet() {
         }
         tone="primary"
         fullWidth
-        disabled={pending || (mode === "project" && selection === null)}
+        disabled={pending || !canSubmit}
         onPress={() => void submit()}
       />
     </ScrollPage>

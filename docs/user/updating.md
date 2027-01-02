@@ -14,7 +14,7 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 
 ## Switch between Stable and Nightly
 
-In the desktop app, change **Settings → About → Update track** to switch connected machines together.
+In the desktop app, change **Settings → About → Update track** to switch the desktop app.
 
 - Moving a background service to an older Stable release requires running `cue update --channel stable --allow-downgrade` on that host.
 - A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.
@@ -25,7 +25,6 @@ In the desktop app, change **Settings → About → Update track** to switch con
 
 - Threads waiting for your approval/answer/secret—or archived, snoozed, or settled—are not auto-resumed.
 - After 3 consecutive crash recoveries of an unfinished turn, the thread waits for your next message.
-- Updating from V1? Read [Threads from older Cue versions](./thread-migration.md).
 
 ## Update a connected server manually
 
@@ -33,10 +32,6 @@ In the desktop app, change **Settings → About → Update track** to switch con
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).          |
 | Installed `cue` CLI                 | Run `cue update <version>` on the host (then `cue service restart` if you declined the restart prompt). |
-| `npx` server                        | Stop the server and relaunch with `npx t3@<version>` and your usual flags.                              |
-| Package manager (Nix, AUR)          | Update via your package manager.                                                                        |
-
-Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
 
 ## Update providers
 

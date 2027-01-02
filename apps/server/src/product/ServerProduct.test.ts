@@ -214,8 +214,14 @@ describe("server product composition", () => {
       yield* startJobs();
       expect(yield* Ref.getAndSet(started, [])).toEqual(["pull-request-watch", "settlement"]);
 
-      // Cue hides the PR screens but keeps the jobs that link, sync and watch for agents.
+      // Cue enables both jobs. Hiding the PR screens alone doesn't disable agent tools.
       yield* startJobs(composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS }));
+      expect(yield* Ref.getAndSet(started, [])).toEqual(["pull-request-watch", "settlement"]);
+      yield* startJobs(
+        composeExperimentalServerFeatures([], {
+          flags: { ...CUE_PRODUCT_FLAGS, pullRequests: false, threadSettlement: false },
+        }),
+      );
       expect(yield* Ref.get(started)).toEqual(["pull-request-watch"]);
     }),
   );

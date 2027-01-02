@@ -57,6 +57,7 @@ import { ThreadDetailsThreadIssueRows } from "./chat/ThreadDetailsIssueRows";
 import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
 import { getSourceControlPresentation } from "../sourceControlPresentation";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
+import { resolveDefaultWorktreeBaseBranch } from "@t3tools/client-runtime/state/vcs";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import {
   type BranchHold,
@@ -68,7 +69,6 @@ import {
   resolveBranchSelectionTarget,
   resolveBranchToolbarValue,
   resolveConfirmedSelectedRef,
-  resolveDefaultWorktreeBaseBranch,
   resolveDraftEnvModeAfterBranchChange,
   resolveEffectiveEnvMode,
   resolveEnvironmentSelectionAfterBranchChange,
@@ -90,7 +90,6 @@ import { closeOpenPopups } from "./ui/open-popups";
 import { PickerRowContent } from "./ui/picker-row-content";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
 import { stackedThreadToast, toastManager } from "./ui/toast";
-import { describeError } from "@t3tools/client-runtime/errors";
 
 export interface BranchToolbarBranchSelectorHandle {
   open: () => void;
@@ -446,23 +445,17 @@ export function BranchToolbarBranchSelector({
         : null;
   const [isBranchActionPending, startBranchActionTransition] = useTransition();
   const totalBranchCount = branchRefState.data?.totalCount ?? 0;
-  // A failed list used to look like a project with no branches.
   const branchStatusText =
-    branchRefState.error !== null && refs.length === 0
-      ? gt`Cue couldn't list the branches in this project: ${{ reason: describeError(branchRefState.error).reason ?? gt`something went wrong` }}. Close and reopen this menu to try again.`
-      : branchRefState.isLoadingFirstPage
-        ? gt`Loading branches...`
-        : isFetchingNextPage
-          ? gt`Loading more branches...`
-          : hasNextPage
-            ? gt`${plural(
-                { total: totalBranchCount },
-                {
-                  one: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
-                  other: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
-                },
-              )}`
-            : null;
+    branchRefState.error ??
+    (hasNextPage
+      ? gt`${plural(
+          { total: totalBranchCount },
+          {
+            one: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
+            other: part`Showing ${{ shown: refs.length }} of ${{ total: totalBranchCount }} refs`,
+          },
+        )}`
+      : null);
 
   const copyBranchName = (branchName: string) => {
     void writeTextToClipboard(branchName, {

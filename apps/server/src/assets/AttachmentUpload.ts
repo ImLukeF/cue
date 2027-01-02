@@ -35,6 +35,7 @@ import { attachmentStoragePaths, resolveAttachmentRelativePath } from "../attach
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as ServerConfig from "../config.ts";
+import { fileSystemBlockSize } from "../fileSystemBlockSize.ts";
 import { inferImageExtension } from "../imageMime.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
@@ -160,7 +161,7 @@ export const FreeDiskBytes = Context.Reference<(directory: string) => Effect.Eff
     defaultValue: () => (directory) =>
       Effect.promise(() =>
         NodeFSP.statfs(directory).then(
-          (disk) => disk.bavail * disk.bsize,
+          (disk) => disk.bavail * fileSystemBlockSize(disk),
           // A file system that does not report free space must not block uploads.
           () => Number.POSITIVE_INFINITY,
         ),
@@ -276,16 +277,22 @@ const writeUploadBody = Effect.fnUntraced(function* (
 });
 
 const persistFailed = (claims: AttachmentUploadClaims) => (cause: unknown) =>
-  Effect.logError("Failed to persist attachment upload.", {
-    attachmentId: claims.attachmentId,
-    cause,
-  }).pipe(
-    Effect.as({
-      ok: false,
-      status: 500,
-      detail: "Failed to persist upload.",
-    } satisfies StoreAttachmentUploadResult),
-  );
+  PlatformError.isPlatformError(cause) &&
+  cause.reason.module === "FileSystem" &&
+  cause.reason.cause instanceof Error &&
+  "code" in cause.reason.cause &&
+  cause.reason.cause.code === "ENOSPC"
+    ? Effect.succeed(NO_DISK_SPACE)
+    : Effect.logError("Failed to persist attachment upload.", {
+        attachmentId: claims.attachmentId,
+        cause,
+      }).pipe(
+        Effect.as({
+          ok: false,
+          status: 500,
+          detail: "Failed to persist upload.",
+        } satisfies StoreAttachmentUploadResult),
+      );
 
 const wrongLength = (receivedBytes: number, expectedBytes: number) =>
   ({

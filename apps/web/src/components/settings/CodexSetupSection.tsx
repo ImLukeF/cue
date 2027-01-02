@@ -87,33 +87,28 @@ interface CodexSetupSectionProps {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
-  readonly mode: "managed" | "existing";
   readonly enabled: boolean;
   readonly readOnly?: boolean;
-  readonly onModeChange: (mode: "managed" | "existing") => void;
   readonly autoStart?: boolean;
   readonly onAutoStartConsumed?: () => void;
   readonly onSignInCancelled?: (() => void) | undefined;
-  /** Onboarding telemetry for the managed "Continue with ChatGPT" button. */
 }
 
 export function CodexSetupSection(props: CodexSetupSectionProps) {
   const gt = useGT();
-  const content =
-    props.mode === "existing" ? null : !props.provider?.setup?.canAuthenticate ? (
-      <SettingsRow
-        title={gt`ChatGPT account`}
-        description={<SignInStatus busy>{gt`Preparing sign-in…`}</SignInStatus>}
-      />
-    ) : (
-      <ManagedCodexSetup
-        key={`${props.environmentId}:${props.instanceId}`}
-        {...props}
-        autoStart={props.autoStart === true}
-        onAutoStartConsumed={() => props.onAutoStartConsumed?.()}
-      />
-    );
-  return content;
+  return !props.provider?.setup?.canAuthenticate ? (
+    <SettingsRow
+      title={gt`ChatGPT account`}
+      description={<SignInStatus busy>{gt`Preparing sign-in…`}</SignInStatus>}
+    />
+  ) : (
+    <ManagedCodexSetup
+      key={`${props.environmentId}:${props.instanceId}`}
+      {...props}
+      autoStart={props.autoStart === true}
+      onAutoStartConsumed={() => props.onAutoStartConsumed?.()}
+    />
+  );
 }
 
 export function AddManagedCodexAccountDialog({
@@ -139,14 +134,11 @@ export function AddManagedCodexAccountDialog({
           environmentId={environmentId}
           instanceId={instanceId}
           provider={provider}
-          mode="managed"
           enabled
           readOnly={!canManageProviders}
           autoStart
           onAutoStartConsumed={noop}
-          onModeChange={noop}
           onSignInCancelled={onClose}
-          allowExistingCli={false}
         />
       )}
     />
@@ -159,15 +151,12 @@ function ManagedCodexSetup({
   provider,
   enabled,
   readOnly,
-  onModeChange,
   autoStart,
   onAutoStartConsumed,
-  allowExistingCli = true,
   onSignInCancelled,
 }: CodexSetupSectionProps & {
   readonly autoStart: boolean;
   readonly onAutoStartConsumed: () => void;
-  readonly allowExistingCli?: boolean;
 }) {
   const resolveMessage = useMessages();
   const gt = useGT();
@@ -199,9 +188,6 @@ function ManagedCodexSetup({
   const hasSavedAccount = savedChatGptAccounts(auth?.methods).length > 0;
   const url = auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
   const installation = installQuery.data;
-  // The server stops answering these queries for a CLI instance before the new
-  // mode reaches this screen, which then unmounts it.
-  const [leavingForCli, setLeavingForCli] = useState(false);
   const local = isLocalConnection(Option.getOrNull(usePreparedConnection(environmentId)));
   const options = { reportFailure: false, reportDefect: false };
   const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, options);
@@ -285,7 +271,7 @@ function ManagedCodexSetup({
   const installActive = isProviderInstallActive(installation);
   const authActive =
     startingAutomatically || authInProgress || (pending === "signIn" && !installActive);
-  const queryFailed = !leavingForCli && (authQuery.error !== null || installQuery.error !== null);
+  const queryFailed = authQuery.error !== null || installQuery.error !== null;
   const unavailable = readOnly || !enabled || pending !== null || queryFailed;
   const busy = pending !== null || authInProgress || installActive;
   const { name } = provider === undefined ? { name: gt`Codex` } : providerNames(provider);
@@ -888,32 +874,17 @@ function ManagedCodexSetup({
                 />
               </>
             ) : (
-              <>
-                <ChatGptConnectionButton
-                  size="sm"
-                  disabled={
-                    unavailable ||
-                    busy ||
-                    (!installed ? !provider?.setup?.canInstall : !provider?.setup?.canAuthenticate)
-                  }
-                  onClick={chooseAccount}
-                >
-                  {hasSavedAccount ? gt`Reconnect account` : gt`Continue with ChatGPT`}
-                </ChatGptConnectionButton>
-                {allowExistingCli ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={readOnly || busy}
-                    onClick={() => {
-                      setLeavingForCli(true);
-                      onModeChange("existing");
-                    }}
-                  >
-                    <T>Use existing CLI</T>
-                  </Button>
-                ) : null}
-              </>
+              <ChatGptConnectionButton
+                size="sm"
+                disabled={
+                  unavailable ||
+                  busy ||
+                  (!installed ? !provider?.setup?.canInstall : !provider?.setup?.canAuthenticate)
+                }
+                onClick={chooseAccount}
+              >
+                {hasSavedAccount ? gt`Reconnect account` : gt`Continue with ChatGPT`}
+              </ChatGptConnectionButton>
             )}
           </div>
         }

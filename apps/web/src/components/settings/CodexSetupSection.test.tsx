@@ -103,17 +103,15 @@ afterEach(() => {
   Reflect.deleteProperty(window, "desktopBridge");
 });
 
-function render(onModeChange: (mode: "managed" | "existing") => void = () => undefined) {
+function render(currentProvider: ServerProvider | undefined = provider) {
   act(() => {
     root.render(
       <GTProvider locale="en" translations={{}}>
         <CodexSetupSection
           environmentId={EnvironmentId.make("env")}
           instanceId={ProviderInstanceId.make("codex")}
-          provider={provider}
-          mode="managed"
+          provider={currentProvider}
           enabled
-          onModeChange={onModeChange}
         />
       </GTProvider>,
     );
@@ -133,7 +131,10 @@ it("treats a cancelled sign-in as cancelled, not as a failure", async () => {
   state.auth = { phase: "cancelled", flowId: "flow-1", message: "Sign-in cancelled." };
   render();
   await act(async () => state.rejectCallback?.(new Error("cancelled")));
-  expect(container.textContent).toContain("Sign-in cancelled.");
+  const retry = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Continue with ChatGPT",
+  );
+  expect(retry?.disabled).toBe(false);
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
@@ -147,19 +148,11 @@ it("shows the redirect URL field along with a real sign-in failure", async () =>
   expect(container.querySelector('[aria-label="ChatGPT sign-in redirect URL"]')).not.toBeNull();
 });
 
-it("shows no status error while switching to the existing CLI", async () => {
+it("stops showing managed sign-in errors once the provider switches to the CLI", () => {
   state.auth = { phase: "idle" };
-  const onModeChange = vi.fn();
-  render(onModeChange);
-  const useCli = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Use existing CLI",
-  );
-  await act(async () => useCli?.click());
-  expect(onModeChange).toHaveBeenCalledWith("existing");
-
-  // The server already treats the instance as a CLI one and stops answering.
+  render();
   state.queryError = new Error("This provider does not support sign-in in Cue.");
-  render(onModeChange);
+  render({ ...provider, setup: { canInstall: false, canAuthenticate: false } });
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 

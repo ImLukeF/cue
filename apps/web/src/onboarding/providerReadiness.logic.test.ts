@@ -70,7 +70,8 @@ describe("getOnboardingProviderState", () => {
       getOnboardingProviderState({
         ...readyCodex,
         installed: false,
-        status: "error",
+        version: null,
+        status: "warning",
         statusPending: true,
       }),
     ).toBe("checking");

@@ -1,6 +1,6 @@
 import type { StudioUpload } from "@t3tools/client-runtime/studio-files";
 
-import { removeDocumentPickerCacheFiles } from "../../lib/composerImages";
+import { removePickerCacheFiles } from "../../lib/composerImages";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 
 /** Files the user picked, handed to `use` while their cache copies exist. */
@@ -25,6 +25,6 @@ export async function pickStudioFiles(
       }),
     );
   } finally {
-    await removeDocumentPickerCacheFiles(picked.assets.map((asset) => asset.uri));
+    await removePickerCacheFiles(picked.assets.map((asset) => asset.uri));
   }
 }

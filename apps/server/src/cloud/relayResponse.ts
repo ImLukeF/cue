@@ -16,6 +16,7 @@ export class RelayRequestError extends Schema.TaggedError<RelayRequestError>()(
       "unauthorized",
       "key_mismatch",
       "forbidden",
+      "link_removed",
       "rejected",
       "unavailable",
     ]),
@@ -82,7 +83,10 @@ function recoveryHint(error: RelayProtectedError): string {
       return "Run `cue connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `cue connect logout`, then run `cue connect` again. Restart Cue after signing in.";
     case "RelayEnvironmentLinkProofInvalidError":
       if (error.reason === "environment_key_mismatch") {
-        return "Cue Connect already has this environment linked with a different key. Unlink it in Cue Connect, then restart Cue on this machine.";
+        return "Cue Connect already has this environment linked with a different key. Unlink it in Cue Connect, run `cue connect link`, then restart Cue on this machine.";
+      }
+      if (error.reason === "link_removed") {
+        return "This machine is no longer on the signed-in Cue Connect account. To add it back, run `cue connect link`, then restart Cue.";
       }
       return "Check this machine's date and time, update Cue, then restart it.";
     case "RelayEnvironmentLinkProofExpiredError":
@@ -125,6 +129,13 @@ export const filterRelayResponse = Effect.fn("cloud.filter_relay_response")(func
   }
   if (response.status === 403) {
     return yield* new RelayRequestError({ rejection: "forbidden", description });
+  }
+  if (
+    Option.isSome(decoded) &&
+    decoded.value._tag === "RelayEnvironmentLinkProofInvalidError" &&
+    decoded.value.reason === "link_removed"
+  ) {
+    return yield* new RelayRequestError({ rejection: "link_removed", description });
   }
   if (
     response.status >= 400 &&

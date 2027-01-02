@@ -22,6 +22,8 @@ import { planThreadProjectLinks } from "../orchestration-v2/linkedProjects.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as CaptainClaims from "../peer/CaptainClaims.ts";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -303,6 +305,8 @@ it.effect("replaces upstream's project-scoped t3_thread_search when registered a
         Layer.provide(
           Layer.mergeAll(
             layer,
+            Layer.mock(CaptainClaims.CaptainClaims)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(ThreadSearch.ThreadSearch)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),

@@ -11,6 +11,10 @@ export interface RememberableConfirmDialogResult {
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
+  /** Replaces "Confirm". */
+  readonly confirmLabel?: string;
+  /** A second answer beside Confirm. Choosing it runs `onSelect`, then resolves to false. */
+  readonly alternative?: { readonly label: string; readonly onSelect: () => void };
 };
 
 type Confirmation = {
@@ -18,7 +22,9 @@ type Confirmation = {
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly rememberLabel?: string;
-  readonly details?: ReactNode;
+  readonly details: ReactNode;
+  readonly confirmLabel: string | undefined;
+  readonly alternative: ConfirmDialogRequestOptions["alternative"];
 };
 
 type PendingConfirmation =
@@ -50,15 +56,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, rememberLabel, details } = next;
-    publish({
-      status: "confirming",
-      message,
-      variant,
-      initialFocus,
-      details,
-      ...(rememberLabel === undefined ? {} : { rememberLabel }),
-    });
+    const { resolve: _resolve, kind: _kind, ...confirmation } = next;
+    publish({ status: "confirming", ...confirmation });
   }
 
   function resolveEntry(entry: PendingConfirmation, confirmed: boolean, remembered: boolean) {
@@ -92,6 +91,8 @@ function createConfirmDialogQueue() {
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           details: options?.details,
+          confirmLabel: options?.confirmLabel,
+          alternative: options?.alternative,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -106,6 +107,9 @@ function createConfirmDialogQueue() {
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           rememberLabel,
+          details: undefined,
+          confirmLabel: undefined,
+          alternative: undefined,
           resolve,
         });
         if (state.status === "idle") showNext();

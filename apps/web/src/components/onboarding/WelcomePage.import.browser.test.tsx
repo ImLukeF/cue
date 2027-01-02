@@ -511,8 +511,8 @@ it("checks an agent again once its install command finishes in the setup termina
 });
 
 it.each([
-  [null, "Anonymous usage data is off."],
-  ["environment", "Anonymous usage data is turned off by the CUE_TELEMETRY_ENABLED"],
+  [null, "Telemetry is off on this computer."],
+  ["environment", "Turned off by the CUE_TELEMETRY_ENABLED environment variable."],
 ] as const)("says usage data is off when it is (locked by %s)", async (lockedBy, notice) => {
   using _now = setup();
   state.getTelemetryPreference.mockResolvedValue({
@@ -521,7 +521,7 @@ it.each([
   });
   await using _screen = await mountWelcome();
   await vi.waitFor(() => expect(pageText()).toContain(notice));
-  expect(pageText()).not.toContain("collects anonymous usage data");
+  expect(pageText()).not.toContain("collects pseudonymous product usage data");
 });
 
 it("passes vertical scrolling over the import list on to the Welcome page", async () => {

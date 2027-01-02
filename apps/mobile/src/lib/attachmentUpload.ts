@@ -303,6 +303,7 @@ async function uploadFileBytes(
       throw new ConnectionTransientError({
         reason: "transport",
         detail: cause instanceof Error ? cause.message : String(cause),
+        i18nMessage: [msg("Check the connection and try again.")],
       });
     } finally {
       clearTimeout(stallTimer);

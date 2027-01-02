@@ -44,7 +44,7 @@ export function resetCueUiSafety(): void {
   refreshTheme({ preservePreview: false });
 }
 
-export function isEmergencyResetShortcut(event: KeyboardEvent, platform: string): boolean {
+function isEmergencyResetShortcut(event: KeyboardEvent, platform: string): boolean {
   if (event.key !== "Escape") return false;
   if (!event.shiftKey || !event.altKey) return false;
   return isMacPlatform(platform)

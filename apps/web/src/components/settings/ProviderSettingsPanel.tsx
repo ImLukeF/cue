@@ -58,7 +58,6 @@ import {
   resolveProviderInstanceEnablement,
   resolveRemoteOperateAccess,
   settleProviderInstanceSave,
-  withCodexSetupMode,
 } from "@t3tools/client-runtime/provider-instance-settings";
 import {
   isAtomCommandInterrupted,
@@ -105,7 +104,8 @@ import { useEnvironmentSessionState } from "../../state/session";
 import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
-import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
+import { ProviderUpdatesAction, UncheckedProvidersNote } from "../ProviderUpdatesAction";
+import { providerInstanceEntriesFor } from "../../providerInstances";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
@@ -130,9 +130,10 @@ import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, useProviderProgramActions } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { useCodexCliSwitch } from "./CodexCliSwitch";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { providerClients } from "./providerDriverMeta";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import { durationToSeconds, PROVIDER_HEALTH_INTERVAL_STEP_SECONDS } from "./SettingsPanels.logic";
 import {
@@ -359,6 +360,7 @@ export function EnvironmentProviderSettings({
   readonly readOnly?: boolean;
 }) {
   const resolveNow = useMessages();
+  const subsection = useSettingsSubsection();
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -654,6 +656,7 @@ export function EnvironmentProviderSettings({
   // resolveModelPreferences falls back to a fresh `[]`; keep it stable for the rows.
   const favorites = modelSettings.favorites?.length ? modelSettings.favorites : NO_FAVORITES;
 
+  const providerEntries = providerInstanceEntriesFor(serverProviders, settings, null);
   const enablementOf = (row: ProviderInstanceRowModel) =>
     resolveProviderInstanceEnablement(
       settings,
@@ -669,6 +672,7 @@ export function EnvironmentProviderSettings({
         key={row.instanceId}
         instance={row.explicitInstance ?? { driver: row.driver }}
         provider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
+        badgeText={providerEntries.find((entry) => entry.instanceId === row.instanceId)?.initials}
         projectOverride={
           enablement.projectScoped
             ? { effectiveEnabled: enablement.enabled, mixed: enablement.mixed }
@@ -698,6 +702,7 @@ export function EnvironmentProviderSettings({
           serverProviders.find((candidate) => candidate.instanceId === row.instanceId),
           configuredBinaryPath(row.explicitInstance?.config),
         )}
+        badgeText={providerEntries.find((entry) => entry.instanceId === row.instanceId)?.initials}
         isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}
         showProjectOverride={enablement.projectScoped}
         projectOverridden={enablement.overridden}
@@ -738,6 +743,7 @@ export function EnvironmentProviderSettings({
       <SettingsSection
         {...searchableSetting("providers")}
         variant="plain"
+        description={<UncheckedProvidersNote />}
         headerAction={
           <div className="flex min-w-0 items-center gap-2">
             <ProviderLastChecked
@@ -775,10 +781,16 @@ export function EnvironmentProviderSettings({
         >
           {rows.length > 0 || connectAgentsAvailable ? (
             <div className="min-h-0 border-b border-border/60 @min-[48rem]/providers:border-r @min-[48rem]/providers:border-b-0">
-              <ScrollArea scrollFade chainVerticalScroll hideScrollbars radius="none">
+              <ScrollArea
+                scrollFade
+                chainVerticalScroll
+                hideScrollbars
+                persistentHorizontalScrollbar
+                radius="none"
+              >
                 <nav
                   aria-label={gt`Providers`}
-                  className="flex w-max gap-0.5 p-1.5 @min-[48rem]/providers:w-full @min-[48rem]/providers:flex-col"
+                  className="flex w-max gap-0.5 p-1.5 @min-[48rem]/providers:w-full @min-[48rem]/providers:contain-inline-size @min-[48rem]/providers:flex-col"
                 >
                   {rows.map(renderRow)}
                   {connectAgentsAvailable ? (
@@ -836,7 +848,7 @@ export function EnvironmentProviderSettings({
         />
       ) : null}
 
-      <SettingsSection title={gt`Advanced`}>
+      <SettingsSection {...subsection("providers-advanced")}>
         <SettingsRow
           {...searchableSetting("provider-auto-update")}
           settingKeys={["autoUpdateProviders"]}
@@ -1001,6 +1013,7 @@ function ProviderInstanceEntry({
   readOnly,
   canWriteSettings,
   liveProvider,
+  badgeText,
   isUpdateDispatching,
   showProjectOverride,
   projectOverridden,
@@ -1021,6 +1034,7 @@ function ProviderInstanceEntry({
   readonly readOnly: boolean;
   readonly canWriteSettings: boolean;
   readonly liveProvider: ServerProvider | undefined;
+  readonly badgeText: string | undefined;
   readonly isUpdateDispatching: boolean;
   readonly showProjectOverride: boolean;
   readonly projectOverridden: boolean;
@@ -1102,6 +1116,16 @@ function ProviderInstanceEntry({
 
   const enabled = resolveProviderInstanceEnabled(instance);
   const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  const codexCliSwitch = useCodexCliSwitch({
+    environmentId,
+    environmentLabel,
+    instanceId,
+    instance,
+    name: providerInstanceName(instance),
+    provider: liveProvider,
+    readOnly,
+    onUpdate,
+  });
   const setupProps = {
     environmentId,
     environmentLabel,
@@ -1133,10 +1157,8 @@ function ProviderInstanceEntry({
         environmentId={environmentId}
         instanceId={instanceId}
         provider={liveProvider}
-        mode={codexSetupMode}
         enabled={enabled}
         readOnly={readOnly}
-        onModeChange={(setupMode) => onUpdate(withCodexSetupMode(instance, setupMode))}
       />
     ) : readOnly ? (
       keyRow
@@ -1180,11 +1202,13 @@ function ProviderInstanceEntry({
       instance={instance}
       driverOption={driverOption}
       provider={liveProvider}
+      badgeText={badgeText}
       readOnly={readOnly}
       canWriteSettings={canWriteSettings}
       projectOverride={projectOverride}
       secretSources={secretSources}
       account={account}
+      codexCliSwitch={codexCliSwitch}
       managedRuntime={
         codexSetupMode === "managed" ? (
           <CodexManagedRuntimeFields

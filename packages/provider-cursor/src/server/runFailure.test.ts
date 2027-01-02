@@ -17,7 +17,7 @@ describe("cursorRunFailure", () => {
         reason: { message: usageLimitMessage },
         model: "claude-opus-5-5",
         class: "provider_error",
-      }),
+      }).failure,
     ).toEqual({
       class: "usage_limit",
       message:
@@ -31,11 +31,8 @@ describe("cursorRunFailure", () => {
   it.each([
     { message: "Usage limit for this model", code: "PRO_USER_USAGE_LIMIT" },
     { message: "Free requests used up", code: "FREE_USER_USAGE_LIMIT" },
-    { message: "Slow down", code: "RATE_LIMITED" },
-    { message: "Enable usage-based pricing to continue", code: "USAGE_PRICING_REQUIRED" },
-    { message: "[resource_exhausted] Rate limited during API key exchange.", code: undefined },
   ])("recognizes the limit from Cursor's code or text: $code", (reason) => {
-    const failure = cursorRunFailure({ reason, model: "gpt-6-sol", class: "provider_error" });
+    const { failure } = cursorRunFailure({ reason, model: "gpt-6-sol", class: "provider_error" });
     expect(failure.class).toBe("usage_limit");
     expect(failure.message).toMatch(/^Grok Build usage limit reached for gpt-6-sol\./);
     expect(failure.message).toContain("Switch to another model or provider");
@@ -44,13 +41,38 @@ describe("cursorRunFailure", () => {
     expect(failure.code).toBe(reason.code ?? null);
   });
 
+  it.each([
+    { message: "Slow down", code: "RATE_LIMITED", rateLimited: true },
+    { message: "", code: "PRO_USER_RATE_LIMIT_EXCEEDED", rateLimited: true },
+    {
+      message: "Enable usage-based pricing to continue",
+      code: "USAGE_PRICING_REQUIRED",
+      rateLimited: undefined,
+    },
+    {
+      message: "[resource_exhausted] Rate limited during API key exchange.",
+      code: undefined,
+      rateLimited: true,
+    },
+  ])(
+    "keeps rate and pricing refusals distinct from spent quota: $code",
+    ({ rateLimited, ...reason }) => {
+      const result = cursorRunFailure({ reason, model: "gpt-6-sol", class: "provider_error" });
+      expect(result.rateLimited).toBe(rateLimited);
+      expect(result.failure.class).toBe("provider_error");
+      expect(result.failure.message).not.toContain("[resource_exhausted]");
+      expect(result.failure.detail).toBe(reason.message || undefined);
+      expect(result.failure.code).toBe(reason.code ?? null);
+    },
+  );
+
   it("omits the model name for Auto", () => {
     expect(
       cursorRunFailure({
-        reason: { message: "", code: "PRO_USER_RATE_LIMIT_EXCEEDED" },
+        reason: { message: "", code: "PRO_USER_USAGE_LIMIT" },
         model: "auto",
         class: "provider_error",
-      }).message,
+      }).failure.message,
     ).toBe(
       "Grok Build usage limit reached. Switch to another model or provider to keep working now.",
     );
@@ -62,7 +84,7 @@ describe("cursorRunFailure", () => {
         reason: { message: "Model not available for your plan", code: "BAD_MODEL_NAME" },
         model: "composer-2.5",
         class: "provider_error",
-      }),
+      }).failure,
     ).toEqual({
       class: "provider_error",
       message:
@@ -73,14 +95,14 @@ describe("cursorRunFailure", () => {
     });
     expect(
       cursorRunFailure({ reason: undefined, model: "composer-2.5", class: "provider_error" })
-        .message,
+        .failure.message,
     ).toBe(
       "Grok Build stopped with an error it didn't explain. Send the message again; if it repeats, check Grok Build in Settings.",
     );
   });
 
   it("reads a transport dump as Cursor being unreachable", () => {
-    const failure = cursorRunFailure({
+    const { failure } = cursorRunFailure({
       reason: { message: "Error: ConnectError: [unavailable] upstream connect error" },
       model: "composer-2.5",
       class: "transport_error",

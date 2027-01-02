@@ -104,7 +104,7 @@ it.layer(TestLayer)("project linked projects", (it) => {
     }),
   );
 
-  it.effect("records the cue.core migrations under V1's names", () =>
+  it.effect("preserves V1's cue.core migration names and appends the Studio migration", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ readonly version: number; readonly name: string }>`
@@ -118,6 +118,7 @@ it.layer(TestLayer)("project linked projects", (it) => {
           "2:ProjectionThreadProjectLinksPinned",
           "3:ProjectionThreadsSidebarHiddenIndex",
           "4:PendingUserMessageRecoveryIndex",
+          "5:ProjectionStudioMainThread",
         ],
       );
     }),

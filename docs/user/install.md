@@ -4,23 +4,15 @@ Cue runs coding agents on your computer (or server) and lets you control them fr
 
 ## Requirements
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch Cue first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch Cue first and set up providers from the Welcome page or **Settings → Providers**.
 
 ## Command line
 
-Install the `cue` command to `~/.local/bin`:
+The desktop app includes the `cue` command. On Apple Silicon Macs and Linux, you can also run the [Cue installer](https://github.com/ImLukeF/cue/blob/main/scripts/install-cue.sh).
 
 ```bash
-# macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ImLukeF/cue/main/scripts/install-cue.sh | sh
 ```
-
-```powershell
-# Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
-```
-
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
 
 | Task                          | Command                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------ |
@@ -34,38 +26,18 @@ Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin
 
 If `cue` reports a server is already running, connect with `cue pair` or pass a separate `--base-dir`. Run `cue --help` for all commands.
 
-### Intel Macs
-
-There is no standalone `cue` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
-
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
-node apps/server/dist/bin.mjs
-```
-
 ## Desktop app
 
-Choose your installer on the [download page](https://t3.codes/download) or install via a package manager:
+Download the macOS or Windows installer from [Cue releases](https://github.com/ImLukeF/cue/releases/latest). On an Apple Silicon Mac, you can also install with Homebrew.
 
-| Platform                | Command                                                          |
-| ----------------------- | ---------------------------------------------------------------- |
-| macOS                   | `brew install --cask t3-code`                                    |
-| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                               |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
-
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
-
-- **Ubuntu and Debian**: Install the `.deb` package. Cue asks for your password when it installs an update.
-- **Linux AppImage**: Make the file executable and run it directly (`chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage`). Extracted copies cannot update themselves. If you already extracted the app, point your shortcut to the original AppImage. On Ubuntu or Debian, you can also install the `.deb` and use its launcher.
-- **Arch Linux**: Update AUR packages with your AUR helper (`yay -Syu`).
-- **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `cue` is included). Update via Nix rather than the in-app updater.
+```bash
+brew tap imlukef/cue https://github.com/ImLukeF/cue
+brew install --cask imlukef/cue/cue
+```
 
 ### The `cue` command
 
-The desktop app bundles `cue` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+The desktop app bundles `cue` and sets it up on first launch (manage anytime under **Settings → About → cue command**). Use **Add to PATH** if needed, then open a new terminal.
 
 - **Open a folder in the running desktop app**: Run `cue app` (or `cue app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
 

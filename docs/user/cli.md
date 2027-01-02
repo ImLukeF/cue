@@ -2,7 +2,7 @@
 
 The `cue` command runs and manages Cue servers, background services, remote access, threads, workflows, and diagnostics. Run `cue --help` or `cue <command> --help` for full flags.
 
-See [Install Cue](./install.md#command-line) for installation (`curl -fsSL https://t3.codes/install.sh | sh`, `irm https://t3.codes/install.ps1 | iex`, or `npx t3@latest`).
+See [Install Cue](./install.md#command-line) for installation instructions.
 
 ## Running and connecting
 
@@ -27,11 +27,11 @@ See [Install Cue](./install.md#command-line) for installation (`curl -fsSL https
 
 ## Threads, projects, and workflows
 
-| Command        | Description                                                                                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `cue thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `cue project`  | Manage projects on the host (e.g. `cue project add <path> --track <folder>`).                                                                                                                                                                    |
-| `cue workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                           |
+| Command        | Description                                                                                                                                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cue thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
+| `cue project`  | Manage projects on the host (e.g. `cue project add <path> --track <folder>`).                                                                                                                                                                               |
+| `cue workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                      |
 
 ## Environments, auth, themes, and policy
 

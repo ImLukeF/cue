@@ -104,13 +104,15 @@ const listToolsAsAgent = Effect.gen(function* () {
 it.effect("gives agents the PR link and watch tools while the PR screens stay hidden", () =>
   Effect.gen(function* () {
     // The CLI provides the product to the whole program, request fibers included.
-    const cue = yield* listToolsAsAgent.pipe(
+    const withoutScreens = yield* listToolsAsAgent.pipe(
       Effect.provideService(
         ServerProduct,
-        composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS }),
+        composeExperimentalServerFeatures([], {
+          flags: { ...CUE_PRODUCT_FLAGS, pullRequests: false },
+        }),
       ),
     );
-    expect(cue).toEqual(
+    expect(withoutScreens).toEqual(
       expect.arrayContaining([
         "link_pull_request",
         "link_pull_requests",
@@ -120,9 +122,9 @@ it.effect("gives agents the PR link and watch tools while the PR screens stay hi
         "unwatch_pull_request",
       ]),
     );
-    // Review guides are the PR Guide tab's, which Cue hides.
-    expect(cue).not.toContain("write_pull_request_guides");
-    expect(cue).not.toContain("read_pull_request_guide");
+    // Review guides belong to the PR Guide tab.
+    expect(withoutScreens).not.toContain("write_pull_request_guides");
+    expect(withoutScreens).not.toContain("read_pull_request_guide");
 
     const upstream = yield* listToolsAsAgent.pipe(
       Effect.provideService(

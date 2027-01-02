@@ -26,8 +26,7 @@ import {
   withoutHiddenProductKeybindings,
 } from "./productFlags";
 
-// Unit tests see core with upstream's flags and surfaces; this file switches
-// to the Cue product's per test.
+// Exercise the opt-in variants even when Cue ships the corresponding upstream entry points.
 const product = vi.hoisted(() => ({ hidden: false }));
 vi.mock("./productEntry", async () => {
   const { composeExperimentalWebFeatures } = await import("./WebProduct");
@@ -37,24 +36,35 @@ vi.mock("./productEntry", async () => {
     UPSTREAM_PRODUCT_FLAGS,
     UPSTREAM_PRODUCT_SURFACES,
   } = await import("@t3tools/shared/productFlags");
+  const hiddenFlags = {
+    ...CUE_PRODUCT_FLAGS,
+    pullRequests: false,
+    terminal: false,
+    threadSettlement: false,
+    issues: false,
+  };
+  const alternateSurfaces = { ...CUE_PRODUCT_SURFACES, sidebarThreadRow: "cue" as const };
   return {
     WEB_PRODUCT: {
       ...composeExperimentalWebFeatures([]),
       get flags() {
-        return product.hidden ? CUE_PRODUCT_FLAGS : UPSTREAM_PRODUCT_FLAGS;
+        return product.hidden ? hiddenFlags : UPSTREAM_PRODUCT_FLAGS;
       },
       get surfaces() {
-        return product.hidden ? CUE_PRODUCT_SURFACES : UPSTREAM_PRODUCT_SURFACES;
+        return product.hidden ? alternateSurfaces : UPSTREAM_PRODUCT_SURFACES;
       },
     },
   };
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   product.hidden = false;
 });
 
 function renderLauncher() {
+  // The static launcher resolves its owner window and sizes the panel from its width.
+  vi.stubGlobal("window", { innerWidth: 1280 });
   return renderToStaticMarkup(
     <GTProvider locale="en" translations={{}}>
       <RightPanelTabs
@@ -196,12 +206,12 @@ describe("hidden upstream features in the web app", () => {
         "thread-details-items",
         "boring-sidebar-multiline",
         "follow-change-request-templates",
-        "keybinding-thread.copyReference",
+        "keybinding-pullRequest.copyNumber",
       ]),
     );
     expect(
-      search("pull").find((item) => item.id === "keybinding-thread.copyReference")?.title,
-    ).toBe("Pull Request: Copy Link or Thread");
+      search("copy link").find((item) => item.id === "keybinding-thread.copyReference")?.title,
+    ).toBe("Copy Link: Right Panel or Thread");
 
     expect(search("pr titles").map((item) => item.id)).toContain("source-control-writer-model");
 
@@ -211,6 +221,9 @@ describe("hidden upstream features in the web app", () => {
       { id: "automatic-pull", title: "Automatically pull" },
       { id: "source-control-writing-style", title: "Commit and pull request writing" },
       { id: "follow-change-request-templates", title: "Follow pull request templates" },
+      { id: "sidebar-row-layout", title: "Sidebar thread rows" },
+      { id: "navigation-entries", title: "Navigation entries" },
+      { id: "source-control-writer-model", title: "Source control writer model" },
     ]);
     expect(search("copy thread link")).toEqual([
       { id: "keybinding-thread.copyReference", title: "Copy Thread Link" },
@@ -242,7 +255,7 @@ describe("hidden upstream features in the web app", () => {
     expect(isProductSettingsSearchItemVisible({ id: "thread-list" })).toBe(true);
   });
 
-  it("shows Issues upstream, and in Cue only once the user turns them on", () => {
+  it("shows Issues by default or only once the user turns them on in an opt-in build", () => {
     expect(areIssuesShown(DEFAULT_CLIENT_SETTINGS)).toBe(true);
     expect(isProductSettingsSearchItemVisible({ id: "issues-page" })).toBe(false);
     product.hidden = true;
@@ -260,7 +273,6 @@ function renderSidebarHeader() {
         <SidebarThreadHeader
           hasProjects
           projectScope={<span>project-scope-menu</span>}
-          onNewProject={() => undefined}
           onNewThread={() => undefined}
           newThreadDisabled={false}
           newThreadShortcutLabel={null}
@@ -270,7 +282,7 @@ function renderSidebarHeader() {
           searchQuery=""
           onSearchQueryChange={() => undefined}
           onSearchKeyDown={() => undefined}
-          onSearchFocus={() => undefined}
+          onSearchClick={() => undefined}
           isSearching={false}
           searchResultKeys={[]}
           searchHighlight={createSearchHighlight()}
@@ -286,17 +298,17 @@ describe("replaceable surfaces in the web app", () => {
     expect(productSurface("sidebarProjects")).toBe("upstream");
     const html = renderSidebarHeader();
     expect(html).toContain("project-scope-menu");
-    expect(html).toContain('aria-label="Add project"');
+    expect(html).not.toContain('aria-label="Add project"');
     expect(html).toContain('aria-label="New thread"');
   });
 
-  it("leaves only search in the row for the Cue sidebar sections", () => {
+  it("keeps search, the project menu and new thread in the Cue header", () => {
     product.hidden = true;
     expect(productSurface("sidebarProjects")).toBe("cue");
     const html = renderSidebarHeader();
     expect(html).toContain('aria-label="Search threads"');
-    expect(html).not.toContain("project-scope-menu");
+    expect(html).toContain("project-scope-menu");
     expect(html).not.toContain('aria-label="Add project"');
-    expect(html).not.toContain('aria-label="New thread"');
+    expect(html).toContain('aria-label="New thread"');
   });
 });

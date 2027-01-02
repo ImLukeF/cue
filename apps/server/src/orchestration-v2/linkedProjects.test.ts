@@ -56,7 +56,7 @@ const now = "2026-01-01T00:00:00.000Z";
 const projectEvent = (
   projectId: ProjectId,
   event:
-    | { readonly type: "project.created" }
+    | { readonly type: "project.created"; readonly studioMainThreadId?: ThreadId }
     | { readonly type: "project.deleted" }
     | {
         readonly type: "project.meta-updated";
@@ -82,6 +82,9 @@ const projectEvent = (
         payload: {
           projectId,
           title: projectId,
+          ...(event.studioMainThreadId === undefined
+            ? {}
+            : { studioMainThreadId: event.studioMainThreadId }),
           workspaceRoot: `/work/${projectId}`,
           defaultModelSelection: null,
           scripts: [],
@@ -423,6 +426,39 @@ it.layer(testLayer)("moving a thread to another project", (it) => {
         notes.map((item) => (item.type === "notification" ? [item.runId, item.summary] : [])),
         [[null, "Moved from project-home to project-docs"]],
       );
+    }),
+  );
+
+  it.effect("keeps Studio chats and ordinary chats in their own projects", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:studio-move");
+      const orchestrator = yield* seed(threadId);
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      yield* projects.apply(
+        projectEvent(docs, {
+          type: "project.created",
+          studioMainThreadId: ThreadId.make("thread:studio-main"),
+        }),
+      );
+      assert.equal((yield* move(threadId, docs, "into-studio"))._tag, "Failure");
+      yield* projects.apply(
+        projectEvent(home, { type: "project.created", studioMainThreadId: threadId }),
+      );
+      assert.equal((yield* move(threadId, infra, "from-studio"))._tag, "Failure");
+      const failure = yield* orchestrator
+        .dispatch({
+          type: "thread.workspace.move",
+          commandId: CommandId.make("move:studio-workspace"),
+          threadId,
+          projectId: infra,
+          expectedProjectId: home,
+          worktreePath: null,
+          expectedWorktreePath: null,
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(failure, Orchestrator.OrchestratorDispatchError);
+      assert.equal(failure.cause, "Chats cannot move into or out of a Studio.");
+      assert.equal((yield* threadOf(threadId)).projectId, home);
     }),
   );
 

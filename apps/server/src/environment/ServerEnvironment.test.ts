@@ -320,7 +320,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         Effect.provide(layerServerEnvironment(baseDir)),
         Effect.provideService(
           ServerProduct,
-          composeExperimentalServerFeatures([], { flags: CUE_PRODUCT_FLAGS }),
+          composeExperimentalServerFeatures([], {
+            flags: { ...CUE_PRODUCT_FLAGS, pullRequests: false, threadSettlement: false },
+          }),
         ),
       );
 
@@ -332,6 +334,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(capabilities.threadAutoSettleOptOut).toBe(false);
       expect(capabilities.threadAutoSettlementScope).toBe(false);
       expect(capabilities.settledWorktreeCleanup).toBe(false);
+      expect(capabilities.triage).toBe(false);
+      expect(capabilities.npmReleaseLookup).toBe(false);
       // Snooze and the rest of core stay.
       expect(capabilities.threadSnooze).toBe(true);
       expect(capabilities.threadPinning).toBe(true);

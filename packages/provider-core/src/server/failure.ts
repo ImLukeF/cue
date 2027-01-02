@@ -86,6 +86,8 @@ export function providerFailureName(
 type CauseWrapper = "turn_start" | "event_stream" | "open_session" | "resume";
 
 interface DescribedCause {
+  readonly class?: OrchestrationV2ProviderFailureClass;
+  readonly resetAt?: string | undefined;
   readonly message: string;
   readonly code: string | undefined;
   readonly retryable: boolean | undefined;
@@ -171,6 +173,11 @@ const CODEX_ACCESS_REQUIREMENT_REJECTION =
 const CODEX_PERMISSION_PROFILE_REJECTION =
   /managed requirements do not allow `(:?[A-Za-z][\w-]{0,63})`/u;
 
+// ACP has no error code for an agent that refuses client MCP servers, only its wording:
+// "mcpServers declarations are not supported", "does not support per-session MCP servers".
+const ACP_MCP_SERVERS_REFUSAL =
+  /\bmcp ?servers(?: \w+){0,3} (?:is|are) not supported\b|\bnot support(?: [\w-]+){0,3} mcp ?servers\b/iu;
+
 /**
  * Typed fields our own code writes for the user. Free-form `message` and defect
  * text are never promoted to the main message; they only go to the detail.
@@ -238,6 +245,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
   const seen = new Set<unknown>();
   let wrapper: CauseWrapper | undefined;
   let reason: string | undefined;
+  let processExited = false;
   const raw: Array<string> = [];
   for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
     seen.add(cause);
@@ -270,6 +278,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
             known: true,
           };
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
+        case "CursorBackgroundWorkBlocksRestartError":
           return {
             message: stringField(cause, "message") ?? "",
             code: ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
@@ -277,6 +286,17 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
             detail: undefined,
             known: true,
           };
+        case "ClaudeCodeLaunchQuotaError":
+          return {
+            message: stringField(cause, "message") ?? "Claude Code usage limit reached.",
+            known: true,
+            code: undefined,
+            retryable: undefined,
+            detail: undefined,
+            class: "usage_limit",
+            resetAt: stringField(cause, "resetAt"),
+          };
+        case "CursorCompactionKeptModelError":
         case "AcpModelSelectionError":
         case "ClaudeAppendSystemPromptFileError":
         case "ClaudeAppendSystemPromptMissingValueError":
@@ -287,10 +307,12 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         case "ClaudeConversationNotFoundError":
         case "CursorModelUnavailableError":
         case "CursorSandboxUnavailableError":
+        case "CursorSignInRejectedError":
         case "CopilotSdkError":
         case "CodexGoalObjectiveTooLongError":
         case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
+        case "CodexStoppedCompactionError":
         case "ProviderSetupError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
@@ -318,6 +340,17 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
               retryable: undefined,
               detail: undefined,
               known: true,
+            };
+          }
+          // Only a compaction lets this request fail; elsewhere its failure is logged.
+          if ((cause as Record<string, unknown>).method === "thread/settings/update") {
+            return {
+              message:
+                "Codex could not switch this thread to the selected model, so nothing was compacted. Try again or choose another model.",
+              known: true,
+              code: undefined,
+              retryable: undefined,
+              detail: undefined,
             };
           }
           const access =
@@ -374,6 +407,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         }
         case "AcpProcessExitedError":
         case "CodexAppServerProcessExitedError": {
+          processExited = true;
           // Only the EPERM refusal is recognized in the output; the output stays in the detail.
           if (PERMISSION_DENIED_OUTPUT.test(stringField(record, "stderr") ?? "")) {
             return {
@@ -391,7 +425,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
         case "AcpRequestError": {
           if (
-            record.code === -32603 &&
+            (record.code === -32602 || record.code === -32603) &&
             (record.method === "session/new" ||
               record.method === "session/load" ||
               record.method === "session/resume" ||
@@ -400,7 +434,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
             // The server name and diagnostic can contain private configuration.
             // Recognize the failure without echoing either into the thread.
             const details = stringField(record.data, "details");
-            if (details && /^MCP .+ initialize failed:/u.test(details)) {
+            if (record.code === -32603 && details && /^MCP .+ initialize failed:/u.test(details)) {
               return {
                 message:
                   "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
@@ -408,6 +442,20 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
                 retryable: undefined,
                 detail: undefined,
                 known: true,
+              };
+            }
+            if (
+              [stringField(cause, "errorMessage"), details].some(
+                (text) => text !== undefined && ACP_MCP_SERVERS_REFUSAL.test(text),
+              )
+            ) {
+              return {
+                message:
+                  "This agent does not accept the MCP servers Cue sends, so Cue cannot open a session with it. The agent has to add support for them.",
+                known: true,
+                code: undefined,
+                retryable: undefined,
+                detail: undefined,
               };
             }
           }
@@ -535,7 +583,7 @@ function describeCause(cause: unknown, provider: string): DescribedCause | undef
         return detail === undefined ? undefined : unexplained(provider, detail);
       return {
         message: `${provider} stopped before finishing: ${plain}. Send the message again; if it keeps happening, check ${midSentence(provider)} in Settings.`,
-        code: undefined,
+        code: processExited ? "process_exited" : undefined,
         retryable: undefined,
         detail,
       };
@@ -566,7 +614,15 @@ export function knownProviderFailureMessage(
 
 function stringField(
   value: unknown,
-  key: "message" | "code" | "cwd" | "instanceId" | "stderr" | "details",
+  key:
+    | "message"
+    | "code"
+    | "cwd"
+    | "instanceId"
+    | "stderr"
+    | "details"
+    | "errorMessage"
+    | "resetAt",
 ): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
@@ -670,17 +726,18 @@ export function makeProviderFailure(input: {
   const rawDetail = input.detail ?? described?.detail;
   const detail =
     rawDetail === undefined ? "" : boundedText(rawDetail, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
+  // Callers name the stage that failed; a curated class names why it did.
+  const failureClass = described?.class ?? input.class ?? "unknown";
+  const resetAt = input.resetAt ?? described?.resetAt;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
   return {
-    class: input.class ?? "unknown",
+    class: failureClass,
     message: message || boundedText(fallback, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH),
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? described?.retryable ?? null),
-    ...(input.class === "usage_limit" &&
-    input.resetAt != null &&
-    Number.isFinite(Date.parse(input.resetAt))
-      ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(input.resetAt)) }
+    ...(failureClass === "usage_limit" && resetAt != null && Number.isFinite(Date.parse(resetAt))
+      ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(resetAt)) }
       : {}),
     ...(detail.length > 0 && detail !== message ? { detail } : {}),
     ...(verificationUrl === undefined ? {} : { verificationUrl }),

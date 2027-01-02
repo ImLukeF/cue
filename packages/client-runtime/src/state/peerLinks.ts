@@ -28,6 +28,7 @@ import {
   type LinkedThreadView,
 } from "../linkedThread.ts";
 import { request, subscribe } from "../rpc/client.ts";
+import { findOwningStudio, type StudioProjectLike } from "../studioThreads.ts";
 import { type EnvironmentCatalogState, environmentTurnedOff } from "./connections.ts";
 import { type EnvironmentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import {
@@ -299,11 +300,16 @@ export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined)
   handoff == null || handoff.state === "failed";
 
 export const threadCanChangeProject = (
-  thread: Pick<EnvironmentThreadShell, "lineage" | "handoff">,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "id" | "projectId" | "environmentId" | "lineage" | "handoff"
+  >,
+  projects: ReadonlyArray<StudioProjectLike>,
 ): boolean =>
   thread.lineage.sideChat !== true &&
   thread.lineage.relationshipToParent !== "subagent" &&
-  threadCanStartHandoff(thread.handoff);
+  threadCanStartHandoff(thread.handoff) &&
+  findOwningStudio(projects, thread) === null;
 
 /** Whether the host's thread shells say when a move is blocked, so `threadCanMoveNow` can be trusted. */
 export const hostReportsMoveBlockers = (

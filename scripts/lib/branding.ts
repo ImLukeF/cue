@@ -68,7 +68,7 @@ export const COPY_RULES: ReadonlyArray<CopyRule> = [
   { pattern: /\bT3 Code\b/g, replacement: "Cue" },
   { pattern: /\ba T3 thread\b/g, replacement: "a Cue thread" },
   {
-    pattern: /\bT3 (thread|threads|server|home|process|system footprint)\b/g,
+    pattern: /\bT3 (thread|threads|server|home|process|system footprint|Captains)\b/g,
     replacement: "Cue $1",
   },
   { pattern: /\bT3 Server\b/g, replacement: "Cue server" },

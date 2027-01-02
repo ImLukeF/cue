@@ -769,7 +769,7 @@ const launchInExistingTaskFolder = <E>(
       const fixture = makeLaunchFixture({ workspaceRoot: repo });
       yield* Effect.gen(function* () {
         const folders = yield* TaskFolders.TaskFolders;
-        const branch = "t3/aaaa1111";
+        const branch = "cue/aaaa1111";
         const plan = yield* folders.plan({ projectId });
         assert(plan !== null);
         const { taskFolder } = yield* folders.create({
@@ -872,10 +872,10 @@ it.live("a chosen thread or task title names the branch without asking a model",
         return yield* preparationSettled(launched.threadId);
       });
       const parent = yield* launch("first", "Expired sessions");
-      assert.equal(parent.thread.branch, "t3/expired-sessions");
+      assert.equal(parent.thread.branch, "cue/expired-sessions");
       assert.equal(
         (yield* launch("second", "Expired sessions")).thread.branch,
-        "t3/expired-sessions-1",
+        "cue/expired-sessions-1",
       );
       // The start of the prompt was not chosen, so the model still names it.
       assert.equal((yield* launch("prompt", "Fix the login")).thread.branch, "generated-branch");
@@ -904,7 +904,7 @@ it.live("a chosen thread or task title names the branch without asking a model",
         yield* launches.prepareRun({ commandId, threadId: child.threadId, runId: child.id });
         return (yield* preparationSettled(child.threadId)).thread.branch;
       });
-      assert.equal(yield* delegate("titled", "Session length"), "t3/session-length");
+      assert.equal(yield* delegate("titled", "Session length"), "cue/session-length");
       assert.equal(yield* delegate("untitled"), "generated-branch-1");
     }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
   ),
@@ -981,6 +981,19 @@ it.live("refuses a new worktree whose explicit branch already exists", () =>
         assert.deepEqual(yield* check("feature/taken", ":/initial"), [
           "feature/taken",
           "ThreadLaunchBranchExistsError",
+        ]);
+        const otherCase = Effect.forEach(["Feature/Idle", "Feature/Idle/topic"], (branch) =>
+          check(branch),
+        );
+        yield* command(["config", "core.ignoreCase", "false"]);
+        assert.deepEqual(yield* otherCase, [
+          ["Feature/Idle", "accepted"],
+          ["Feature/Idle/topic", "accepted"],
+        ]);
+        yield* command(["config", "core.ignoreCase", "true"]);
+        assert.deepEqual(yield* otherCase, [
+          ["Feature/Idle", "ThreadLaunchBranchExistsError"],
+          ["Feature/Idle/topic", "ThreadLaunchBranchConflictError"],
         ]);
       }).pipe(Effect.provide(fixture.layer));
     }),

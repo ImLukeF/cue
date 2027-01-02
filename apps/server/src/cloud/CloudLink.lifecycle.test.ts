@@ -35,7 +35,7 @@ import {
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
-import { CLOUD_CLI_DESIRED_LINK_SECRET } from "./CliState.ts";
+import { CLOUD_CLI_DESIRED_LINK_SECRET, CLOUD_CLI_LINK_REQUESTED_SECRET } from "./CliState.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
 import {
   RelayEnvironmentLinkProofPayload,
@@ -56,6 +56,7 @@ import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import { consumeCloudReplayGuards } from "./CloudLink.ts";
 import { managedTunnelStartupAction } from "./managedTunnelStartup.ts";
+import { makeRelayClock, RelayClock } from "./RelayClock.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -268,7 +269,11 @@ describe("releaseManagedTunnelOnShutdown", () => {
         ),
         Layer.provideMerge(layerHarnessDeps),
       );
-      return effect.pipe(Effect.provide(layerCloudLink), Effect.scoped);
+      return effect.pipe(
+        Effect.provide(layerCloudLink),
+        Effect.provideService(RelayClock, makeRelayClock()),
+        Effect.scoped,
+      );
     };
     return { store, values, applyConfigCalls, requests, run };
   }
@@ -440,15 +445,18 @@ describe("releaseManagedTunnelOnShutdown", () => {
   });
 
   it.effect("registers an existing tunnel and starts the confirmed connector", () => {
-    const { applyConfigCalls, requests, run } = makeReleaseHarness([tunnelSecret, ...linkSecrets], {
-      respond: () => Response.json({ status: "ready" }),
-    });
+    const { values, applyConfigCalls, requests, run } = makeReleaseHarness(
+      [tunnelSecret, ...linkSecrets, [CLOUD_CLI_LINK_REQUESTED_SECRET, "true"]],
+      { respond: () => Response.json({ status: "ready" }) },
+    );
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
       expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773")).toMatchObject({
         status: "ready",
       });
+      // Or that old link command would link the machine again after a later removal.
+      expect(values.has(CLOUD_CLI_LINK_REQUESTED_SECRET)).toBe(false);
       expect(requests).toHaveLength(1);
       expect(requests[0]?.method).toBe("POST");
       expect(requests[0]?.url).toBe(
@@ -527,6 +535,12 @@ describe("releaseManagedTunnelOnShutdown", () => {
       expect(applyConfigCalls).toEqual([]);
       expect(values.has(RELAY_ENVIRONMENT_CREDENTIAL_SECRET)).toBe(true);
       expect(values.has(CLOUD_ENDPOINT_RUNTIME_CONFIG)).toBe(true);
+
+      // Startup links again on "not_linked", which only a link command may cause.
+      values.set(CLOUD_CLI_LINK_REQUESTED_SECRET, new TextEncoder().encode("true"));
+      expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773")).toEqual({
+        status: "not_linked",
+      });
     }).pipe(run);
   });
 
@@ -781,6 +795,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         [RELAY_URL_SECRET, "https://relay.example.test"],
         [CLOUD_LINKED_USER_ID, "user-123"],
         [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, "old-credential"],
+        [CLOUD_CLI_LINK_REQUESTED_SECRET, "true"],
       ],
       {
         wrapStore: (store) => ({
@@ -811,6 +826,8 @@ describe("releaseManagedTunnelOnShutdown", () => {
       expect(yield* link.linkState()).toMatchObject({ linked: false });
       // The old credential must not outlive the URL it belonged to.
       expect(values.has(RELAY_ENVIRONMENT_CREDENTIAL_SECRET)).toBe(false);
+      // Nor the link command outlive the install, or a restart could undo a later removal.
+      expect(values.has(CLOUD_CLI_LINK_REQUESTED_SECRET)).toBe(false);
 
       storageFails = false;
       yield* link.applyRelayConfig(config);
@@ -953,6 +970,45 @@ describe("releaseManagedTunnelOnShutdown", () => {
         ),
       ).toEqual(nextConfig);
       expect(values.has(CLOUD_LINK_REVOKED)).toBe(false);
+    }).pipe(run);
+  });
+
+  const sentJson = (body: HttpClientRequest.HttpClientRequest["body"]) =>
+    body._tag === "Uint8Array" ? JSON.parse(new TextDecoder().decode(body.body)) : null;
+
+  it.effect.each([
+    { name: "a restart only renews the link", secrets: [], renewOnly: true },
+    {
+      name: "a link command makes a new one",
+      secrets: [[CLOUD_CLI_LINK_REQUESTED_SECRET, "true"] as const],
+      renewOnly: undefined,
+    },
+  ])("startup does not undo a removal: $name", ({ secrets, renewOnly }) => {
+    const { requests, run } = makeReleaseHarness(
+      [...linkSecrets, [CLOUD_CLI_DESIRED_LINK_SECRET, "managed"], ...secrets],
+      {
+        respond: () =>
+          requests.length === 1
+            ? Response.json({ challenge: "challenge-1", expiresAt: "2099-01-01T00:00:00.000Z" })
+            : Response.json(
+                {
+                  _tag: "RelayEnvironmentLinkProofInvalidError",
+                  code: "environment_link_proof_invalid",
+                  reason: "link_removed",
+                  traceId: "trace",
+                },
+                { status: 400 },
+              ),
+      },
+    );
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      const error = yield* link
+        .reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773")
+        .pipe(Effect.flip);
+      expect(sentJson(requests[1]!.body)?.renewOnly).toBe(renewOnly);
+      expect(CloudLink.shouldRetryCloudLink(error)).toBe(false);
+      expect((yield* link.linkState()).linkRevoked).toBe(true);
     }).pipe(run);
   });
 

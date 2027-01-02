@@ -18,7 +18,7 @@ import {
 const V1 = {
   appId: "app.cue.desktop",
   localTestAppId: "app.cue.desktop.localtest",
-  productName: "Cue (Alpha)",
+  productName: "Cue",
   nightlyProductName: "Cue (Nightly)",
   localTestProductName: "Cue Local Test",
   schemes: ["cue", "cue-dev"],

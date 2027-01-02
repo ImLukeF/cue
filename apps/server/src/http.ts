@@ -1010,30 +1010,38 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       });
     }
 
-    const large = claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+    const largeBody = bodyBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
     // A relay or tunnel has its own body limit, so a large file goes through one in chunks.
-    if (large && chunkOffset === null && !isDirectRouteRequest(request)) {
+    if (largeBody && !isDirectRouteRequest(request)) {
       return HttpServerResponse.text("This connection accepts files up to 50 MB.", {
         status: 413,
       });
     }
 
-    // The store reads the body only after it accepts the upload, so a refused upload is not read
-    // and keeps its time limit. The request stream stays in the route scope until the response
-    // is sent.
+    // The store reads the body only after it accepts the upload, so a refused upload keeps its time
+    // limit. The request stream stays in the route scope until the response is sent.
     const scope = yield* Effect.scope;
     const body = Stream.fromPull(
-      Effect.suspend(() => {
-        if (large) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
-        return Stream.toPull(request.stream);
-      }).pipe(Effect.provideService(Scope.Scope, scope)),
+      Stream.toPull(request.stream).pipe(Effect.provideService(Scope.Scope, scope)),
     );
+    const upload =
+      claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES
+        ? body.pipe(
+            Stream.onStart(
+              Effect.sync(() => allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request))),
+            ),
+          )
+        : body;
     const stored = yield* chunkOffset === null
-      ? storeAttachmentUpload(claims, body)
-      : storeAttachmentChunk(claims, chunkOffset, body);
-    return stored.ok
-      ? HttpServerResponse.empty({ status: 204 })
-      : HttpServerResponse.text(stored.detail, { status: stored.status });
+      ? storeAttachmentUpload(claims, upload)
+      : storeAttachmentChunk(claims, chunkOffset, upload);
+    if (stored.ok) return HttpServerResponse.empty({ status: 204 });
+    // Closing the connection with much of the body unread can lose the answer, so a full disk is
+    // reported after the rest is read. A large or unsized body could hold the request open.
+    if (stored.status === 507 && !largeBody && contentLengthHeader !== undefined) {
+      yield* Stream.runDrain(body).pipe(Effect.ignore);
+    }
+    return HttpServerResponse.text(stored.detail, { status: stored.status });
   }),
   SIGNED_URL_ROUTE_OPTIONS,
 );
