@@ -2958,7 +2958,8 @@ export default function ChatView(props: ChatViewProps) {
   const rememberedWorktreeRepositories = useRememberedWorktreeRepositories(activeProject ?? null);
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
-    isGitRepo,
+    // A pending Git check hides controls, but must not turn a requested worktree into a root launch.
+    isGitRepo: knownIsGitRepo ?? !activeProjectIsScratch,
     tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });
   const prepareWorktreeOnEdit = useStableCallback(() => {

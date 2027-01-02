@@ -12,6 +12,9 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -115,7 +118,7 @@ import { environmentContextRecord } from "@t3tools/shared/composerContextReferen
 import { AppRoot } from "~/AppRoot";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "~/diffPanelStore";
 import { usePromptStashStore } from "~/promptStashStore";
-import { isProductFeatureShown } from "~/product/productFlags";
+import { isProductFeatureShown, productSurface } from "~/product/productFlags";
 import { getRouter } from "~/router";
 import { emitThreadEvent, type FakeThread } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
@@ -393,7 +396,9 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   );
   await userEvent.hover(badge);
   const issueName = `Issue ${issue.displayKey}: ${liveTitle}`;
-  const previewLink = page.getByRole("link", { name: issueName });
+  // The tooltip portal is aria-hidden because the badge describes its contents.
+  const previewLink = page.getByLabelText(issueName);
+  await expect.element(previewLink).toHaveAttribute("href", issue.url);
   await userEvent.hover(previewLink.getByText("sam", { exact: true }));
   await expect.element(previewLink).toBeVisible();
   const contextMenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
@@ -411,11 +416,12 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${linked.id}`);
   await expect.element(page.getByRole("heading", { name: liveTitle })).toBeVisible();
   await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
-  // Cue: Thread details shows linked items with the pull request screens, which we hide.
   if (!isProductFeatureShown("pullRequests")) return;
+  const details = page.getByRole("button", { name: "Toggle thread details panel" });
+  if (details.element().getAttribute("aria-pressed") === "false") await details.click();
   await expect
     .element(
-      page.getByRole("region", { name: "Thread details" }).getByRole("link", {
+      page.getByLabelText("Thread details").getByRole("link", {
         name: issueName,
         exact: true,
       }),
@@ -968,7 +974,7 @@ it.each(["new", "existing"] as const)(
   },
 );
 
-it("a file picked after the phone composer collapses still attaches", async () => {
+it("a file picked after the phone composer loses focus still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
   using _environment = installFakeEnvironment([thread]);
   using _assetUrls = holdRpc(
@@ -981,15 +987,20 @@ it("a file picked after the phone composer collapses still attaches", async () =
   const editor = page.getByTestId("composer-editor");
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   await userEvent.click(editor);
-  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+  const attach = page.getByRole("button", { name: /^Attach(?: files.*)?$/ });
+  await expect.element(attach).toBeVisible();
   const input = document.querySelector<HTMLInputElement>(
     'form[data-chat-composer-form] input[type="file"]',
   );
   expect(input).not.toBeNull();
 
-  // Opening the native picker blurs the editor, which collapses the phone composer.
+  // Opening the native picker blurs the editor. Cue keeps its footer expanded.
   (editor.element() as HTMLElement).blur();
-  await expect.element(page.getByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
+  if (productSurface("composerFooter") === "cue") {
+    await expect.element(attach).toBeVisible();
+  } else {
+    await expect.element(attach).not.toBeInTheDocument();
+  }
   const files = new DataTransfer();
   files.items.add(new File([PNG], "picked.png", { type: "image/png" }));
   input!.files = files.files;
@@ -1032,7 +1043,31 @@ it("opens the thread actions menu for an older settled thread the shell leaves o
 it("retains each thread's diff selection when returning from another thread or Settings", async () => {
   const a = threadWithHistory("diff-selection-a", 1);
   const b = threadWithHistory("diff-selection-b", 1);
-  using _environment = installFakeEnvironment([a, b]);
+  const run = a.runs[0]!;
+  const checkpointId = CheckpointId.make("diff-selection-checkpoint");
+  using _environment = installFakeEnvironment([
+    {
+      ...a,
+      runs: [{ ...run, checkpointId }],
+      checkpoints: [
+        {
+          id: checkpointId,
+          threadId: a.id,
+          scopeId: CheckpointScopeId.make("root"),
+          runId: run.id,
+          nodeId: NodeId.make("diff-selection-node"),
+          parentCheckpointId: null,
+          ordinalWithinScope: 1,
+          appRunOrdinal: run.ordinal,
+          ref: CheckpointRef.make("refs/t3/diff-selection"),
+          status: "ready",
+          files: [],
+          capturedAt: run.completedAt!,
+        },
+      ],
+    },
+    b,
+  ]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -1235,7 +1270,7 @@ it("a send leaves a queued message alone that was opened for an edit before it e
   );
 
   await rejectPendingCommand("The message was refused.");
-  await expect.element(page.getByText("The message was refused.")).toBeVisible();
+  await expect.element(page.getByText(/the message was refused\./i)).toBeVisible();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(
@@ -1646,7 +1681,7 @@ it("accepts a suggested prompt when clicking the Tab hint", async () => {
   await expect.element(editor).toHaveTextContent("Run the checks");
 });
 
-it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
+it("shows and accepts a suggested prompt on touch-only iPad and phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -1681,11 +1716,13 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  // Collapsed phone composer surfaces the suggestion before expanding.
-  await expect
-    .element(page.getByRole("button", { name: "Expand composer" }))
-    .toHaveTextContent("Check the touch composer tests");
-  await page.getByRole("button", { name: "Expand composer" }).click();
+  if (productSurface("composerFooter") === "cue") {
+    await expect.element(page.getByText(/Check the touch composer tests/)).toBeVisible();
+  } else {
+    const expand = page.getByRole("button", { name: "Expand composer" });
+    await expect.element(expand).toHaveTextContent("Check the touch composer tests");
+    await expand.click();
+  }
   await page.getByRole("button", { name: "Use suggested prompt" }).click();
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
@@ -2288,7 +2325,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   await userEvent.keyboard("{Escape}");
   await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
   await toggleDetails.click();
-  await expect.element(page.getByText("Local checkout", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("dialog", { name: "Thread details" })).toBeVisible();
   await expect.element(claudeContext).not.toBeInTheDocument();
 });
 
@@ -2341,6 +2378,7 @@ it("keeps Codex while it is still being checked", async () => {
   await using _app = await openBootstrapThread({
     ...CODEX_PROVIDER,
     installed: false,
+    statusPending: true,
     version: null,
     status: "warning",
     auth: { status: "unknown" },
@@ -2361,7 +2399,7 @@ it("folds large logs containing thread links in both focused and redirected past
     const clipboardData = new DataTransfer();
     clipboardData.setData(
       "text/plain",
-      `see https://app.t3.codes/threads/${environment}/${thread.id}\n${log}`,
+      `see https://cue.heyparley.app/threads/${environment}/${thread.id}\n${log}`,
     );
     target.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
