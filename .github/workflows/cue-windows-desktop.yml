@@ -367,7 +367,13 @@ jobs:
   verify_windows:
     name: Verify packaged Windows build
     needs: [prepare, build_windows]
-    if: github.repository == 'ImLukeF/cue'
+    # A cache hit skips the resource monitor job. GitHub's implicit success()
+    # also skips downstream jobs unless they check their direct dependencies.
+    if: >-
+      !cancelled() &&
+      github.repository == 'ImLukeF/cue' &&
+      needs.prepare.result == 'success' &&
+      needs.build_windows.result == 'success'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -429,7 +435,13 @@ jobs:
   publish_release:
     name: Publish Windows installer to GitHub Release
     needs: [prepare, build_windows, verify_windows]
-    if: github.repository == 'ImLukeF/cue' && inputs.publish_release
+    if: >-
+      !cancelled() &&
+      github.repository == 'ImLukeF/cue' &&
+      inputs.publish_release &&
+      needs.prepare.result == 'success' &&
+      needs.build_windows.result == 'success' &&
+      needs.verify_windows.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
