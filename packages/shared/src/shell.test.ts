@@ -946,14 +946,14 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         expect(yield* linux.resolve).toBe("git");
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
-    it.effect("keeps git when xcrun fails or names a missing file", () =>
+    it.effect("treats git as missing when xcrun fails or names a missing file", () =>
       Effect.gen(function* () {
         const failed = setup({ gitOnPath: "/usr/bin/git", xcrunGit: undefined });
-        expect(yield* failed.resolve).toBe("git");
+        expect(yield* failed.resolve).toBe("/var/empty/git");
 
         const missing = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
         missing.files.delete(XCODE_GIT);
-        expect(yield* missing.resolve).toBe("git");
+        expect(yield* missing.resolve).toBe("/var/empty/git");
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 
@@ -964,7 +964,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
           xcrunGit: XCODE_GIT,
           developerTools: false,
         });
-        expect(yield* resolve).toBe("git");
+        expect(yield* resolve).toBe("/var/empty/git");
         expect(host.xcrunCalls).toBe(0);
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );

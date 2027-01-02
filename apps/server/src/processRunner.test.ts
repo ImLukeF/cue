@@ -138,11 +138,12 @@ describe("runProcess", () => {
     );
   });
 
+  const xcodeGit = "/Applications/Xcode.app/Contents/Developer/usr/bin/git";
   it.effect.each([
     { developerTools: false, spawned: false },
     { developerTools: true, spawned: true },
   ])(
-    "runs Apple's git stub only once the developer tools exist: %o",
+    "runs the git behind Apple's stub only once the developer tools exist: %o",
     ({ developerTools, spawned }) =>
       Effect.gen(function* () {
         const spawns: Array<string> = [];
@@ -160,14 +161,15 @@ describe("runProcess", () => {
         }).pipe(
           Effect.provideService(HostProcess.Platform, "darwin"),
           Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin:/bin" }),
-          Effect.provideService(SpawnExecutableResolution, () => "/usr/bin/git"),
+          Effect.provideService(SpawnExecutableResolution, (command) =>
+            command === "git" ? "/usr/bin/git" : command,
+          ),
           Effect.provideService(MacDeveloperDirectoryProbe, () => developerTools),
-          // These cases are about the stub; the git behind it is upstream's lookup.
-          Effect.provideService(XcodeGitLocation, () => undefined),
+          Effect.provideService(XcodeGitLocation, () => xcodeGit),
           Effect.result,
         );
 
-        expect(spawns).toEqual(spawned ? ["git"] : []);
+        expect(spawns).toEqual(spawned ? [xcodeGit] : []);
         if (spawned) return;
         // Reads as git not being installed, so its callers turn the feature off quietly.
         expect(result._tag).toBe("Failure");
@@ -184,29 +186,29 @@ describe("runProcess", () => {
       name: "a PATH override that finds Homebrew git",
       host: { PATH: "/usr/bin:/bin" },
       env: { PATH: "/opt/homebrew/bin:/usr/bin:/bin" },
-      spawned: true,
+      expected: "git",
     },
     {
       name: "a PATH override that finds Apple's stub",
       host: { PATH: "/opt/homebrew/bin:/usr/bin:/bin" },
       env: { PATH: "/usr/bin:/bin" },
-      spawned: false,
+      expected: null,
     },
     {
       name: "a DEVELOPER_DIR override",
       host: { PATH: "/usr/bin:/bin" },
       env: { DEVELOPER_DIR: "/Applications/Xcode-beta.app/Contents/Developer" },
-      spawned: true,
+      expected: "/Applications/Xcode-beta.app/Contents/Developer/usr/bin/git",
     },
     {
       name: "a DEVELOPER_DIR override that clears it",
       host: { PATH: "/usr/bin:/bin", DEVELOPER_DIR: "/Applications/Xcode.app/Contents/Developer" },
       env: { DEVELOPER_DIR: "" },
-      spawned: false,
+      expected: null,
     },
   ])(
     "checks Apple's git stub against the command's own environment: $name",
-    ({ host, env, spawned }) =>
+    ({ host, env, expected }) =>
       Effect.gen(function* () {
         const spawns: Array<string> = [];
         const spawner = makeSpawner((command) =>
@@ -224,21 +226,25 @@ describe("runProcess", () => {
         }).pipe(
           Effect.provideService(HostProcess.Platform, "darwin"),
           Effect.provideService(HostProcess.Environment, host),
-          Effect.provideService(SpawnExecutableResolution, (_command, _platform, childEnv) =>
-            childEnv.PATH?.startsWith("/opt/homebrew/bin")
-              ? "/opt/homebrew/bin/git"
-              : "/usr/bin/git",
+          Effect.provideService(SpawnExecutableResolution, (command, _platform, childEnv) =>
+            command !== "git"
+              ? command
+              : childEnv.PATH?.startsWith("/opt/homebrew/bin")
+                ? "/opt/homebrew/bin/git"
+                : "/usr/bin/git",
           ),
           Effect.provideService(
             MacDeveloperDirectoryProbe,
             (childEnv) => (childEnv.DEVELOPER_DIR ?? "").trim() !== "",
           ),
-          Effect.provideService(XcodeGitLocation, () => undefined),
+          Effect.provideService(XcodeGitLocation, (childEnv) =>
+            childEnv.DEVELOPER_DIR ? `${childEnv.DEVELOPER_DIR}/usr/bin/git` : undefined,
+          ),
           Effect.result,
         );
 
-        expect(spawns).toEqual(spawned ? ["git"] : []);
-        expect(result._tag).toBe(spawned ? "Success" : "Failure");
+        expect(spawns).toEqual(expected ? [expected] : []);
+        expect(result._tag).toBe(expected ? "Success" : "Failure");
       }),
   );
   it.effect("hands a shell-mode command line to cmd.exe unquoted", () => {

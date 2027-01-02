@@ -14,6 +14,9 @@ import * as FileSystem from "effect/FileSystem";
 
 import { fixPath, PosixAccountShell, PosixShellProbe, refreshWindowsPath } from "./os-jank.ts";
 
+const installerPath = (home: string) =>
+  `${home}/.local/bin:${home}/.opencode/bin:${home}/.grok/bin`;
+
 it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "keeps the event loop free while the login shell runs",
   () =>
@@ -52,7 +55,7 @@ eval "$2"
 it.effect("hydrates PATH when the desktop handoff is absent", () =>
   Effect.gen(function* () {
     let calls = 0;
-    const env: NodeJS.ProcessEnv = { SHELL: "/bin/bash", PATH: "/usr/bin" };
+    const env: NodeJS.ProcessEnv = { HOME: "/home/user", SHELL: "/bin/bash", PATH: "/usr/bin" };
 
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -67,13 +70,12 @@ it.effect("hydrates PATH when the desktop handoff is absent", () =>
     );
 
     assert.equal(calls, 1);
-    assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
+    assert.equal(env.PATH, `/opt/tools/bin:/usr/bin:${installerPath("/home/user")}`);
   }),
 );
 
-// The inherited PATH already holds the absolute fallback dirs, so each case only
-// depends on whether the fixture HOME has ~/.local/bin, not on this host.
-it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
+// Include the system fallback dirs in the inherited PATH to isolate the fixture from the host.
+it.effect("appends installer directories once even before a CLI is installed", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const cases = [
@@ -82,8 +84,7 @@ it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
         inherited: (home: string) =>
           `${home}/.nvm/bin:/usr/local/bin:/usr/bin:/opt/homebrew/bin:/usr/bin`,
         probe: "",
-        expected: (home: string) =>
-          `${home}/.nvm/bin:/usr/local/bin:/usr/bin:/opt/homebrew/bin:${home}/.local/bin`,
+        expected: (home: string) => `${home}/.nvm/bin:/usr/local/bin:/usr/bin:/opt/homebrew/bin`,
       },
       {
         localBin: false,
@@ -116,14 +117,14 @@ it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
         Effect.provideService(PosixShellProbe, () => Effect.succeed(testCase.probe)),
       );
 
-      assert.equal(env.PATH, testCase.expected(home));
+      assert.equal(env.PATH, `${testCase.expected(home)}:${installerPath(home)}`);
     }
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("waits longer for a login shell that times out at startup", () =>
   Effect.gen(function* () {
-    const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+    const env: NodeJS.ProcessEnv = { HOME: "/home/user", SHELL: "/bin/zsh", PATH: "/usr/bin" };
 
     yield* fixPath().pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -137,7 +138,7 @@ it.effect("waits longer for a login shell that times out at startup", () =>
       Effect.provide(NodeServices.layer),
     );
 
-    assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
+    assert.equal(env.PATH, `/opt/tools/bin:/usr/bin:${installerPath("/home/user")}`);
   }),
 );
 

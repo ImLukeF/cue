@@ -311,6 +311,7 @@ export const isMacDeveloperToolStub = Effect.fn("shell.isMacDeveloperToolStub")(
   const resolved = command.includes("/")
     ? command
     : yield* Effect.promise(async () => resolveExecutable(command, platform, env));
+  if (resolved === MACOS_MISSING_GIT) return true;
   if (resolved === undefined || !MAC_DEVELOPER_TOOL_STUBS.has(resolved)) return false;
   return !(yield* MacDeveloperDirectoryProbe)(env);
 });
@@ -1685,8 +1686,7 @@ const resolveMacosGit = Effect.fnUntraced(function* (
       return cachedPath ?? "git";
     }
   }
-  // Cue: without developer tools, xcrun opens Apple's install dialog, so
-  // the shim stays and the caller reports git as not installed.
+  // Without developer tools, even asking xcrun for git opens Apple's install dialog.
   const pathGit = yield* Effect.promise(async () => resolveExecutable("git", "darwin", env));
   const located =
     pathGit === MACOS_GIT_SHIM && (yield* MacDeveloperDirectoryProbe)(env)
@@ -1871,13 +1871,7 @@ export const isCommandAvailable = Effect.fn("shell.isCommandAvailable")(function
   return (yield* resolveCommandPath(command, options)) !== null;
 });
 
-/**
- * User-level CLI directories the native installers write to: Claude's and
- * Codex's ~/.local/bin, OpenCode's ~/.opencode/bin, which its script
- * hard-codes, and Grok's ~/.grok/bin. A fresh login shell often lacks them, so
- * PATH builders append them after the shell PATH and a CLI installed while the
- * app runs is found without a restart.
- */
+// Append installer directories after the shell PATH so new CLIs are found without a restart.
 export function resolveKnownPosixCliDirs(env: NodeJS.ProcessEnv): ReadonlyArray<string> {
   const home = env.HOME?.trim();
   return home ? [`${home}/.local/bin`, `${home}/.opencode/bin`, `${home}/.grok/bin`] : [];
