@@ -1532,16 +1532,10 @@ export function parseDeveloperIdApplicationIdentity(
   return undefined;
 }
 
-/**
- * Local test and demo builds sign with the Developer ID in the login keychain,
- * without notarization. A stable signature keeps their macOS permissions across
- * updates, and the re-signed computer use helper matches the TCC grant the
- * signed Alpha app already holds for the same helper bundle id.
- */
+// A consistent local signing identity keeps macOS permissions across Cue updates.
 export function usesLocalMacSigning(options: {
   readonly platform: typeof BuildPlatform.Type;
   readonly signed: boolean;
-  readonly version: string;
 }): boolean {
   return options.platform === "mac" && !options.signed;
 }
@@ -1817,7 +1811,7 @@ export const pruneOnnxBindings = Effect.fn("pruneOnnxBindings")(function* (
 
 // The server loads the Cursor SDK with require(), which resolves to dist/cjs. The npm package
 // repeats the same code as ES modules and as a Bun bundle.
-export const pruneCursorSdkBuilds = Effect.fn("pruneCursorSdkBuilds")(function* (stageDir: string) {
+const pruneCursorSdkBuilds = Effect.fn("pruneCursorSdkBuilds")(function* (stageDir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dist = yield* assertStagedPathWithinStageDir(
@@ -1829,6 +1823,41 @@ export const pruneCursorSdkBuilds = Effect.fn("pruneCursorSdkBuilds")(function* 
   for (const build of ["esm", "bundled"]) {
     yield* fs.remove(path.join(dist, build), { recursive: true, force: true });
   }
+});
+
+export const pruneRuntimeDependencies = Effect.fn("pruneRuntimeDependencies")(function* (
+  stageDir: string,
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+) {
+  yield* pruneOnnxBindings(stageDir, platform, arch);
+  yield* pruneCursorSdkBuilds(stageDir);
+
+  // Electron unpacks every executable in this package, including foreign ELF binaries.
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dist = yield* assertStagedPathWithinStageDir(
+    stageDir,
+    path.join(stageDir, "node_modules/open-computer-use/dist"),
+    "prune computer use helpers",
+  );
+  const target =
+    platform === "mac" ? "Open Computer Use.app" : platform === "win" ? "windows" : "linux";
+  for (const system of ["Open Computer Use.app", "windows", "linux"]) {
+    if (system !== target) {
+      yield* fs.remove(path.join(dist, system), { recursive: true, force: true });
+    }
+  }
+  if (platform === "mac") return;
+  const binaries = yield* assertStagedPathWithinStageDir(
+    stageDir,
+    path.join(dist, target),
+    "prune computer use architectures",
+  );
+  yield* fs.remove(path.join(binaries, arch === "arm64" ? "amd64" : "arm64"), {
+    recursive: true,
+    force: true,
+  });
 });
 
 const untrustedDesktopBundle = Config.Boolean("T3CODE_DESKTOP_UNTRUSTED_BUNDLE").pipe(
@@ -3747,8 +3776,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
 
-  yield* pruneOnnxBindings(serverStageDir, "win", input.arch);
-  yield* pruneCursorSdkBuilds(serverStageDir);
+  yield* pruneRuntimeDependencies(serverStageDir, "win", input.arch);
   yield* bundleWindowsUndici(serverStageDir, input.asarPath);
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
@@ -4593,11 +4621,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         ),
       }
     : undefined;
-  const localMacSigningIdentity = usesLocalMacSigning({
-    platform: options.platform,
-    signed: options.signed,
-    version: appVersion,
-  })
+  const localMacSigningIdentity = usesLocalMacSigning(options)
     ? yield* resolveLocalMacSigningIdentity()
     : undefined;
   const macEntitlementsPath =
@@ -4715,8 +4739,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
   if (options.platform !== "win") {
-    yield* pruneOnnxBindings(stageAppDir, options.platform, options.arch);
-    yield* pruneCursorSdkBuilds(stageAppDir);
+    yield* pruneRuntimeDependencies(stageAppDir, options.platform, options.arch);
   }
 
   if (options.platform === "win" && windowsServerAsarPath) {
