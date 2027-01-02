@@ -274,6 +274,10 @@ describe("CursorAdapter", () => {
     message: "Weekly usage limit reached. It resets in 5 days.",
     code: "USAGE_PRICING_REQUIRED",
   };
+  const weeklyMessage =
+    "Grok Build usage limit reached for claude-fable-5. It resets in 5 days. Switch to another model or provider to keep working now.";
+  const rateMessage =
+    "Grok Build is rate-limiting requests or temporarily out of capacity. Try again shortly.";
   const weeklyReset = "1970-01-06T00:00:00.000Z";
   it.effect.each([
     {
@@ -299,13 +303,13 @@ describe("CursorAdapter", () => {
       runError: weeklyLimit,
       // Weekly plans can report an unused third-party allowance beside the spent one.
       planUsage: { totalPercentUsed: 100, autoPercentUsed: 100, apiPercentUsed: 0 },
-      failure: { class: "usage_limit", message: weeklyLimit.message, resetAt: weeklyReset },
+      failure: { class: "usage_limit", message: weeklyMessage, resetAt: weeklyReset },
     },
     {
       reason: "no reset time when no allowance is spent",
       runError: weeklyLimit,
       planUsage: { totalPercentUsed: 40, autoPercentUsed: 40 },
-      failure: { class: "usage_limit", message: weeklyLimit.message },
+      failure: { class: "usage_limit", message: weeklyMessage },
     },
     {
       reason: "a model outside the plan, which shares the weekly limit's code",
@@ -316,7 +320,8 @@ describe("CursorAdapter", () => {
       planUsage: { totalPercentUsed: 100 },
       failure: {
         class: "provider_error",
-        message: "Claude Opus 5.5 is not included in your weekly usage",
+        message:
+          "Grok Build reported an error: Claude Opus 5.5 is not included in your weekly usage. Send the message again.",
       },
     },
     {
@@ -328,8 +333,7 @@ describe("CursorAdapter", () => {
       },
       failure: {
         class: "provider_error",
-        message:
-          "Unable to reach the model provider We're having trouble connecting to the model provider. This might be temporary - please try again in a moment.",
+        message: rateMessage,
       },
       rateLimited: true,
     },
@@ -352,8 +356,7 @@ describe("CursorAdapter", () => {
       }),
       failure: {
         class: "transport_error",
-        message:
-          "Grok Build usage limit reached for claude-fable-5. Switch to another model or provider to keep working now.",
+        message: rateMessage,
       },
       rateLimited: true,
     },
@@ -479,6 +482,7 @@ describe("CursorAdapter", () => {
         assert.equal(terminal.failure?.class, failure?.class);
         assert.equal(terminal.failure?.message, failure?.message);
         assert.equal(terminal.failure?.resetAt, failure?.resetAt);
+        if (failure && runError) assert.equal(terminal.failure?.detail, runError.message);
         assert.equal("rateLimited" in terminal ? terminal.rateLimited : undefined, rateLimited);
         if (answers !== undefined) {
           assert.deepEqual(
@@ -793,7 +797,7 @@ describe("CursorAdapter", () => {
       assert.deepEqual(openedModels, ["composer-2.5", "composer-2", "closed composer-2.5"]);
       const keptModel =
         'Compaction used "composer-2", not "composer-2.5", because a background shell was still running. Once the shell ends, send /compact again.';
-      const tooLarge = makeProviderFailure({ message: "HTTP 413" });
+      const tooLarge = makeProviderFailure({ driver: "cursor", message: "HTTP 413" });
       assert.equal(kept.failure?.message, `${keptModel} ${tooLarge.message}`);
       assert.equal(kept.failure?.retryable, false);
 

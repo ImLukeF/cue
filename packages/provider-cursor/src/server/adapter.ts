@@ -39,7 +39,7 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
-import { cursorLimitKind, cursorUsageLimitResetAt } from "./limitFailure.ts";
+import { cursorUsageLimitResetAt } from "./limitFailure.ts";
 import * as Cache from "effect/Cache";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -4136,25 +4136,15 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                       context,
                       status,
                       ...(status === "failed"
-                        ? {
-                            ...(transportFailure === undefined &&
-                            cursorLimitKind(result.error) === "rate"
-                              ? { rateLimited: true }
-                              : {}),
-                            failure: cursorRunFailure({
-                              reason:
-                                transportFailure === undefined
-                                  ? result.error
-                                  : { message: transportFailure },
-                              model: turnInput.modelSelection.model,
-                              class:
-                                transportFailure !== undefined
-                                  ? "transport_error"
-                                  : cursorLimitKind(result.error) === "usage"
-                                    ? "usage_limit"
-                                    : "provider_error",
-                            }),
-                          }
+                        ? cursorRunFailure({
+                            reason:
+                              transportFailure === undefined
+                                ? result.error
+                                : { message: transportFailure },
+                            model: turnInput.modelSelection.model,
+                            class:
+                              transportFailure === undefined ? "provider_error" : "transport_error",
+                          })
                         : {}),
                     });
                   }
@@ -4172,10 +4162,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                           : "failed",
                       ...(context.interrupted || context.repeatStopped
                         ? {}
-                        : {
-                            ...(cursorLimitKind(cause) === "rate" ? { rateLimited: true } : {}),
-                            failure: cursorTransportFailure(cause, turnInput.modelSelection.model),
-                          }),
+                        : cursorTransportFailure(cause, turnInput.modelSelection.model)),
                     });
                   }
                   yield* Effect.logWarning("orchestration-v2.cursor-run-failed", {
