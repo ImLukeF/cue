@@ -500,7 +500,7 @@ function requireFutureOnce(
  * What a person reads about a failed run: a short reason when the cause is
  * readable, never Cause.pretty output or a stack.
  */
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, schedule: ScheduledTask["schedule"]): string {
   const reason = userFacingDispatchErrorMessage(Cause.isCause(error) ? Cause.squash(error) : error);
   const line = reason
     ?.split("\n")[0]
@@ -511,6 +511,8 @@ function errorMessage(error: unknown): string {
     line.length > 0 &&
     line.length <= 160 &&
     !/[{}[\]<>`]|\b[A-Za-z]+Error\b|\bat \w+ \(|\b\w+_\w+\b|\/\w+\//u.test(line);
+  // A webhook has no next run. The delivery log already explains that the task couldn't start.
+  if (schedule.type === "webhook") return readable ? line : "An internal error occurred.";
   return readable
     ? `It didn't run: ${line.charAt(0).toLowerCase()}${line.slice(1)}. It tries again at its next scheduled time.`
     : "It didn't run because of an internal error. It tries again at its next scheduled time.";
@@ -521,18 +523,21 @@ const DAMAGED_SCHEDULE_ERROR =
 const RESTART_INTERRUPTED_ERROR =
   "This run was cut off because Cue closed. It runs again at its next scheduled time.";
 
-function dispatchErrorMessage(cause: Cause.Cause<unknown>): string {
+function dispatchErrorMessage(
+  cause: Cause.Cause<unknown>,
+  schedule: ScheduledTask["schedule"],
+): string {
   const failure = Cause.squash(cause);
   // Direct orchestration refusals are user-facing; nested defects can contain private data.
   if (isOrchestratorDispatchError(failure)) {
-    return errorMessage(typeof failure.cause === "string" ? failure.cause : undefined);
+    return errorMessage(typeof failure.cause === "string" ? failure.cause : undefined, schedule);
   }
   // A launch's string causes are its own short reasons, such as "Project no longer exists.";
   // its message only names the command id and step.
   if (isThreadLaunchError(failure) && typeof failure.cause === "string") {
     return failure.cause;
   }
-  return errorMessage(failure);
+  return errorMessage(failure, schedule);
 }
 
 /** A thread that moved to another environment refuses every later run here too. */
@@ -2143,7 +2148,9 @@ export const layer = Layer.effect(
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
         const completedAt = yield* localNow;
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
-        const lastRunError = runSucceeded ? null : dispatchErrorMessage(result.cause);
+        const lastRunError = runSucceeded
+          ? null
+          : dispatchErrorMessage(result.cause, active.schedule);
         const threadId = runSucceeded ? result.value.threadId : null;
         const lastRunQueued = runSucceeded && result.value.queued;
         yield* recordFired({
@@ -2263,7 +2270,7 @@ export const layer = Layer.effect(
             : releaseStuckRun(
                 dispatchedTask,
                 startedAtIso,
-                errorMessage(cause),
+                errorMessage(cause, dispatchedTask.schedule),
                 trigger === "scheduled",
                 persistedWebhook,
               ),
