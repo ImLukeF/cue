@@ -126,7 +126,15 @@ it("reopens and clears recent searches", async () => {
   await userEvent.tab({ shift: true });
   await expect.element(search).toHaveFocus();
   await expect.element(threads).toHaveLength(2);
-  await userEvent.keyboard("{Tab}{Tab}{Tab}");
+  // Cue's product navigation and project rows also sit between search and the threads.
+  const visited = new Set<Element | null>();
+  while (
+    document.activeElement !== threads.first().element() &&
+    !visited.has(document.activeElement)
+  ) {
+    visited.add(document.activeElement);
+    await userEvent.tab();
+  }
   await expect.element(threads.first()).toHaveFocus();
 
   await search.click();

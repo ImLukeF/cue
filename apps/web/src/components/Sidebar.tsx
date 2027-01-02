@@ -4247,7 +4247,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     <SidebarGroup
       className={cn(
         "z-[1]",
-        !useFixedThreadHeader && sectionHeadersInList && "-mb-(--sidebar-content-inset)",
+        !useFixedThreadHeader &&
+          sectionHeadersInList &&
+          "pointer-fine:-mb-(--sidebar-content-inset)",
       )}
       onBlur={(event) => {
         const next = event.relatedTarget;
